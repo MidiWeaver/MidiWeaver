@@ -1,0 +1,87 @@
+# Trying MidiWeaver on a Raspberry Pi
+
+**None of this has been tried on a Pi yet.** Note what differs from what is written here.
+
+You need a Raspberry Pi 3, 3+, 4 or 5 with Raspberry Pi OS 64-bit (Bookworm or later), and your MIDI devices. The GPIO step also needs the parts of [hardware.md](hardware.md).
+
+## 1. Install
+Download `midiweaver-arm64-deb` from the latest run of the [CI workflow](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/ci.yml?query=branch%3Amain) (GitHub login needed), unzip it, copy it to the Pi, then:
+
+```sh
+sudo apt install ./midiweaver_*_arm64.deb
+midiweaver ports
+```
+
+Every device plugged in should be listed, with its `usb_` lines. Copy the examples to work on them:
+
+```sh
+cp -r /usr/share/doc/midiweaver/examples ~/examples
+```
+
+In each `hardware.toml`, set `device` to your own devices ([midi-usb.md](midi-usb.md#run)). Check each folder with `midiweaver check`.
+
+## 2. The four examples
+Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
+
+| Example | Do | Expect |
+|---|---|---|
+| `00-passthrough` | play, turn knobs, use the pitch bend and the pedal | the synth reacts as if wired directly |
+| `01-merge` | play and turn the controller's knobs at the same time | both arrive on channel 1; notes of the controller do not pass |
+| `02-gpio` | turn the pot fully both ways; press and release the switch | CC 91 from 0 to 127; one note on channel 10 per press |
+| `03-chord` | play single keys, then overlapping chords | major chords; a shared note stops when its last key is released |
+
+## 3. No stuck note
+With `03-chord`, hold keys while doing each of these. No note must keep sounding.
+
+1. Unplug the keyboard, then plug it back: the notes stop, then the keyboard works again.
+2. From another terminal, `pkill -USR1 midiweaver` (panic).
+3. Stop the engine with Ctrl-C.
+
+Also start the engine with a device unplugged, then plug it in: it must be connected within a second. After unplugging and replugging the synth, new notes must play.
+
+## 4. Latency
+This measures the time a MIDI message spends in the Pi, through two virtual ports: it leaves out USB and the synth. The target is under 2 ms at p99. Run it without `--log-events`.
+
+Create two loopback ports:
+
+```sh
+sudo modprobe -r snd_seq_dummy
+```
+
+```sh
+sudo modprobe snd_seq_dummy ports=2
+```
+
+First, without the engine, for reference:
+
+```sh
+midiweaver latency "Port-0" "Port-0"
+```
+
+Then through the engine: start it in one terminal,
+
+```sh
+midiweaver run ~/examples/latency
+```
+
+and measure in another:
+
+```sh
+midiweaver latency "Port-0" "Port-1"
+```
+
+The difference between the two results is what the engine adds. Measure once on an idle Pi and once while it is busy (for instance during `apt full-upgrade`).
+
+The pots and switches are not measured. Pots are read every 2 ms; switches react to their interrupt.
+
+## 5. Results
+For each model, please report:
+
+| Model | Examples 00 to 03 | Stuck note | Reference p99 / max | Engine p99 / max, idle | busy |
+|---|---|---|---|---|---|
+| Pi 3 | | | | | |
+| Pi 3+ | | | | | |
+| Pi 4 | | | | | |
+| Pi 5 | | | | | |
+
+With a problem, send the output of `midiweaver ports` and of `run --log-events`, the two TOML files, and `uname -r`.
