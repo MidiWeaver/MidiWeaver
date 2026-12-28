@@ -47,17 +47,6 @@ fn ports_lists_or_explains() {
 }
 
 #[test]
-fn run_refuses_what_it_cannot_do_yet() {
-    let output = midiweaver(&["run", "examples/02-gpio"]);
-    assert_eq!(output.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("switches are not supported yet"),
-        "{stderr}"
-    );
-}
-
-#[test]
 fn run_reports_an_invalid_configuration() {
     let output = midiweaver(&["run", "examples", "--log-events"]);
     assert_eq!(output.status.code(), Some(1));

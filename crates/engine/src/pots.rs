@@ -91,6 +91,7 @@ mod tests {
     use std::io;
     use std::sync::mpsc::{Receiver, channel, sync_channel};
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     use super::*;
     use crate::engine::Engine;
@@ -124,7 +125,7 @@ mod tests {
 
     fn pump(engine: &mut Engine, events: &Receiver<Event>) {
         for event in events.try_iter() {
-            engine.handle(event);
+            engine.handle(event, Duration::ZERO);
         }
     }
 
@@ -141,7 +142,10 @@ mod tests {
         let output = router.output("synth").unwrap();
         let mut engine = Engine::new(router, 1, sync_channel(1).0, false);
         let sink = FakeSink::default();
-        engine.handle(Event::OutputConnected(output, Box::new(sink.clone())));
+        engine.handle(
+            Event::OutputConnected(output, Box::new(sink.clone())),
+            Duration::ZERO,
+        );
         let (events, received) = channel();
 
         // The position at startup.

@@ -4,18 +4,19 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use midiweaver_core::config::{self, Config, Input};
+use midiweaver_core::config::{self, Config};
 use midiweaver_core::router::Router;
 use midiweaver_io::midi::Alsa;
-use midiweaver_io::spi;
+use midiweaver_io::{expander, spi};
 use signal_hook::consts::{SIGINT, SIGTERM, SIGUSR1};
 use signal_hook::iterator::Signals;
 
 use crate::devices::{Devices, Notice};
 use crate::engine::{Engine, Event, Log};
 use crate::pots::Pots;
+use crate::switches;
 
 /// How often plugged and unplugged devices are looked for.
 const SCAN: Duration = Duration::from_millis(500);
@@ -42,10 +43,6 @@ pub fn run(dir: &Path, log_events: bool) -> ExitCode {
 }
 
 fn start(config: &Config, log_events: bool) -> Result<(), String> {
-    let switch = |input: &Input| matches!(input, Input::Switch { .. });
-    if config.hardware.inputs.values().any(switch) {
-        return Err("switches are not supported yet by `run`".into());
-    }
     let alsa = Alsa::new().map_err(|error| error.to_string())?;
     let mut signals = Signals::new([SIGINT, SIGTERM, SIGUSR1])
         .map_err(|error| format!("cannot handle signals: {error}"))?;
@@ -54,6 +51,7 @@ fn start(config: &Config, log_events: bool) -> Result<(), String> {
     let (events, received) = mpsc::channel();
     let (log, logged) = mpsc::sync_channel(1024);
     let mut pots = Pots::new(config, &router, spi::open)?;
+    let mut chips = switches::open(config, &router, expander::open, expander::open_interrupt)?;
     let printer = print(config, logged);
 
     let mut devices = Devices::new(alsa, config, &router, events.clone());
@@ -64,13 +62,24 @@ fn start(config: &Config, log_events: bool) -> Result<(), String> {
         return Err("several ports match a device: nothing was started".into());
     }
 
-    let engine = thread::spawn(move || {
-        while let Ok(event) = received.recv() {
-            if !engine.handle(event) {
-                break;
-            }
+    // Switches that are closed at startup send nothing.
+    for chip in &mut chips {
+        for (input, closed) in chip.start()? {
+            engine.init_switch(input, closed);
         }
-    });
+    }
+    let engine = thread::spawn(move || route(&mut engine, &received));
+    // These threads mostly sleep on their interrupt, and end with the process.
+    for mut chip in chips {
+        let changes = events.clone();
+        thread::spawn(move || {
+            loop {
+                if let Some(problem) = chip.watch(&changes) {
+                    eprintln!("{problem}");
+                }
+            }
+        });
+    }
 
     let (stop, stopped) = mpsc::channel();
     let panic = events.clone();
@@ -112,6 +121,27 @@ fn start(config: &Config, log_events: bool) -> Result<(), String> {
     drop(devices);
     let _ = printer.join();
     Ok(())
+}
+
+/// The real-time loop: it sleeps until an event or the end of a debounce.
+fn route(engine: &mut Engine, events: &Receiver<Event>) {
+    let clock = Instant::now();
+    loop {
+        let event = match engine.next_deadline() {
+            Some(deadline) => events.recv_timeout(deadline.saturating_sub(clock.elapsed())),
+            None => events.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        match event {
+            Ok(event) => {
+                if !engine.handle(event, clock.elapsed()) {
+                    break;
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+        engine.poll(clock.elapsed());
+    }
 }
 
 fn report(notices: &[Notice]) {

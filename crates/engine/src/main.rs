@@ -4,6 +4,7 @@ mod devices;
 mod engine;
 mod pots;
 mod run;
+mod switches;
 #[cfg(test)]
 mod test_support;
 
