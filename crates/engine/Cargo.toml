@@ -30,6 +30,7 @@ assets = [
 [dependencies]
 midiweaver-core.workspace = true
 midiweaver-io.workspace = true
+signal-hook.workspace = true
 
 [lints]
 workspace = true
