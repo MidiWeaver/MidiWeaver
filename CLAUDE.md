@@ -15,7 +15,7 @@ Cargo workspace:
 - The real-time path does no disk access, no network wait and no blocking log.
 - Never edit an expected result in `tests/scenarios/` to make a test pass. If you think one is wrong, stop and ask.
 - Ask before changing CI workflows, adding a dependency, or changing the TOML format.
-- Dependencies must be GPL-3.0 compatible. Do not adopt a release published less than 14 days ago.
+- Dependencies must be GPL-3.0 compatible. Do not adopt a release (crate, action or tool) published less than 7 days ago. Exception: a release that fixes a published security advisory (RustSec or GitHub) is adopted at once, after reading its changes, and the pull request says so.
 - Do not copy code from other projects.
 - Never claim something works on hardware unless the maintainer has tested it.
 - Support for a piece of hardware comes with its Raspberry Pi connection guide in `docs/`, in the same pull request. Raspberry Pi 3, 3+, 4 and 5 are all covered.
