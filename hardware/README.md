@@ -2,14 +2,22 @@
 
 Untested: nothing here has been built yet.
 
-- `midiweaver.kicad_sch`: how potentiometers (MCP3008) and switches (MCP23017) connect to the Pi. It draws the first and last of each (CH0 and CH7, GPA0 and GPB6); the others are wired the same way. `examples/02-gpio` uses the first ones. KiCad 7 or later.
-- `midiweaver.pdf`: the same drawing, to read without KiCad. Export it again after changing the schematic:
+One schematic per hardware component, each with a PDF of the same drawing to read without KiCad (version 7 or later):
+
+| Component | Schematic | PDF |
+|---|---|---|
+| Potentiometers on an MCP3008 (SPI) | `mcp3008-potentiometers.kicad_sch` | [PDF](mcp3008-potentiometers.pdf) |
+| Switches on an MCP23017 (I2C) | `mcp23017-switches.kicad_sch` | [PDF](mcp23017-switches.pdf) |
+
+Build one, the other or both: each uses its own 3.3 V and ground pins. Of the identical parts, the first and the last are drawn (CH0 and CH7, GPA0 and GPB6); the others are wired the same way. `examples/02-gpio` uses the first ones.
+
+Export a PDF again after changing its schematic:
 
 ```sh
-kicad-cli sch export pdf -o hardware/midiweaver.pdf hardware/midiweaver.kicad_sch
+kicad-cli sch export pdf -o hardware/mcp3008-potentiometers.pdf hardware/mcp3008-potentiometers.kicad_sch
 ```
 
-The drawing uses a 40-pin header symbol named after the Pi 2 and 3: the pins used are the same on the Pi 3, 3+, 4 and 5.
+The drawings use a 40-pin header symbol named after the Pi 2 and 3: the pins used are the same on the Pi 3, 3+, 4 and 5.
 
 Step-by-step instructions are in [docs/hardware.md](../docs/hardware.md). There is no printed circuit board yet.
 
