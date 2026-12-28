@@ -52,8 +52,11 @@ As a result, `range`, `to_cc` and `to_note` on a MIDI source are load errors, an
 
 ## Behaviour
 - Channels are written 1..16.
-- ADC value = raw / 1023. MIDI value = round(value * 127). A CC is sent only when its 7-bit value changes and the raw value moved by at least `deadband`; 0 and 127 must stay reachable.
+- ADC value = raw / 1023. MIDI value = round(value * 127). A CC is sent only when its 7-bit value changes and the raw value moved by at least `deadband` since the last CC. The deadband is ignored when the new value is the one sent with the pot at either end (0 and 127 without `range`).
 - At startup each pot sends its position. Switches send nothing.
+- Debounce: a switch change is sent at once, further changes are ignored for `debounce_ms`, then the current state is sent if it differs.
+- A switch is closed = 1, open = 0 for `range` and `to_cc`.
+- The `panic` switch triggers panic when it closes, then its routes run as usual.
 - Note on with velocity 0 is a note off. A generated note on has velocity 1 or more.
 - Notes are counted per (output, channel, note) by holder, a holder being one route and the key it received (channel and note): every note on is forwarded, a repeated one from the same holder counts once, and a note off is sent only when no holder is left. A note off nobody holds is therefore forwarded.
 - A note off follows the same transformations as its note on.
