@@ -1,1 +1,3 @@
 //! ALSA MIDI, SPI and I2C access through the standard Linux interfaces.
+
+pub mod midi;
