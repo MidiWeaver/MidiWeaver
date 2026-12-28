@@ -1,0 +1,8 @@
+# Loopback for `midiweaver latency`: see docs/pi-test.md.
+[inputs.probe]
+type = "midi"
+device = "Midi Through Port-0"
+
+[outputs.return]
+type = "midi"
+device = "Midi Through Port-1"

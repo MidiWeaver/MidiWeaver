@@ -1,0 +1,5 @@
+start = "main"
+
+[[scenes.main.routes]]
+from = "probe"
+to = "return"

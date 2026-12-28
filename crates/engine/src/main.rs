@@ -2,6 +2,7 @@
 
 mod devices;
 mod engine;
+mod latency;
 mod pots;
 mod run;
 mod switches;
@@ -16,7 +17,7 @@ use std::process::ExitCode;
 use midiweaver_core::config;
 use midiweaver_io::midi::{Alsa, Backend};
 
-const USAGE: &str = "usage: midiweaver check <dir>\n       midiweaver ports\n       midiweaver run <dir> [--log-events]";
+const USAGE: &str = "usage: midiweaver check <dir>\n       midiweaver ports\n       midiweaver run <dir> [--log-events]\n       midiweaver latency <send to> <receive from>";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
@@ -26,6 +27,9 @@ fn main() -> ExitCode {
         [command, dir] if command == "run" => run::run(Path::new(dir), false),
         [command, dir, flag] if command == "run" && flag == "--log-events" => {
             run::run(Path::new(dir), true)
+        }
+        [command, to, from] if command == "latency" => {
+            latency::latency(&to.to_string_lossy(), &from.to_string_lossy())
         }
         _ => {
             eprintln!("{USAGE}");
