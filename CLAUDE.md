@@ -18,6 +18,7 @@ Cargo workspace:
 - Dependencies must be GPL-3.0 compatible. Do not adopt a release published less than 14 days ago.
 - Do not copy code from other projects.
 - Never claim something works on hardware unless the maintainer has tested it.
+- Support for a piece of hardware comes with its Raspberry Pi connection guide in `docs/`, in the same pull request. Raspberry Pi 3, 3+, 4 and 5 are all covered.
 
 ## Git workflow
 - `main` only changes through a pull request and the merge queue (rebase). Never push to it directly.
