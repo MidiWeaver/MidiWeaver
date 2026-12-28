@@ -51,7 +51,10 @@ fn run_refuses_what_it_cannot_do_yet() {
     let output = midiweaver(&["run", "examples/02-gpio"]);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("not supported yet"), "{stderr}");
+    assert!(
+        stderr.contains("switches are not supported yet"),
+        "{stderr}"
+    );
 }
 
 #[test]

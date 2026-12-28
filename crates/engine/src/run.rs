@@ -9,14 +9,18 @@ use std::time::Duration;
 use midiweaver_core::config::{self, Config, Input};
 use midiweaver_core::router::Router;
 use midiweaver_io::midi::Alsa;
+use midiweaver_io::spi;
 use signal_hook::consts::{SIGINT, SIGTERM, SIGUSR1};
 use signal_hook::iterator::Signals;
 
 use crate::devices::{Devices, Notice};
 use crate::engine::{Engine, Event, Log};
+use crate::pots::Pots;
 
 /// How often plugged and unplugged devices are looked for.
 const SCAN: Duration = Duration::from_millis(500);
+/// How often potentiometers are read.
+const SAMPLE: Duration = Duration::from_millis(2);
 
 pub fn run(dir: &Path, log_events: bool) -> ExitCode {
     let config = match config::load(dir) {
@@ -38,9 +42,9 @@ pub fn run(dir: &Path, log_events: bool) -> ExitCode {
 }
 
 fn start(config: &Config, log_events: bool) -> Result<(), String> {
-    let physical = |input: &Input| !matches!(input, Input::Midi { .. });
-    if config.hardware.inputs.values().any(physical) {
-        return Err("potentiometers and switches are not supported yet by `run`".into());
+    let switch = |input: &Input| matches!(input, Input::Switch { .. });
+    if config.hardware.inputs.values().any(switch) {
+        return Err("switches are not supported yet by `run`".into());
     }
     let alsa = Alsa::new().map_err(|error| error.to_string())?;
     let mut signals = Signals::new([SIGINT, SIGTERM, SIGUSR1])
@@ -49,6 +53,7 @@ fn start(config: &Config, log_events: bool) -> Result<(), String> {
     let router = Router::new(config);
     let (events, received) = mpsc::channel();
     let (log, logged) = mpsc::sync_channel(1024);
+    let mut pots = Pots::new(config, &router, spi::open)?;
     let printer = print(config, logged);
 
     let mut devices = Devices::new(alsa, config, &router, events.clone());
@@ -79,10 +84,28 @@ fn start(config: &Config, log_events: bool) -> Result<(), String> {
         }
     });
 
+    // Started once the outputs are connected, to receive the first positions.
+    let (stop_sampling, sampling_stopped) = mpsc::channel::<()>();
+    let readings = events.clone();
+    let sampler = thread::spawn(move || {
+        loop {
+            for problem in pots.sample(&readings) {
+                eprintln!("{problem}");
+            }
+            if sampling_stopped.recv_timeout(SAMPLE) != Err(RecvTimeoutError::Timeout) {
+                break;
+            }
+        }
+    });
+
     while stopped.recv_timeout(SCAN) == Err(RecvTimeoutError::Timeout) {
         report(&devices.scan());
     }
 
+    drop(stop_sampling);
+    sampler
+        .join()
+        .map_err(|_| "the potentiometer thread failed")?;
     // The engine releases everything before the ports are closed.
     let _ = events.send(Event::Stop);
     engine.join().map_err(|_| "the engine thread failed")?;

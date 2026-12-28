@@ -9,6 +9,8 @@ use midiweaver_io::midi::Sink;
 
 pub enum Event {
     Midi(PortId, Message),
+    /// A potentiometer moved: its raw reading.
+    Adc(PortId, u16),
     Unplugged(PortId),
     OutputConnected(PortId, Box<dyn Sink>),
     OutputDisconnected(PortId),
@@ -93,6 +95,7 @@ impl Engine {
                 }
                 router.handle(input, &message, send);
             }
+            Event::Adc(input, raw) => router.adc(input, raw, send),
             Event::Unplugged(input) => router.unplug(input, send),
             Event::OutputConnected(id, sink) => {
                 outputs[id.index()] = Output {
