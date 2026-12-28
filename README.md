@@ -18,7 +18,7 @@ midiweaver check /usr/share/doc/midiweaver/examples/01-merge
 midiweaver ports
 ```
 
-To run a configuration, see [docs/midi-usb.md](docs/midi-usb.md#run).
+To run a configuration, see [docs/midi-usb.md](docs/midi-usb.md#run). To try everything on a Pi and measure latency, follow [docs/pi-test.md](docs/pi-test.md).
 
 ## License
 
