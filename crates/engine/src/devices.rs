@@ -236,6 +236,7 @@ fn connect(
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc::{Receiver, channel, sync_channel};
+    use std::time::Duration;
 
     use midiweaver_io::usb::Usb;
 
@@ -259,7 +260,7 @@ mod tests {
 
     fn pump(engine: &mut Engine, events: &Receiver<Event>) {
         for event in events.try_iter() {
-            engine.handle(event);
+            engine.handle(event, Duration::ZERO);
         }
     }
 

@@ -2,6 +2,7 @@
 //! outputs. It never waits on anything but its events.
 
 use std::sync::mpsc::SyncSender;
+use std::time::Duration;
 
 use midiweaver_core::midi::Message;
 use midiweaver_core::router::{PortId, Router};
@@ -11,6 +12,8 @@ pub enum Event {
     Midi(PortId, Message),
     /// A potentiometer moved: its raw reading.
     Adc(PortId, u16),
+    /// A switch changed: whether it is closed.
+    Switch(PortId, bool),
     Unplugged(PortId),
     OutputConnected(PortId, Box<dyn Sink>),
     OutputDisconnected(PortId),
@@ -57,8 +60,24 @@ impl Engine {
         }
     }
 
-    /// Returns `false` once the engine has to stop.
-    pub fn handle(&mut self, event: Event) -> bool {
+    /// The state of a switch at startup: nothing is sent.
+    pub fn init_switch(&mut self, input: PortId, closed: bool) {
+        self.router.init_switch(input, closed);
+    }
+
+    /// When [`Self::poll`] must next be called.
+    pub fn next_deadline(&self) -> Option<Duration> {
+        self.router.next_deadline()
+    }
+
+    /// Reports the switches that changed while they were being debounced.
+    pub fn poll(&mut self, now: Duration) {
+        let (router, send) = self.split();
+        router.poll(now, send);
+    }
+
+    /// The router, and what writes its messages to the outputs.
+    fn split(&mut self) -> (&mut Router, impl FnMut(PortId, &Message)) {
         let Self {
             router,
             outputs,
@@ -88,27 +107,43 @@ impl Engine {
                 }
             }
         };
+        (router, send)
+    }
+
+    /// Handles an event at time `now`. Returns `false` once the engine has to
+    /// stop.
+    pub fn handle(&mut self, event: Event, now: Duration) -> bool {
         match event {
-            Event::Midi(input, message) => {
-                if *log_events {
-                    let _ = log.try_send(Log::Received(input, message.clone()));
-                }
-                router.handle(input, &message, send);
-            }
-            Event::Adc(input, raw) => router.adc(input, raw, send),
-            Event::Unplugged(input) => router.unplug(input, send),
             Event::OutputConnected(id, sink) => {
-                outputs[id.index()] = Output {
+                self.outputs[id.index()] = Output {
                     sink: Some(sink),
                     failed: false,
                 };
+                return true;
             }
-            Event::OutputDisconnected(id) => outputs[id.index()].sink = None,
+            Event::OutputDisconnected(id) => {
+                self.outputs[id.index()].sink = None;
+                return true;
+            }
+            _ => {}
+        }
+        if self.log_events
+            && let Event::Midi(input, message) = &event
+        {
+            let _ = self.log.try_send(Log::Received(*input, message.clone()));
+        }
+        let (router, send) = self.split();
+        match event {
+            Event::Midi(input, message) => router.handle(input, &message, send),
+            Event::Adc(input, raw) => router.adc(input, raw, send),
+            Event::Switch(input, closed) => router.switch(input, closed, now, send),
+            Event::Unplugged(input) => router.unplug(input, send),
             Event::Panic => router.panic(send),
             Event::Stop => {
                 router.panic(send);
                 return false;
             }
+            Event::OutputConnected(..) | Event::OutputDisconnected(..) => {}
         }
         true
     }
@@ -121,6 +156,8 @@ mod tests {
     use super::*;
     use crate::test_support::{FakeSink, config};
 
+    const NOW: Duration = Duration::ZERO;
+
     #[test]
     fn stopping_releases_the_held_notes() {
         let router = Router::new(&config("03-chord"));
@@ -130,14 +167,14 @@ mod tests {
         let mut engine = Engine::new(router, 1, log, false);
         let sink = FakeSink::default();
 
-        engine.handle(Event::OutputConnected(output, Box::new(sink.clone())));
+        engine.handle(Event::OutputConnected(output, Box::new(sink.clone())), NOW);
         let note = Message::parse(&[0x90, 60, 100]).unwrap();
-        assert!(engine.handle(Event::Midi(input, note)));
+        assert!(engine.handle(Event::Midi(input, note), NOW));
         assert_eq!(
             sink.take(),
             [[0x90, 60, 100], [0x90, 64, 100], [0x90, 67, 100]]
         );
-        assert!(!engine.handle(Event::Stop));
+        assert!(!engine.handle(Event::Stop, NOW));
         assert_eq!(
             sink.take(),
             [
@@ -162,10 +199,10 @@ mod tests {
         sink.fail(true);
 
         let clock = Message::parse(&[0xF8]).unwrap();
-        engine.handle(Event::Midi(input, clock.clone()));
-        engine.handle(Event::OutputConnected(output, Box::new(sink.clone())));
-        engine.handle(Event::Midi(input, clock.clone()));
-        engine.handle(Event::Midi(input, clock));
+        engine.handle(Event::Midi(input, clock.clone()), NOW);
+        engine.handle(Event::OutputConnected(output, Box::new(sink.clone())), NOW);
+        engine.handle(Event::Midi(input, clock.clone()), NOW);
+        engine.handle(Event::Midi(input, clock), NOW);
         assert_eq!(
             logged.try_iter().collect::<Vec<_>>(),
             [Log::SendFailed(output, "broken".into())]
