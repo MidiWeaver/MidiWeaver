@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 alsa.workspace = true
 midir.workspace = true
+spidev.workspace = true
 
 [lints]
 workspace = true
