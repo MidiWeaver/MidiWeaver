@@ -55,15 +55,15 @@ As a result, `range`, `to_cc` and `to_note` on a MIDI source are load errors, an
 - ADC value = raw / 1023. MIDI value = round(value * 127). A CC is sent only when its 7-bit value changes and the raw value moved by at least `deadband`; 0 and 127 must stay reachable.
 - At startup each pot sends its position. Switches send nothing.
 - Note on with velocity 0 is a note off. A generated note on has velocity 1 or more.
-- Notes are reference counted per (output, channel, note): every note on is forwarded, the note off is sent only when the count reaches zero.
+- Notes are counted per (output, channel, note) by holder, a holder being one route and the key it received (channel and note): every note on is forwarded, a repeated one from the same holder counts once, and a note off is sent only when no holder is left. A note off nobody holds is therefore forwarded.
 - A note off follows the same transformations as its note on.
 - SysEx and real-time messages pass through routes without `filter`.
-- Panic: note off for all tracked notes, then CC 64 = 0 and CC 123 on every used channel.
-- Device unplugged: release the notes it started. Reconnect automatically.
+- Panic: note off for all tracked notes, then CC 64 = 0 and CC 123 = 0 on every channel used since startup, for each output. It also runs when the engine stops.
+- Device unplugged: release the notes it started, and send CC 64 = 0 where it held the sustain pedal and no other input does. Reconnect automatically.
 - Invalid configuration: refuse to start with a clear message.
 
 ## Testing
-`core` is tested with scenario files and a simulated clock (`tests/scenarios/`). Event keys: `note_on = [channel, note, velocity]`, `note_off = [channel, note, velocity]`, `poly_pressure = [channel, note, value]`, `cc = [channel, number, value]`, `program = [channel, number]`, `channel_pressure = [channel, value]`, `pitch_bend = [channel, -8192..8191]`, `sysex = [bytes]`, `realtime = "clock"|"start"|"continue"|"stop"`, `adc = raw`, `switch = 0|1`. The output list must match exactly, in order.
+`core` is tested with scenario files and a simulated clock (`tests/scenarios/`). Event keys: `note_on = [channel, note, velocity]`, `note_off = [channel, note, velocity]`, `poly_pressure = [channel, note, value]`, `cc = [channel, number, value]`, `program = [channel, number]`, `channel_pressure = [channel, value]`, `pitch_bend = [channel, -8192..8191]`, `sysex = [bytes]`, `realtime = "clock"|"start"|"continue"|"stop"`, `adc = raw`, `switch = 0|1`. Two events are not messages: `panic = true`, and `unplug = true` with `from`. The output list must match exactly, in order.
 
 Add property tests: no stuck note after all sources are released; all output values in range.
 
