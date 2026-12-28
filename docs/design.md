@@ -28,5 +28,5 @@
 - Patch sharing: folder, zip import/export, GitHub.
 - Delivery: the `.deb` is built from v0 on; permanent releases on tags and an SD image (`pi-gen`), built on demand, come after v0 has been validated on a real Pi. In the image, the boot partition holds `midiweaver/` config, cloud-init handles user and network.
 - Documentation site from `docs/`: shopping list, quick start, tutorials, wiring, troubleshooting, reference.
-- Hardware sources (KiCad) in `hardware/`, proposed license CERN-OHL-S-2.0.
+- A printed circuit board in `hardware/`, once the wiring is validated on a Pi. The KiCad schematic is there from v0 on. Proposed license for hardware sources: CERN-OHL-S-2.0.
 - Later: node graph view, MIDI 2.0, Bluetooth.

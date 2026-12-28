@@ -1,6 +1,6 @@
 # Wiring (untested)
 
-Power the Pi off before wiring. Use 3.3 V only. Put a 100 nF capacitor next to each chip. Check pins against the datasheets. Numbers in parentheses are physical pins (DIP package or Pi header).
+Power the Pi off before wiring. Use 3.3 V only. Put a 100 nF capacitor next to each chip. Check pins against the datasheets. Numbers in parentheses are physical pins (DIP package or Pi header). The same wiring as a schematic: [PDF](../hardware/midiweaver.pdf), [KiCad](../hardware/README.md).
 
 ## MCP3008 (SPI, potentiometers)
 | MCP3008 | Pi |
