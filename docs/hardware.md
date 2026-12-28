@@ -20,7 +20,7 @@ The 40-pin header and these pins are the same on Raspberry Pi 3, 3+, 4 and 5.
 1. Enable SPI, then reboot: `sudo raspi-config`, *Interface Options*, *SPI*.
 2. Check that `/dev/spidev0.0` exists and that your user is in the `spi` group (`groups`).
 3. In `hardware.toml`, a pot on CH0 with CS on CE0 is `bus = "spi0.0"`, `channel = 0`. With CS wired to CE1 (pin 26) instead, use `spi0.1`.
-4. To try pots before the switches are supported, copy `examples/02-gpio` and remove `[inputs.button]` from `hardware.toml` and its route from `patch.toml`. Set `device` of the output (see [midi-usb.md](midi-usb.md#run)).
+4. To try a pot alone, copy `examples/02-gpio` and remove `[inputs.button]` from `hardware.toml` and its route from `patch.toml`. Set `device` of the output (see [midi-usb.md](midi-usb.md#run)).
 5. `midiweaver run <dir> --log-events`, then turn the pot: each change is printed. Turn it fully both ways: the values must reach 0 and 127.
 
 Each pot sends its position when the engine starts. An output plugged in later does not receive it until the pot moves.
@@ -34,7 +34,16 @@ Each pot sends its position when the engine starts. An output plugged in later d
 | SDA (13) | SDA (3) |
 | INTA (20) | GPIO17 (11) |
 
-Switches between a pin and ground. Do not use GPA7 or GPB7 (output only). Enable SPI and I2C, then check address 0x20 with `i2cdetect -y 1`.
+Switches between a pin and ground, without a resistor: the engine turns on the chip's pull-ups. Do not use GPA7 or GPB7 (output only). Wire INTA only: it also signals port B.
+
+The 40-pin header and these pins are the same on Raspberry Pi 3, 3+, 4 and 5.
+
+### Enable and run
+1. Enable I2C, then reboot: `sudo raspi-config`, *Interface Options*, *I2C*.
+2. Check that your user is in the `i2c` and `gpio` groups (`groups`).
+3. Check that the chip answers at 0x20: `sudo apt install i2c-tools`, then `i2cdetect -y 1`.
+4. `examples/02-gpio` expects a switch on GPA0 (pin 21), INTA on GPIO17 and a pot on CH0. Set `device` of its output (see [midi-usb.md](midi-usb.md#run)).
+5. `midiweaver run <dir> --log-events`, then press the switch: one note on when it closes, one note off when it opens. If it reacts about half a second late, check the INTA wire. If one press gives several notes, raise `debounce_ms`.
 
 ## MIDI DIN (after v0)
 - 3.3 V out: pin 4 to 3.3 V through 33 Ω, pin 5 to TX through 10 Ω (preferably buffered), pin 2 to ground.
