@@ -22,6 +22,26 @@ To see what a device sends, use its name from `aconnect -l`:
 aseqdump -p "name of the device"
 ```
 
+## Run
+Create a folder with `hardware.toml` and `patch.toml`, for instance from an example:
+
+```sh
+cp -r /usr/share/doc/midiweaver/examples/01-merge ~/merge
+```
+
+In `~/merge/hardware.toml`, set each `device` to a part of a name printed by `midiweaver ports`, for instance `device = "nanoKONTROL"`. Case is ignored. A whole name wins over a part; if several ports still match, the engine lists them and you must write a longer part. Then:
+
+```sh
+midiweaver check ~/merge
+midiweaver run ~/merge --log-events
+```
+
+- A device that is missing is connected when you plug it in. When one is unplugged, its notes are released.
+- Panic (silence everything): `pkill -USR1 midiweaver` from another terminal.
+- Stop with Ctrl-C: the notes are released first.
+- `--log-events` prints every message received and sent. Leave it out when measuring latency.
+- Potentiometers and switches are not supported yet by `run`.
+
 ## If a device is missing
 - `lsusb` does not show it: try another cable (some USB cables only charge) and another port.
 - `midiweaver ports` cannot access MIDI: add your user to the `audio` group with `sudo usermod -aG audio $USER`, then log in again.

@@ -10,13 +10,15 @@ MidiWeaver combines and transforms incoming MIDI streams and physical inputs (GP
 - USB MIDI devices: [docs/midi-usb.md](docs/midi-usb.md)
 
 ## Install
-Untested on hardware. For now the engine can only check a configuration and list MIDI ports. Download `midiweaver-arm64-deb` from the latest run of the [CI workflow](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/ci.yml?query=branch%3Amain) (GitHub login needed), unzip it on a Raspberry Pi with a 64-bit OS, then:
+Untested on hardware. The engine runs MIDI routes; potentiometers and switches are not supported yet on hardware. Download `midiweaver-arm64-deb` from the latest run of the [CI workflow](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/ci.yml?query=branch%3Amain) (GitHub login needed), unzip it on a Raspberry Pi with a 64-bit OS, then:
 
 ```sh
 sudo apt install ./midiweaver_*_arm64.deb
 midiweaver check /usr/share/doc/midiweaver/examples/01-merge
 midiweaver ports
 ```
+
+To run a configuration, see [docs/midi-usb.md](docs/midi-usb.md#run).
 
 ## License
 
