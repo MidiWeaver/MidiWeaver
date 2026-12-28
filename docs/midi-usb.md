@@ -42,6 +42,17 @@ midiweaver run ~/merge --log-events
 - `--log-events` prints every message received and sent. Leave it out when measuring latency.
 - Potentiometers and switches are not supported yet by `run`.
 
+## Devices with the same name
+Under each port of a USB device, `midiweaver ports` prints lines such as these (values made up):
+
+```toml
+usb_id = "1234:5678"      # the model
+usb_serial = "ABC123"     # this unit, if the device has a serial number
+usb_path = "1-1.3"        # the socket it is plugged in
+```
+
+Copy one or more of them next to `device` in `hardware.toml`. Every key given must match. `usb_serial` follows the device to any socket. `usb_path` follows the socket: it is the way to tell apart two identical devices without a serial number, but it changes if you move the cable and differs between Pi models.
+
 ## If a device is missing
 - `lsusb` does not show it: try another cable (some USB cables only charge) and another port.
 - `midiweaver ports` cannot access MIDI: add your user to the `audio` group with `sudo usermod -aG audio $USER`, then log in again.
