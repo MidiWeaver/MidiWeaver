@@ -49,7 +49,7 @@ Only `filter` drops by choice.
 | `set_channel` | `channel` 1..16 | changes channel messages only |
 | `range` | `out = [min, max]` within 0..1 | maps an adc or switch value to a numeric value; `min` may be larger than `max` |
 | `to_cc` | `cc`, `channel` | adc or switch value to Control Change |
-| `to_note` | `note`, `channel`, `velocity` 1..127 (default 100) | switch closed: note on; open: note off |
+| `to_note` | `note`, `channel`, `velocity` 0..1 (default: MIDI velocity 100) | switch closed: note on; open: note off |
 | `chord` | `intervals`, e.g. `[0, 4, 7]`, without duplicates | one note on/off per interval; results outside 0..127 are dropped |
 
 As a result, `range`, `to_cc` and `to_note` on a MIDI source are load errors, and so is `to_note` after `range`.
