@@ -5,7 +5,7 @@ use std::any::Any;
 use std::fmt;
 use std::sync::mpsc::Sender;
 
-use midiweaver_core::config::{Config, Input};
+use midiweaver_core::config::{Config, Input, UsbKeys};
 use midiweaver_core::midi::Message;
 use midiweaver_core::router::{PortId, Router};
 use midiweaver_io::midi::{Backend, Port};
@@ -28,11 +28,11 @@ impl fmt::Display for Notice {
             Self::Connected(name, port) => write!(f, "{name}: connected to `{port}`"),
             Self::Disconnected(name) => write!(f, "{name}: disconnected"),
             Self::Missing(name, device) => {
-                write!(f, "{name}: no port matches `{device}`, waiting for it")
+                write!(f, "{name}: no port matches {device}, waiting for it")
             }
             Self::Ambiguous(name, ports) => write!(
                 f,
-                "{name}: several ports match, make `device` more precise: `{}`",
+                "{name}: several ports match, make `device` more precise or add a `usb_` key: `{}`",
                 ports.join("`, `")
             ),
             Self::Failed(name, error) => write!(f, "{name}: cannot connect: {error}"),
@@ -55,6 +55,7 @@ struct Device {
     id: PortId,
     output: bool,
     device: String,
+    usb: UsbKeys,
     link: Link,
     /// The last problem reported, not to repeat it at each scan.
     problem: Option<Notice>,
@@ -68,29 +69,41 @@ pub struct Devices<B> {
 
 impl<B: Backend> Devices<B> {
     pub fn new(backend: B, config: &Config, router: &Router, events: Sender<Event>) -> Self {
-        let device = |name: String, id: Option<PortId>, output, device: &str| Device {
-            name,
-            id: id.expect("the router knows every configured port"),
-            output,
-            device: device.to_owned(),
-            link: Link::Disconnected,
-            problem: None,
-        };
+        let device =
+            |name: String, id: Option<PortId>, output, device: &str, usb: &UsbKeys| Device {
+                name,
+                id: id.expect("the router knows every configured port"),
+                output,
+                device: device.to_owned(),
+                usb: usb.clone(),
+                link: Link::Disconnected,
+                problem: None,
+            };
         // Outputs first, so that they are ready when the inputs start.
         let outputs = config.hardware.outputs.iter().map(|(name, output)| {
             let id = router.output(name);
-            device(format!("output {name}"), id, true, &output.device)
+            device(
+                format!("output {name}"),
+                id,
+                true,
+                &output.device,
+                &output.usb,
+            )
         });
         let inputs = config
             .hardware
             .inputs
             .iter()
             .filter_map(|(name, input)| match input {
-                Input::Midi { device: wanted } => Some(device(
+                Input::Midi {
+                    device: wanted,
+                    usb,
+                } => Some(device(
                     format!("input {name}"),
                     router.input(name),
                     false,
                     wanted,
+                    usb,
                 )),
                 Input::Adc { .. } | Input::Switch { .. } => None,
             });
@@ -124,7 +137,7 @@ impl<B: Backend> Devices<B> {
                 notices.push(Notice::Disconnected(device.name.clone()));
             }
 
-            let problem = match matching(ports, &device.device).as_slice() {
+            let problem = match matching(ports, &device.device, &device.usb).as_slice() {
                 [port] => match connect(&mut self.backend, device, port, &self.events) {
                     Ok(link) => {
                         device.link = link;
@@ -134,7 +147,7 @@ impl<B: Backend> Devices<B> {
                     }
                     Err(error) => Notice::Failed(device.name.clone(), error),
                 },
-                [] => Notice::Missing(device.name.clone(), device.device.clone()),
+                [] => Notice::Missing(device.name.clone(), wanted(device)),
                 several => Notice::Ambiguous(
                     device.name.clone(),
                     several.iter().map(|port| port.name.clone()).collect(),
@@ -149,19 +162,44 @@ impl<B: Backend> Devices<B> {
     }
 }
 
-/// The ports that `device` designates: those with exactly this name, or else
-/// those whose name contains it. Case is ignored.
-fn matching<'a>(ports: &'a [Port], device: &str) -> Vec<&'a Port> {
+/// The keys of a device, as written in `hardware.toml`.
+fn wanted(device: &Device) -> String {
+    let keys = [
+        ("device", Some(&device.device)),
+        ("usb_id", device.usb.id.as_ref()),
+        ("usb_serial", device.usb.serial.as_ref()),
+        ("usb_path", device.usb.path.as_ref()),
+    ];
+    let keys: Vec<String> = keys
+        .into_iter()
+        .filter_map(|(key, value)| Some(format!("{key} = {:?}", value?)))
+        .collect();
+    keys.join(", ")
+}
+
+fn has_keys(port: &Port, keys: &UsbKeys) -> bool {
+    let usb = port.usb.as_ref();
+    let same = |wanted: &Option<String>, found: Option<&String>| {
+        wanted.is_none() || wanted.as_ref() == found
+    };
+    same(&keys.id, usb.map(|usb| &usb.id))
+        && same(&keys.serial, usb.and_then(|usb| usb.serial.as_ref()))
+        && same(&keys.path, usb.map(|usb| &usb.path))
+}
+
+/// The ports that a device designates, among those with its USB keys: those
+/// with exactly its name, or else those whose name contains it. Case is ignored
+/// in names.
+fn matching<'a>(ports: &'a [Port], device: &str, usb: &UsbKeys) -> Vec<&'a Port> {
     let device = device.to_lowercase();
-    let exact: Vec<&Port> = ports
-        .iter()
+    let ports = || ports.iter().filter(|port| has_keys(port, usb));
+    let exact: Vec<&Port> = ports()
         .filter(|port| port.name.to_lowercase() == device)
         .collect();
     if !exact.is_empty() {
         return exact;
     }
-    ports
-        .iter()
+    ports()
         .filter(|port| port.name.to_lowercase().contains(&device))
         .collect()
 }
@@ -198,6 +236,8 @@ fn connect(
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc::{Receiver, channel, sync_channel};
+
+    use midiweaver_io::usb::Usb;
 
     use super::*;
     use crate::engine::Engine;
@@ -252,8 +292,8 @@ mod tests {
         assert_eq!(
             text(&devices.scan()),
             [
-                "output synth: no port matches `USB MIDI`, waiting for it",
-                "input keyboard: no port matches `KeyStep`, waiting for it",
+                "output synth: no port matches device = \"USB MIDI\", waiting for it",
+                "input keyboard: no port matches device = \"KeyStep\", waiting for it",
             ]
         );
         // Reported once.
@@ -281,7 +321,7 @@ mod tests {
             text(&devices.scan()),
             [
                 "input keyboard: disconnected",
-                "input keyboard: no port matches `KeyStep`, waiting for it",
+                "input keyboard: no port matches device = \"KeyStep\", waiting for it",
             ]
         );
         assert!(!fake.is_open("1"));
@@ -334,13 +374,50 @@ mod tests {
     }
 
     #[test]
+    fn usb_keys_tell_identical_devices_apart() {
+        let port = |serial: Option<&str>, path: &str| Port {
+            id: path.into(),
+            name: "Pad:Pad MIDI 1".into(),
+            usb: Some(Usb {
+                id: "0944:0117".into(),
+                serial: serial.map(Into::into),
+                path: path.into(),
+            }),
+        };
+        let mut ports = vec![port(Some("A"), "1-1.1"), port(None, "1-1.2")];
+        ports.push(Port {
+            id: "virtual".into(),
+            name: "Pad:Pad MIDI 1".into(),
+            usb: None,
+        });
+
+        let found = |id: Option<&str>, serial: Option<&str>, path: Option<&str>| -> Vec<&str> {
+            let keys = UsbKeys {
+                id: id.map(Into::into),
+                serial: serial.map(Into::into),
+                path: path.map(Into::into),
+            };
+            matching(&ports, "pad", &keys)
+                .iter()
+                .map(|port| port.id.as_str())
+                .collect()
+        };
+        assert_eq!(found(None, None, None), ["1-1.1", "1-1.2", "virtual"]);
+        assert_eq!(found(Some("0944:0117"), None, None), ["1-1.1", "1-1.2"]);
+        assert_eq!(found(None, Some("A"), None), ["1-1.1"]);
+        assert_eq!(found(None, None, Some("1-1.2")), ["1-1.2"]);
+        assert!(found(None, Some("A"), Some("1-1.2")).is_empty());
+    }
+
+    #[test]
     fn an_exact_name_wins_and_case_is_ignored() {
         let ports = ["Synth", "Synth Pro"].map(|name| Port {
             id: name.into(),
             name: name.into(),
+            usb: None,
         });
         let names = |device| -> Vec<&str> {
-            matching(&ports, device)
+            matching(&ports, device, &UsbKeys::default())
                 .iter()
                 .map(|port| port.name.as_str())
                 .collect()

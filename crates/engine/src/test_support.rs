@@ -70,6 +70,7 @@ fn port(id: &str, name: &str) -> Port {
     Port {
         id: id.into(),
         name: name.into(),
+        usb: None,
     }
 }
 

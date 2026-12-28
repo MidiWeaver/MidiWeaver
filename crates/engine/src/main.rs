@@ -62,6 +62,14 @@ fn ports() -> ExitCode {
         }
         for port in ports {
             println!("  {}", port.name);
+            // Lines to copy into `hardware.toml` if the name is not enough.
+            if let Some(usb) = port.usb {
+                println!("      usb_id = {:?}", usb.id);
+                if let Some(serial) = usb.serial {
+                    println!("      usb_serial = {serial:?}");
+                }
+                println!("      usb_path = {:?}", usb.path);
+            }
         }
     }
     ExitCode::SUCCESS

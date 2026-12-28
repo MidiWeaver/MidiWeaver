@@ -5,8 +5,12 @@
 
 use std::any::Any;
 use std::fmt;
+use std::path::Path;
 
+use alsa::seq::Seq;
 use midir::{MidiIO, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
+
+use crate::usb::{self, Usb};
 
 const CLIENT: &str = "midiweaver";
 
@@ -17,6 +21,8 @@ pub struct Port {
     pub id: String,
     /// What `device` is matched against.
     pub name: String,
+    /// The USB device behind the port, if there is one.
+    pub usb: Option<Usb>,
 }
 
 /// An open output port.
@@ -47,7 +53,7 @@ pub trait Backend {
 }
 
 #[derive(Debug)]
-pub struct Unavailable(midir::InitError);
+pub struct Unavailable(String);
 
 impl fmt::Display for Unavailable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -63,6 +69,8 @@ impl fmt::Display for Unavailable {
 impl std::error::Error for Unavailable {}
 
 pub struct Alsa {
+    /// Only asked which sound card each port belongs to.
+    seq: Seq,
     input: MidiInput,
     output: MidiOutput,
 }
@@ -71,20 +79,22 @@ impl Alsa {
     /// # Errors
     /// Fails if the ALSA sequencer cannot be opened.
     pub fn new() -> Result<Self, Unavailable> {
+        let unavailable = |error: &dyn fmt::Display| Unavailable(error.to_string());
         Ok(Self {
-            input: MidiInput::new(CLIENT).map_err(Unavailable)?,
-            output: MidiOutput::new(CLIENT).map_err(Unavailable)?,
+            input: MidiInput::new(CLIENT).map_err(|error| unavailable(&error))?,
+            output: MidiOutput::new(CLIENT).map_err(|error| unavailable(&error))?,
+            seq: Seq::open(None, None, false).map_err(|error| unavailable(&error))?,
         })
     }
 }
 
 impl Backend for Alsa {
     fn inputs(&mut self) -> Vec<Port> {
-        list(&self.input)
+        with_usb(&self.seq, list(&self.input))
     }
 
     fn outputs(&mut self) -> Vec<Port> {
-        list(&self.output)
+        with_usb(&self.seq, list(&self.output))
     }
 
     fn open_input(&mut self, port: &Port, mut receive: Receiver) -> Result<Box<dyn Any>, String> {
@@ -124,8 +134,25 @@ fn list<T: MidiIO>(midi: &T) -> Vec<Port> {
         .map(|id| Port {
             name: stable_name(&id).to_owned(),
             id,
+            usb: None,
         })
         .collect()
+}
+
+/// Adds what is known of the USB device behind each port.
+fn with_usb(seq: &Seq, mut ports: Vec<Port>) -> Vec<Port> {
+    for port in &mut ports {
+        port.usb = client_number(&port.id)
+            .and_then(|client| seq.get_any_client_info(client).ok())
+            .and_then(|info| info.get_card().ok())
+            .and_then(|card| usb::of_card(Path::new("/sys"), card));
+    }
+    ports
+}
+
+fn client_number(id: &str) -> Option<i32> {
+    let (_, address) = id.rsplit_once(' ')?;
+    address.split_once(':')?.0.parse().ok()
 }
 
 fn find<T: MidiIO>(midi: &T, wanted: &Port) -> Result<T::Port, String> {
@@ -162,6 +189,12 @@ mod tests {
             "KeyStep:KeyStep MIDI 1"
         );
         assert_eq!(stable_name("Synth:Port 128:12"), "Synth:Port");
+    }
+
+    #[test]
+    fn client_numbers_are_read() {
+        assert_eq!(client_number("KeyStep:KeyStep MIDI 1 24:0"), Some(24));
+        assert_eq!(client_number("KeyStep"), None);
     }
 
     #[test]
