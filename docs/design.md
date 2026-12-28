@@ -22,7 +22,7 @@
 - `[controls]` to combine sources without Lua (`add`, `mul`, `min`, `max`).
 - Nodes: transpose, set_channel, scale, offset, invert, clamp, range, curve, quantize, to_pitchbend, to_program, delay, rate_limit, clock (internal and external), arpeggiator, script. Later: echo, note_length, smooth, lfo, clock_divide, scale-aware chords.
 - v1 transports: USB host and DIN. SysEx passed through. MPE and NRPN later.
-- LEDs and Raspberry Pi Sense HAT feedback.
+- Feedback on LEDs, the Raspberry Pi Sense HAT or an LCD (a "monitor" device). Decided to wait until after v0; the engine publishes its events outside the real-time path so that such a device can subscribe to them.
 - Web UI: scene tabs, block chains, CodeMirror editor, live monitor, MIDI learn, validation and rollback. Reachable from an existing network or the Pi's own Wi-Fi.
 - Patch sharing: folder, zip import/export, GitHub.
 - Delivery: the `.deb` is built from v0 on; permanent releases on tags and an SD image (`pi-gen`), built on demand, come after v0 has been validated on a real Pi. In the image, the boot partition holds `midiweaver/` config, cloud-init handles user and network.
