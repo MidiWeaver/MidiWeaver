@@ -1,8 +1,10 @@
 # Wiring (untested)
 
-Power the Pi off before wiring. Use 3.3 V only. Put a 100 nF capacitor next to each chip. Check pins against the datasheets. Numbers in parentheses are physical pins (DIP package or Pi header). The same wiring as a schematic: [PDF](../hardware/midiweaver.pdf), [KiCad](../hardware/README.md).
+Power the Pi off before wiring. Use 3.3 V only. Put a 100 nF capacitor next to each chip. Check pins against the datasheets. Numbers in parentheses are physical pins (DIP package or Pi header). The same wiring is drawn in [hardware/](../hardware/README.md), one schematic per chip.
 
 ## MCP3008 (SPI, potentiometers)
+Schematic: [PDF](../hardware/mcp3008-potentiometers.pdf).
+
 | MCP3008 | Pi |
 |---|---|
 | VDD (16), VREF (15) | 3.3 V (1) |
@@ -26,6 +28,8 @@ The 40-pin header and these pins are the same on Raspberry Pi 3, 3+, 4 and 5.
 Each pot sends its position when the engine starts. An output plugged in later does not receive it until the pot moves.
 
 ## MCP23017 (I2C, switches)
+Schematic: [PDF](../hardware/mcp23017-switches.pdf).
+
 | MCP23017 | Pi |
 |---|---|
 | VDD (9), RESET (18) | 3.3 V (17) |
