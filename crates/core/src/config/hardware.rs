@@ -21,6 +21,7 @@ pub enum Input {
     Midi {
         /// Case-insensitive part of the ALSA port name.
         device: String,
+        usb: UsbKeys,
     },
     Adc {
         bus: SpiBus,
@@ -51,6 +52,18 @@ impl Input {
 pub struct Output {
     /// Case-insensitive part of the ALSA port name.
     pub device: String,
+    pub usb: UsbKeys,
+}
+
+/// Optional keys that tell apart devices with the same name. Every key given
+/// must match.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UsbKeys {
+    /// `vendor:product`, in lowercase hexadecimal.
+    pub id: Option<String>,
+    pub serial: Option<String>,
+    /// Where the device is plugged, such as `1-1.3`.
+    pub path: Option<String>,
 }
 
 /// `spi0.1` is bus 0, chip select 1.
@@ -170,7 +183,7 @@ fn input(mut fields: Fields, chips: &mut Vec<SwitchChip>) -> Option<Input> {
     let value = fields.required("type");
     let kind = fields.string("type", value)?;
     let input = match kind.get_ref().as_str() {
-        "midi" => device(&mut fields).map(|device| Input::Midi { device }),
+        "midi" => port(&mut fields).map(|(device, usb)| Input::Midi { device, usb }),
         "adc" => adc(&mut fields),
         "switch" => switch(&mut fields, chips),
         other => {
@@ -191,14 +204,47 @@ fn output(mut fields: Fields) -> Option<Output> {
         fields.error(kind.span(), reason);
         return None;
     }
-    let device = device(&mut fields);
+    let port = port(&mut fields);
     fields.finish();
-    Some(Output { device: device? })
+    port.map(|(device, usb)| Output { device, usb })
 }
 
-fn device(fields: &mut Fields) -> Option<String> {
+/// `device` and the optional USB keys.
+fn port(fields: &mut Fields) -> Option<(String, UsbKeys)> {
     let value = fields.required("device");
-    fields.string("device", value).map(Spanned::into_inner)
+    let device = fields.string("device", value).map(Spanned::into_inner);
+    let id = optional(fields, "usb_id", "like \"1c75:0288\"", |text| {
+        let (vendor, product) = text.split_once(':')?;
+        let hex = |part: &str| part.len() == 4 && part.bytes().all(|b| b.is_ascii_hexdigit());
+        (hex(vendor) && hex(product)).then(|| text.to_ascii_lowercase())
+    });
+    let serial = optional(fields, "usb_serial", "a serial number", |text| {
+        Some(text.to_owned())
+    });
+    let path = optional(fields, "usb_path", "like \"1-1.3\"", |text| {
+        let (bus, ports) = text.split_once('-')?;
+        let number = |part: &str| digits(part).is_some();
+        (number(bus) && ports.split('.').all(number)).then(|| text.to_owned())
+    });
+    let usb = UsbKeys {
+        id: id?,
+        serial: serial?,
+        path: path?,
+    };
+    Some((device?, usb))
+}
+
+/// An optional string with a fixed format. The outer `None` means it is wrong.
+fn optional(
+    fields: &mut Fields,
+    key: &str,
+    expected: &str,
+    parse: impl Fn(&str) -> Option<String>,
+) -> Option<Option<String>> {
+    if fields.span_of(key).is_none() {
+        return Some(None);
+    }
+    parsed(fields, key, expected, parse).map(Some)
 }
 
 fn adc(fields: &mut Fields) -> Option<Input> {

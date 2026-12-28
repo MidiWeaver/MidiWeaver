@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 
 use fields::{Problem, Problems};
-pub use hardware::{Bank, Hardware, Input, Output, SpiBus, SwitchChip, SwitchPin};
+pub use hardware::{Bank, Hardware, Input, Output, SpiBus, SwitchChip, SwitchPin, UsbKeys};
 pub use patch::{MessageType, Node, Patch, Route};
 
 /// A complete, valid configuration.
