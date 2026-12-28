@@ -1,4 +1,4 @@
-//! Sends what comes from each input along the routes of the scene, and keeps
+//! Sends what comes from each input along the flows of the setup, and keeps
 //! track of the notes that are held down.
 //!
 //! Time is given by the caller, as a duration since any fixed origin.
@@ -36,7 +36,7 @@ pub struct Router {
     outputs: Vec<String>,
     /// The switch that triggers panic.
     panic: Option<PortId>,
-    routes: Routes,
+    flows: Flows,
 }
 
 #[derive(Debug)]
@@ -47,13 +47,13 @@ enum Kind {
 }
 
 #[derive(Debug)]
-struct Routes {
-    list: Vec<Route>,
+struct Flows {
+    list: Vec<Flow>,
     tracker: Tracker,
 }
 
 #[derive(Debug)]
-struct Route {
+struct Flow {
     from: PortId,
     through: Vec<Node>,
     to: PortId,
@@ -88,23 +88,23 @@ impl Router {
         let input_id = |name: &str| inputs.iter().position(|(n, _)| n == name).map(PortId);
 
         let mut list = Vec::new();
-        for route in &config.patch.routes {
+        for flow in &config.setup.flows {
             // A valid configuration only names known ports.
-            let from = input_id(&route.from);
-            let to = outputs.iter().position(|n| *n == route.to).map(PortId);
+            let from = input_id(&flow.from);
+            let to = outputs.iter().position(|n| *n == flow.to).map(PortId);
             let Some((from, to)) = from.zip(to) else {
                 continue;
             };
             let ends = [0.0, 1.0].map(|position| {
                 let mut value = None;
-                run(&route.through, Signal::Number(position), &mut |message| {
+                run(&flow.through, Signal::Number(position), &mut |message| {
                     value = cc_value(message);
                 });
                 value
             });
-            list.push(Route {
+            list.push(Flow {
                 from,
-                through: route.through.clone(),
+                through: flow.through.clone(),
                 to,
                 ends,
                 last: None,
@@ -112,7 +112,7 @@ impl Router {
         }
         let panic = config.hardware.panic.as_deref().and_then(input_id);
         Self {
-            routes: Routes {
+            flows: Flows {
                 list,
                 tracker: Tracker::new(outputs.len()),
             },
@@ -142,7 +142,7 @@ impl Router {
         &self.outputs[id.0]
     }
 
-    /// Runs a MIDI message through the routes of `input`, in file order, and
+    /// Runs a MIDI message through the flows of `input`, in order, and
     /// calls `send` for each message to put out.
     pub fn handle(
         &mut self,
@@ -173,7 +173,7 @@ impl Router {
             _ => (0, 0),
         };
         let signal = || Signal::Midi(Cow::Borrowed(message));
-        self.routes.dispatch(input, key, signal, None, &mut send);
+        self.flows.dispatch(input, key, signal, None, &mut send);
     }
 
     /// A reading of a potentiometer, 0 to 1023.
@@ -184,7 +184,7 @@ impl Router {
         let raw = raw.min(ADC_MAX);
         let signal = || Signal::Number(f64::from(raw) / f64::from(ADC_MAX));
         let reading = Some((raw, *deadband));
-        self.routes
+        self.flows
             .dispatch(input, (0, 0), signal, reading, &mut send);
     }
 
@@ -235,26 +235,26 @@ impl Router {
 
     fn switched(&mut self, input: PortId, closed: bool, send: &mut dyn FnMut(PortId, &Message)) {
         if closed && self.panic == Some(input) {
-            self.routes.tracker.panic(send);
+            self.flows.tracker.panic(send);
         }
         let signal = || Signal::OnOff(closed);
-        self.routes.dispatch(input, (0, 0), signal, None, send);
+        self.flows.dispatch(input, (0, 0), signal, None, send);
     }
 
     /// Releases the notes and pedals that `input` holds, when its device is
     /// unplugged.
     pub fn unplug(&mut self, input: PortId, mut send: impl FnMut(PortId, &Message)) {
-        self.routes.tracker.release(input, &mut send);
+        self.flows.tracker.release(input, &mut send);
     }
 
     /// Releases every note, then resets sustain and sounding notes on every
     /// channel used since startup. Also meant to run when the engine stops.
     pub fn panic(&mut self, mut send: impl FnMut(PortId, &Message)) {
-        self.routes.tracker.panic(&mut send);
+        self.flows.tracker.panic(&mut send);
     }
 }
 
-impl Routes {
+impl Flows {
     /// `reading` is the raw value and deadband of a potentiometer.
     fn dispatch<'a>(
         &mut self,
@@ -265,17 +265,17 @@ impl Routes {
         send: &mut dyn FnMut(PortId, &Message),
     ) {
         let tracker = &mut self.tracker;
-        for (index, route) in self.list.iter_mut().enumerate() {
-            if route.from != input {
+        for (index, flow) in self.list.iter_mut().enumerate() {
+            if flow.from != input {
                 continue;
             }
             let source = Source {
                 input,
-                route: index,
+                flow: index,
                 key,
             };
-            let (to, ends, last) = (route.to, route.ends, &mut route.last);
-            run(&route.through, signal(), &mut |message| {
+            let (to, ends, last) = (flow.to, flow.ends, &mut flow.last);
+            run(&flow.through, signal(), &mut |message| {
                 if let Some((raw, deadband)) = reading
                     && let Some(value) = cc_value(message)
                 {

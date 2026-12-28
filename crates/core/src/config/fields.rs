@@ -8,6 +8,31 @@ use toml::{Spanned, Value};
 /// A table whose allowed keys depend on another key.
 pub(super) type RawTable = BTreeMap<Spanned<String>, Spanned<Value>>;
 
+/// The table that describes a port or a parameter: `"midi"` stands for
+/// `{ type = "midi" }`. Its keys are all reported at the position of `value`.
+pub(super) fn table(
+    value: Spanned<Value>,
+    owner: &str,
+    problems: &mut Problems,
+) -> Option<RawTable> {
+    let span = value.span();
+    let entry = |(key, value)| {
+        (
+            Spanned::new(span.clone(), key),
+            Spanned::new(span.clone(), value),
+        )
+    };
+    match value.into_inner() {
+        Value::Table(table) => Some(table.into_iter().map(entry).collect()),
+        text @ Value::String(_) => Some(RawTable::from([entry(("type".into(), text))])),
+        _ => {
+            let reason = format!("{owner}: expected a type such as \"midi\", or a table");
+            problems.add(span, reason);
+            None
+        }
+    }
+}
+
 /// A problem and the byte range it comes from.
 #[derive(Debug)]
 pub(super) struct Problem {
@@ -16,11 +41,22 @@ pub(super) struct Problem {
 }
 
 #[derive(Default)]
-pub(super) struct Problems(pub Vec<Problem>);
+pub(super) struct Problems {
+    pub errors: Vec<Problem>,
+    /// Probable mistakes that do not prevent running.
+    pub warnings: Vec<Problem>,
+}
 
 impl Problems {
     pub fn add(&mut self, span: Range<usize>, reason: impl Into<String>) {
-        self.0.push(Problem {
+        self.errors.push(Problem {
+            span: Some(span),
+            reason: reason.into(),
+        });
+    }
+
+    pub fn warn(&mut self, span: Range<usize>, reason: impl Into<String>) {
+        self.warnings.push(Problem {
             span: Some(span),
             reason: reason.into(),
         });

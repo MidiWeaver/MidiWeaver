@@ -1,0 +1,4 @@
+# Without `use`, a route passes everything unchanged.
+[[routes]]
+from = "keyboard"
+to = "synth"

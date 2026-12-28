@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use midiweaver_core::config::{self, Bank, Input, MessageType, Node, SpiBus, SwitchChip};
+use midiweaver_core::config::{self, Bank, Input, SpiBus, SwitchChip};
 
 const HARDWARE: &str = r#"[inputs.keys]
 type = "midi"
@@ -31,18 +31,22 @@ const RANGE: &str = r#"{ node = "range", out = [0.2, 0.8] }"#;
 const CHORD: &str = r#"{ node = "chord", intervals = [0, 4, 7] }"#;
 const ONLY_CC: &str = r#"{ node = "filter", type = "cc" }"#;
 
-/// `name` must be unique, because tests run in parallel.
-fn write(name: &str, hardware: &str, patch: &str) -> PathBuf {
+const ROUTE: &str = "[[routes]]\nfrom = \"keys\"\nto = \"synth\"\n";
+
+/// Writes a configuration whose only patch is `test`. `name` must be unique,
+/// because tests run in parallel.
+fn write(name: &str, hardware: &str, setup: &str, patch: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(dir.join("patches")).unwrap();
     fs::write(dir.join("hardware.toml"), hardware).unwrap();
-    fs::write(dir.join("patch.toml"), patch).unwrap();
+    fs::write(dir.join("setup.toml"), setup).unwrap();
+    fs::write(dir.join("patches/test.toml"), patch).unwrap();
     dir
 }
 
 /// Errors as `file:line: reason`, without the directory.
-fn errors(name: &str, hardware: &str, patch: &str) -> Vec<String> {
-    let dir = write(name, hardware, patch);
+fn errors(name: &str, hardware: &str, setup: &str, patch: &str) -> Vec<String> {
+    let dir = write(name, hardware, setup, patch);
     let prefix = format!("{}/", dir.display());
     match config::load(&dir) {
         Ok(_) => Vec::new(),
@@ -53,17 +57,26 @@ fn errors(name: &str, hardware: &str, patch: &str) -> Vec<String> {
     }
 }
 
-/// `from` is on line 3, the nodes on line 4 and `to` on line 5.
-fn patch(from: &str, through: &str) -> String {
-    format!(
-        "start = \"main\"\n[[scenes.main.routes]]\nfrom = \"{from}\"\nthrough = [{through}]\nto = \"synth\"\n"
-    )
-}
-
-/// An empty `expected` means that the route is valid.
+/// Checks a flow from an input of type `from`. An empty `expected` means that
+/// it is valid; otherwise, the nodes are on line 7 and `to` on line 8.
 #[track_caller]
-fn check_route(name: &str, from: &str, through: &str, expected: &str) {
-    let found = errors(name, HARDWARE, &patch(from, through)).join("\n");
+fn check_flow(name: &str, from: &str, through: &str, expected: &str) {
+    let source = match from {
+        "midi" => "keys",
+        "numeric" => "pot",
+        "on_off" => "button",
+        _ => panic!("unknown type {from}"),
+    };
+    let setup = format!("[[routes]]\nuse = \"test\"\nfrom = \"{source}\"\nto = \"synth\"\n");
+    let patch = format!(
+        "[inputs]\nin = \"{from}\"\n[outputs]\nout = \"midi\"\n[[flows]]\nfrom = \"in\"\nthrough = [{through}]\nto = \"out\"\n"
+    );
+    let found = errors(name, HARDWARE, &setup, &patch).join("\n");
+    let expected = if expected.is_empty() {
+        String::new()
+    } else {
+        format!("patches/test.toml:{expected}")
+    };
     assert_eq!(found, expected, "{name}");
 }
 
@@ -72,7 +85,8 @@ fn examples_are_valid() {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let mut count = 0;
     for entry in fs::read_dir(examples).unwrap() {
-        config::load(&entry.unwrap().path()).unwrap();
+        let config = config::load(&entry.unwrap().path()).unwrap();
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
         count += 1;
     }
     assert!(count >= 3);
@@ -80,8 +94,7 @@ fn examples_are_valid() {
 
 #[test]
 fn reads_values_and_defaults() {
-    let through = r#"{ node = "filter", type = "cc", channels = [2, 3], cc = [1] }"#;
-    let config = config::load(&write("values", HARDWARE, &patch("keys", through))).unwrap();
+    let config = config::load(&write("values", HARDWARE, ROUTE, "")).unwrap();
 
     assert_eq!(
         config.hardware.inputs["pot"],
@@ -109,14 +122,6 @@ fn reads_values_and_defaults() {
     };
     assert_eq!(*chip, expected);
     assert_eq!((pin.bank, pin.number, *debounce_ms), (Bank::B, 6, 10));
-    assert_eq!(
-        config.patch.routes[0].through,
-        [Node::Filter {
-            message: Some(MessageType::Cc),
-            channels: Some(vec![2, 3]),
-            cc: Some(vec![1]),
-        }]
-    );
 }
 
 #[test]
@@ -125,15 +130,15 @@ fn missing_files_are_reported() {
     let errors = config::load(&dir).unwrap_err();
     assert_eq!(errors.len(), 2);
     assert!(errors[0].file.ends_with("hardware.toml"));
-    assert!(errors[1].file.ends_with("patch.toml"));
+    assert!(errors[1].file.ends_with("setup.toml"));
     assert!(errors.iter().all(|error| error.line.is_none()));
 }
 
 #[test]
 fn syntax_errors_have_a_line() {
-    let found = errors("syntax", HARDWARE, "start = \"main\"\nscenes = = 1\n");
+    let found = errors("syntax", HARDWARE, "start = \"main\"\nscenes = = 1\n", "");
     assert_eq!(found.len(), 1);
-    assert!(found[0].starts_with("patch.toml:2: "), "{found:?}");
+    assert!(found[0].starts_with("setup.toml:2: "), "{found:?}");
 }
 
 #[test]
@@ -209,7 +214,7 @@ fn hardware_mistakes() {
     for (i, (old, new, expected)) in cases.into_iter().enumerate() {
         assert!(HARDWARE.contains(old), "{old}");
         let hardware = HARDWARE.replacen(old, new, 1);
-        let found = errors(&format!("hardware_{i}"), &hardware, &patch("keys", ""));
+        let found = errors(&format!("hardware_{i}"), &hardware, ROUTE, "");
         assert_eq!(found, [format!("hardware.toml:{expected}")]);
     }
 }
@@ -219,14 +224,16 @@ fn every_mistake_is_reported() {
     let hardware = HARDWARE
         .replace("channel = 7", "channel = 9")
         .replace("GPB6", "GPC0");
-    let patch = patch("piano", r#"{ node = "set_channel", channel = 17 }"#);
+    let setup = "[[routes]]\nfrom = \"piano\"\nto = \"synth\"\n[[routes]]\nuse = \"test\"\n";
+    let patch = "[inputs]\nin = \"cv\"\n[outputs]\nout = \"numeric\"\n[[flows]]\nfrom = \"in\"\nto = \"out\"\n";
     assert_eq!(
-        errors("several", &hardware, &patch),
+        errors("several", &hardware, setup, patch),
         [
             "hardware.toml:8: input `pot`: `channel` must be an integer from 0 to 7",
             "hardware.toml:13: input `button`: `pin` must be GPA0 to GPA6 or GPB0 to GPB6",
-            "patch.toml:3: unknown input `piano`",
-            "patch.toml:4: node `set_channel`: `channel` must be an integer from 1 to 16",
+            "setup.toml:2: unknown input `piano`",
+            "patches/test.toml:2: input `in`: unknown type `cv` (expected midi, numeric, on_off)",
+            "patches/test.toml:4: output `out`: unknown type `numeric` (expected midi)",
         ]
     );
 }
@@ -251,10 +258,7 @@ fn interrupt_belongs_to_one_chip() {
             "{HARDWARE}[inputs.other]\ntype = \"switch\"\nchip = \"mcp23017\"\nbus = \"i2c-1\"\naddress = {address}\npin = \"GPA0\"\ninterrupt = \"{interrupt}\"\n"
         );
         let name = format!("chip_{address}_{interrupt}");
-        assert_eq!(
-            errors(&name, &hardware, &patch("keys", "")).join("\n"),
-            expected
-        );
+        assert_eq!(errors(&name, &hardware, ROUTE, "").join("\n"), expected);
     }
 }
 
@@ -266,7 +270,7 @@ fn panic_must_be_a_switch() {
         ("stop", "hardware.toml:1: panic: unknown input `stop`"),
     ] {
         let hardware = format!("panic = \"{name}\"\n{HARDWARE}");
-        let found = errors(&format!("panic_{name}"), &hardware, &patch("keys", ""));
+        let found = errors(&format!("panic_{name}"), &hardware, ROUTE, "");
         assert_eq!(found.join("\n"), expected);
     }
 }
@@ -274,29 +278,35 @@ fn panic_must_be_a_switch() {
 #[test]
 fn scene_mistakes() {
     let route = "from = \"keys\"\nto = \"synth\"\n";
-    for (name, patch, expected) in [
+    for (name, setup, expected) in [
         (
             "scene_two",
             format!("start = \"a\"\n[[scenes.a.routes]]\n{route}[[scenes.b.routes]]\n{route}"),
-            "patch.toml:5: scene `b`: only one scene is supported for now",
+            "setup.toml:5: scene `b`: only one scene is supported for now",
         ),
         (
             "scene_start",
             format!("start = \"b\"\n[[scenes.a.routes]]\n{route}"),
-            "patch.toml:1: start: unknown scene `b`",
+            "setup.toml:1: start: unknown scene `b`",
+        ),
+        (
+            "scene_no_start",
+            format!("[[scenes.a.routes]]\n{route}"),
+            "setup.toml:1: scene `a`: `start` must name the first scene",
         ),
         (
             "scene_empty",
             "start = \"a\"\n[scenes.a]\nroutes = []\n".into(),
-            "patch.toml:2: scene `a`: no route",
+            "setup.toml:2: scene `a`: no route",
         ),
         (
             "scene_key",
             format!("start = \"a\"\n[[scenes.a.routes]]\n{route}form = \"keys\"\n"),
-            "patch.toml:5: unknown field `form`",
+            "setup.toml:5: unknown field `form`",
         ),
+        ("scene_nothing", String::new(), "setup.toml: no route"),
     ] {
-        let found = errors(name, HARDWARE, &patch).join("\n");
+        let found = errors(name, HARDWARE, &setup, "").join("\n");
         assert!(found.starts_with(expected), "{name}: {found}");
         assert_eq!(found.lines().count(), 1, "{found}");
     }
@@ -305,54 +315,54 @@ fn scene_mistakes() {
 #[test]
 fn node_parameters() {
     for (i, (from, through, expected)) in [
-        ("keys", r#"{ node = "echo" }"#, "`echo`: unknown node"),
+        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node"),
         (
-            "keys",
+            "midi",
             r#"{ node = "chord", intervals = [0], cc = 1 }"#,
             "`chord`: unknown key `cc`",
         ),
         (
-            "keys",
+            "midi",
             r#"{ node = "chord", intervals = [] }"#,
             "`chord`: `intervals` must not be empty",
         ),
         (
-            "keys",
+            "midi",
             r#"{ node = "chord", intervals = [0, 4, 0] }"#,
             "`chord`: `intervals` contains the same number twice",
         ),
         (
-            "button",
+            "on_off",
             r#"{ node = "to_note", note = 1, channel = 1, velocity = 100 }"#,
             "`to_note`: `velocity` must be a number from 0 to 1",
         ),
         (
-            "pot",
+            "numeric",
             r#"{ node = "range", out = [0, 1.5] }"#,
             "`range`: `out` must be two numbers from 0 to 1",
         ),
         (
-            "keys",
+            "midi",
             r#"{ node = "filter" }"#,
             "`filter`: needs `type`, `channels` or `cc`",
         ),
         (
-            "keys",
+            "midi",
             r#"{ node = "filter", cc = [1] }"#,
             "`filter`: `cc` needs `type = \"cc\"`",
         ),
         (
-            "keys",
+            "midi",
             r#"{ node = "filter", type = "note", cc = [1] }"#,
             "`filter`: `cc` needs `type = \"cc\"`",
         ),
         (
-            "keys",
+            "midi",
             r#"{ node = "filter", channels = 1 }"#,
             "`filter`: `channels` must be a list of integers from 1 to 16",
         ),
         (
-            "keys",
+            "midi",
             r#"{ node = "filter", type = "sysex" }"#,
             "`filter`: unknown type `sysex` (expected note, cc, pitchbend, program or aftertouch)",
         ),
@@ -360,22 +370,22 @@ fn node_parameters() {
     .into_iter()
     .enumerate()
     {
-        check_route(
+        check_flow(
             &format!("node_{i}"),
             from,
             through,
-            &format!("patch.toml:4: node {expected}"),
+            &format!("7: node {expected}"),
         );
     }
-    check_route(
+    check_flow(
         "filter_channels",
-        "keys",
+        "midi",
         r#"{ node = "filter", channels = [1, 16] }"#,
         "",
     );
-    check_route(
+    check_flow(
         "range_inverted",
-        "pot",
+        "numeric",
         &format!(r#"{{ node = "range", out = [1, 0.5] }}, {TO_CC}"#),
         "",
     );
@@ -384,54 +394,49 @@ fn node_parameters() {
 #[test]
 fn value_types_must_fit() {
     for (i, (from, nodes, expected)) in [
-        ("button", vec![RANGE, TO_CC], ""),
-        ("button", vec![TO_NOTE, CHORD], ""),
-        ("keys", vec![CHORD, ONLY_CC], ""),
+        ("on_off", vec![RANGE, TO_CC], ""),
+        ("on_off", vec![TO_NOTE, CHORD], ""),
+        ("midi", vec![CHORD, ONLY_CC], ""),
         (
-            "button",
+            "on_off",
             vec![RANGE, TO_NOTE],
-            "4: node `to_note` expects on/off but receives numeric 0..1",
+            "7: node `to_note` expects on/off but receives numeric 0..1",
         ),
         (
-            "pot",
+            "numeric",
             vec![CHORD],
-            "4: node `chord` expects note but receives numeric 0..1",
+            "7: node `chord` expects note but receives numeric 0..1",
         ),
         (
-            "pot",
+            "numeric",
             vec![ONLY_CC, TO_CC],
-            "4: node `filter` expects note or other MIDI but receives numeric 0..1",
+            "7: node `filter` expects note or other MIDI but receives numeric 0..1",
         ),
         (
-            "keys",
+            "midi",
             vec![TO_CC],
-            "4: node `to_cc` expects on/off or numeric 0..1 but receives note or other MIDI",
+            "7: node `to_cc` expects on/off or numeric 0..1 but receives note or other MIDI",
         ),
         (
-            "keys",
+            "midi",
             vec![ONLY_CC, CHORD],
-            "4: node `chord` expects note but receives other MIDI",
+            "7: node `chord` expects note but receives other MIDI",
         ),
         (
-            "button",
+            "on_off",
             vec![TO_NOTE, ONLY_CC],
-            "4: node `filter` lets nothing through",
+            "7: node `filter` lets nothing through",
         ),
         (
-            "pot",
+            "numeric",
             vec![RANGE],
-            "5: output `synth` expects MIDI but receives numeric 0..1: add `to_cc` or `to_note`",
+            "8: output `out` expects MIDI but receives numeric 0..1: add `to_cc` or `to_note`",
         ),
     ]
     .into_iter()
     .enumerate()
     {
-        let expected = if expected.is_empty() {
-            String::new()
-        } else {
-            format!("patch.toml:{expected}")
-        };
-        check_route(&format!("types_{i}"), from, &nodes.join(", "), &expected);
+        check_flow(&format!("types_{i}"), from, &nodes.join(", "), expected);
     }
 }
 
@@ -440,7 +445,7 @@ fn usb_keys() {
     let keys =
         "device = \"KeyStep\"\nusb_id = \"1C75:0288\"\nusb_serial = \"A 1\"\nusb_path = \"1-1.3\"";
     let hardware = HARDWARE.replacen("device = \"KeyStep\"", keys, 1);
-    let config = config::load(&write("usb", &hardware, &patch("keys", ""))).unwrap();
+    let config = config::load(&write("usb", &hardware, ROUTE, "")).unwrap();
     let Input::Midi { usb, .. } = &config.hardware.inputs["keys"] else {
         panic!("keys should be a MIDI input");
     };
@@ -471,7 +476,7 @@ fn usb_keys() {
     {
         let keys = format!("device = \"KeyStep\"\n{line}");
         let hardware = HARDWARE.replacen("device = \"KeyStep\"", &keys, 1);
-        let found = errors(&format!("usb_{i}"), &hardware, &patch("keys", ""));
+        let found = errors(&format!("usb_{i}"), &hardware, ROUTE, "");
         assert_eq!(
             found,
             [format!("hardware.toml:4: input `keys`: {expected}")]

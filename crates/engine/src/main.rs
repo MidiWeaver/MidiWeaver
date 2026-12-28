@@ -14,7 +14,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
 
-use midiweaver_core::config;
+use midiweaver_core::config::{self, Config};
 use midiweaver_io::midi::{Alsa, Backend};
 
 const USAGE: &str = "usage: midiweaver check <dir>\n       midiweaver ports\n       midiweaver run <dir> [--log-events]\n       midiweaver latency <send to> <receive from>";
@@ -39,16 +39,27 @@ fn main() -> ExitCode {
 }
 
 fn check(dir: &Path) -> ExitCode {
+    if load(dir).is_none() {
+        return ExitCode::FAILURE;
+    }
+    println!("{}: configuration is valid", dir.display());
+    ExitCode::SUCCESS
+}
+
+/// Prints the warnings or the errors.
+fn load(dir: &Path) -> Option<Config> {
     match config::load(dir) {
-        Ok(_) => {
-            println!("{}: configuration is valid", dir.display());
-            ExitCode::SUCCESS
+        Ok(config) => {
+            for warning in &config.warnings {
+                eprintln!("warning: {warning}");
+            }
+            Some(config)
         }
         Err(errors) => {
             for error in errors {
                 eprintln!("{error}");
             }
-            ExitCode::FAILURE
+            None
         }
     }
 }

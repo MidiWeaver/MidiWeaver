@@ -1,0 +1,16 @@
+# Turns a switch into a note.
+[inputs]
+in = "on_off"
+
+[outputs]
+out = "midi"
+
+[params]
+note = { type = "note" }
+channel = { type = "channel" }
+velocity = { type = "numeric", default = 0.79 } # MIDI velocity 100
+
+[[flows]]
+from = "in"
+through = [{ node = "to_note", note = "$note", channel = "$channel", velocity = "$velocity" }]
+to = "out"

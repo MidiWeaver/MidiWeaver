@@ -1,4 +1,4 @@
-//! Types of the values that travel along a route.
+//! Types of the values that travel along a flow.
 
 use std::fmt;
 
@@ -51,7 +51,7 @@ impl fmt::Display for ValueType {
     }
 }
 
-/// The value types that can be present at one point of a route.
+/// The value types that can be present at one point of a flow.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TypeSet(u8);
 

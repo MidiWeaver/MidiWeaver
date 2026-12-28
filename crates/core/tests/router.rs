@@ -11,10 +11,10 @@ fn example(name: &str) -> config::Config {
 }
 
 #[test]
-fn each_route_gets_the_message() {
+fn each_flow_gets_the_message() {
     let mut config = example("00-passthrough");
-    let route = config.patch.routes[0].clone();
-    config.patch.routes.push(route);
+    let flow = config.setup.flows[0].clone();
+    config.setup.flows.push(flow);
     let mut router = Router::new(&config);
 
     let mut count = 0;
@@ -24,10 +24,10 @@ fn each_route_gets_the_message() {
     assert_eq!(count, 2);
 }
 
-/// What comes out of the pass-through route once `through` is added to it.
+/// What comes out of the pass-through flow once `through` is added to it.
 fn through(through: Vec<Node>, message: &Message) -> Option<Message> {
     let mut config = example("00-passthrough");
-    config.patch.routes[0].through = through;
+    config.setup.flows[0].through = through;
     let mut router = Router::new(&config);
 
     let mut sent = None;
@@ -130,8 +130,8 @@ fn nodes_apply_in_order() {
 fn to_note_converts_the_velocity() {
     for (velocity, expected) in [(0.0, 1), (0.001, 1), (0.5, 64), (1.0, 127)] {
         let mut config = example("02-gpio");
-        for route in &mut config.patch.routes {
-            for node in &mut route.through {
+        for flow in &mut config.setup.flows {
+            for node in &mut flow.through {
                 if let Node::ToNote { velocity: v, .. } = node {
                     *v = velocity;
                 }

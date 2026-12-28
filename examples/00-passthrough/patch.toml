@@ -1,5 +1,0 @@
-start = "main"
-
-[[scenes.main.routes]]
-from = "keyboard"
-to = "synth"

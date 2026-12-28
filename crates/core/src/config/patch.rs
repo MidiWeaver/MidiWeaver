@@ -1,360 +1,295 @@
-//! `patch.toml`: the scene and its routes.
+//! `patches/<name>.toml`: a reusable transformation, which names no device.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use serde::Deserialize;
 use toml::{Spanned, Value};
 
-use super::fields::{Fields, Problems, RawTable};
-use super::hardware::Names;
+use super::fields::{Fields, Problems, RawTable, table};
+use super::node::{self, Node};
+use super::params::{Param, Scope};
 use crate::value::{TypeSet, ValueType};
 
-/// MIDI velocity 100.
-const DEFAULT_VELOCITY: f64 = 100.0 / 127.0;
+/// Patches built into MidiWeaver. Their names are reserved.
+pub(super) const SYSTEM: [(&str, &str); 4] = [
+    ("thru", include_str!("system/thru.toml")),
+    ("set_channel", include_str!("system/set_channel.toml")),
+    ("to_cc", include_str!("system/to_cc.toml")),
+    ("to_note", include_str!("system/to_note.toml")),
+];
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Patch {
-    /// Name of the only scene.
-    pub scene: String,
-    /// In file order.
-    pub routes: Vec<Route>,
+#[derive(Debug)]
+pub(super) struct Patch {
+    pub inputs: BTreeMap<String, Port>,
+    pub outputs: BTreeMap<String, Port>,
+    pub params: BTreeMap<String, Param>,
+    flows: Vec<RawFlow>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Route {
-    pub from: String,
-    pub through: Vec<Node>,
-    pub to: String,
-}
-
-/// Channels are 1 to 16, as in the files.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Node {
-    Filter {
-        message: Option<MessageType>,
-        /// `None` keeps every channel.
-        channels: Option<Vec<u8>>,
-        /// `None` keeps every controller.
-        cc: Option<Vec<u8>>,
-    },
-    SetChannel {
-        channel: u8,
-    },
-    Range {
-        /// Values for an input of 0 and 1. The first may be the larger.
-        out: [f64; 2],
-    },
-    ToCc {
-        cc: u8,
-        channel: u8,
-    },
-    ToNote {
-        note: u8,
-        channel: u8,
-        /// 0 to 1.
-        velocity: f64,
-    },
-    Chord {
-        intervals: Vec<i8>,
-    },
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Port {
+    pub kind: PortType,
+    pub optional: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MessageType {
-    Note,
-    Cc,
-    PitchBend,
-    Program,
-    /// Channel and polyphonic pressure.
-    Aftertouch,
+pub(super) enum PortType {
+    Midi,
+    Numeric,
+    OnOff,
 }
 
-impl Node {
-    const fn accepts(&self) -> TypeSet {
+impl PortType {
+    const ALL: [Self; 3] = [Self::Midi, Self::Numeric, Self::OnOff];
+
+    pub const fn name(self) -> &'static str {
         match self {
-            Self::Filter { .. } | Self::SetChannel { .. } => TypeSet::MIDI,
-            Self::Range { .. } | Self::ToCc { .. } => {
-                TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar])
-            }
-            Self::ToNote { .. } => TypeSet::of(&[ValueType::OnOff]),
-            Self::Chord { .. } => TypeSet::of(&[ValueType::Note]),
+            Self::Midi => "midi",
+            Self::Numeric => "numeric",
+            Self::OnOff => "on_off",
         }
     }
 
-    /// The types after this node, which passes what it does not accept.
-    const fn output(&self, input: TypeSet) -> TypeSet {
-        let accepted = input.intersection(self.accepts());
-        let passed = input.difference(self.accepts());
-        let produced = match self {
-            Self::Filter { message, .. } => match message {
-                None => accepted,
-                Some(MessageType::Note) => accepted.intersection(TypeSet::of(&[ValueType::Note])),
-                Some(_) => accepted.intersection(TypeSet::of(&[ValueType::Midi])),
-            },
-            Self::SetChannel { .. } | Self::Chord { .. } => accepted,
-            Self::Range { .. } => TypeSet::of(&[ValueType::Unipolar]),
-            Self::ToCc { .. } => TypeSet::of(&[ValueType::Midi]),
-            Self::ToNote { .. } => TypeSet::of(&[ValueType::Note]),
-        };
-        passed.union(produced)
+    const fn carries(self) -> TypeSet {
+        match self {
+            Self::Midi => TypeSet::MIDI,
+            Self::Numeric => TypeSet::of(&[ValueType::Unipolar]),
+            Self::OnOff => TypeSet::of(&[ValueType::OnOff]),
+        }
+    }
+
+    /// The type of a source that produces `types`.
+    pub fn of(types: TypeSet) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.carries() == types)
+    }
+
+    /// Whether a `source` can be connected here. The nodes that take a number
+    /// read a switch as 0 or 1.
+    pub fn accepts(self, source: Self) -> bool {
+        self == source || (self, source) == (Self::Numeric, Self::OnOff)
     }
 }
+
+/// A flow with the values of a route, between two ports of its patch.
+pub(super) struct Instance<'a> {
+    pub from: &'a str,
+    pub through: Vec<Node>,
+    pub to: &'a str,
+}
+
+type RawPorts = BTreeMap<Spanned<String>, Spanned<Value>>;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawPatch {
-    start: Spanned<String>,
-    scenes: BTreeMap<Spanned<String>, RawScene>,
+    inputs: RawPorts,
+    outputs: RawPorts,
+    #[serde(default)]
+    params: RawPorts,
+    flows: Vec<RawFlow>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawScene {
-    routes: Vec<RawRoute>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawRoute {
+struct RawFlow {
     from: Spanned<String>,
     #[serde(default)]
     through: Vec<Spanned<RawTable>>,
     to: Spanned<String>,
 }
 
-/// `names` is `None` when `hardware.toml` could not be read: the checks that
-/// depend on it are then skipped.
-pub(super) fn parse(text: &str, names: Option<&Names>, problems: &mut Problems) -> Option<Patch> {
+/// `None` if there is any error.
+pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Patch> {
     let raw: RawPatch = super::deserialize(text, problems)?;
 
-    if !raw.scenes.keys().any(|name| name == &raw.start) {
-        problems.add(
-            raw.start.span(),
-            format!("start: unknown scene `{}`", raw.start.get_ref()),
-        );
+    let names = |raw: &RawPorts| -> Vec<(String, Range<usize>)> {
+        raw.keys()
+            .map(|name| (name.get_ref().clone(), name.span()))
+            .collect()
+    };
+    let declared = [
+        ("input", names(&raw.inputs)),
+        ("output", names(&raw.outputs)),
+        ("parameter", names(&raw.params)),
+    ];
+
+    let inputs = ports("input", &PortType::ALL, raw.inputs, problems);
+    let outputs = ports("output", &[PortType::Midi], raw.outputs, problems);
+    let mut params = BTreeMap::new();
+    for (name, value) in raw.params {
+        let name = name.into_inner();
+        if let Some(param) = Param::parse(&name, value, problems) {
+            params.insert(name, param);
+        }
     }
-    let mut scenes: Vec<_> = raw.scenes.into_iter().collect();
-    scenes.sort_by_key(|(name, _)| name.span().start);
-    for (name, _) in scenes.iter().skip(1) {
-        problems.add(
-            name.span(),
-            format!(
-                "scene `{}`: only one scene is supported for now",
-                name.get_ref()
-            ),
-        );
+    // A wrong contract would cause misleading problems in the flows.
+    if !problems.errors.is_empty() {
+        return None;
     }
 
-    let mut routes = Vec::new();
-    for (name, scene) in scenes {
-        if scene.routes.is_empty() {
-            problems.add(name.span(), format!("scene `{}`: no route", name.get_ref()));
-        }
-        for raw_route in scene.routes {
-            routes.extend(route(raw_route, names, problems));
+    let patch = Patch {
+        inputs,
+        outputs,
+        params,
+        flows: raw.flows,
+    };
+    let used = patch.check(problems);
+    for ((what, names), used) in declared.into_iter().zip(used) {
+        for (name, span) in names {
+            if !used.contains(&name) {
+                problems.warn(span, format!("{what} `{name}` is not used by any flow"));
+            }
         }
     }
-    Some(Patch {
-        scene: raw.start.into_inner(),
-        routes,
+    problems.errors.is_empty().then_some(patch)
+}
+
+fn ports(
+    what: &str,
+    kinds: &[PortType],
+    raw: RawPorts,
+    problems: &mut Problems,
+) -> BTreeMap<String, Port> {
+    raw.into_iter()
+        .filter_map(|(name, value)| {
+            let name = name.into_inner();
+            let port = port(&format!("{what} `{name}`"), kinds, value, problems)?;
+            Some((name, port))
+        })
+        .collect()
+}
+
+fn port(
+    owner: &str,
+    kinds: &[PortType],
+    value: Spanned<Value>,
+    problems: &mut Problems,
+) -> Option<Port> {
+    let span = value.span();
+    let table = table(value, owner, problems)?;
+    let mut fields = Fields::new(table, span, owner.into(), problems);
+    let name = fields.required("type");
+    let name = fields.string("type", name)?;
+    let kind = kinds.iter().find(|kind| kind.name() == name.get_ref());
+    if kind.is_none() {
+        let expected: Vec<_> = kinds.iter().map(|kind| kind.name()).collect();
+        let reason = format!(
+            "unknown type `{}` (expected {})",
+            name.get_ref(),
+            expected.join(", ")
+        );
+        fields.error(name.span(), reason);
+    }
+    let optional = match fields.optional("optional") {
+        None => false,
+        Some(value) => value.get_ref().as_bool().unwrap_or_else(|| {
+            fields.error(value.span(), "`optional` must be true or false");
+            false
+        }),
+    };
+    fields.finish();
+    Some(Port {
+        kind: *kind?,
+        optional,
     })
 }
 
-fn route(raw: RawRoute, names: Option<&Names>, problems: &mut Problems) -> Option<Route> {
-    let mut types = None;
-    if let Some(names) = names {
-        match names.inputs.get(raw.from.get_ref()) {
-            Some(input) => types = input.as_ref().map(super::Input::produces),
-            None => problems.add(
-                raw.from.span(),
-                format!("unknown input `{}`", raw.from.get_ref()),
-            ),
+impl Patch {
+    /// Checks the flows without any route. Returns the names of the inputs,
+    /// outputs and parameters they use.
+    fn check(&self, problems: &mut Problems) -> [BTreeSet<String>; 3] {
+        let samples = self
+            .params
+            .iter()
+            .map(|(name, param)| (name.clone(), param.sample()))
+            .collect();
+        let mut scope = self.scope(&samples);
+        let (mut inputs, mut outputs) = (BTreeSet::new(), BTreeSet::new());
+        for flow in &self.flows {
+            self.check_flow(flow, &mut scope, problems);
+            inputs.insert(flow.from.get_ref().clone());
+            outputs.insert(flow.to.get_ref().clone());
         }
-        if !names.outputs.contains_key(raw.to.get_ref()) {
-            problems.add(
-                raw.to.span(),
-                format!("unknown output `{}`", raw.to.get_ref()),
-            );
+        [inputs, outputs, scope.used]
+    }
+
+    const fn scope<'a>(&'a self, values: &'a BTreeMap<String, Value>) -> Scope<'a> {
+        Scope {
+            params: &self.params,
+            values,
+            used: BTreeSet::new(),
         }
     }
 
-    let mut through = Vec::new();
-    let mut complete = true;
-    for raw_node in raw.through {
-        let span = raw_node.span();
-        let Some((name, node)) = node(raw_node, problems) else {
-            // The types after a wrong node are unknown.
-            types = None;
-            complete = false;
-            continue;
-        };
-        if let Some(input) = types {
+    fn check_flow(&self, flow: &RawFlow, scope: &mut Scope, problems: &mut Problems) {
+        let (from, to) = (flow.from.get_ref(), flow.to.get_ref());
+        let mut types = self.inputs.get(from).map(|port| port.kind.carries());
+        if types.is_none() {
+            problems.add(flow.from.span(), format!("unknown input `{from}`"));
+        }
+        if !self.outputs.contains_key(to) {
+            problems.add(flow.to.span(), format!("unknown output `{to}`"));
+        }
+
+        for raw in &flow.through {
+            let mut raw = raw.clone();
+            let span = raw.span();
+            let node = scope
+                .resolve(raw.get_mut(), problems)
+                .and_then(|()| node::parse(raw, problems));
+            let Some((name, node)) = node else {
+                // The types after a wrong node are unknown.
+                types = None;
+                continue;
+            };
+            let Some(input) = types else { continue };
             let output = node.output(input);
+            types = None;
             if input.intersection(node.accepts()).is_empty() {
                 let reason = format!(
                     "node `{name}` expects {} but receives {input}",
                     node.accepts()
                 );
                 problems.add(span, reason);
-                types = None;
             } else if output.is_empty() {
                 problems.add(span, format!("node `{name}` lets nothing through"));
-                types = None;
             } else {
                 types = Some(output);
             }
         }
-        through.push(node);
+
+        if let Some(types) = types
+            && !types.difference(TypeSet::MIDI).is_empty()
+        {
+            problems.add(
+                flow.to.span(),
+                format!(
+                    "output `{to}` expects MIDI but receives {types}: add `to_cc` or `to_note`"
+                ),
+            );
+        }
     }
 
-    if let Some(types) = types
-        && !types.difference(TypeSet::MIDI).is_empty()
-    {
-        problems.add(
-            raw.to.span(),
-            format!(
-                "output `{}` expects MIDI but receives {types}: add `to_cc` or `to_note`",
-                raw.to.get_ref()
-            ),
-        );
-    }
-
-    complete.then(|| Route {
-        from: raw.from.into_inner(),
-        through,
-        to: raw.to.into_inner(),
-    })
-}
-
-fn node(raw: Spanned<RawTable>, problems: &mut Problems) -> Option<(String, Node)> {
-    let span = raw.span();
-    let mut fields = Fields::new(raw.into_inner(), span.clone(), "node".into(), problems);
-    let value = fields.required("node");
-    let name = fields.string("node", value)?;
-    let name_span = name.span();
-    let name = name.into_inner();
-    fields.set_owner(format!("node `{name}`"));
-
-    let node = match name.as_str() {
-        "filter" => filter(&mut fields, span),
-        "set_channel" => channel(&mut fields).map(|channel| Node::SetChannel { channel }),
-        "range" => range(&mut fields).map(|out| Node::Range { out }),
-        "to_cc" => {
-            let cc = fields.required("cc");
-            let cc = fields.integer("cc", cc, 0..=127);
-            let channel = channel(&mut fields);
-            cc.zip(channel)
-                .map(|(cc, channel)| Node::ToCc { cc, channel })
-        }
-        "to_note" => to_note(&mut fields),
-        "chord" => {
-            let intervals = fields.required("intervals");
-            fields
-                .integers("intervals", intervals, -127..=127)
-                .map(|intervals| Node::Chord { intervals })
-        }
-        _ => {
-            fields.error(name_span, "unknown node");
-            return None;
-        }
-    };
-    fields.finish();
-    Some((name, node?))
-}
-
-fn channel(fields: &mut Fields) -> Option<u8> {
-    let channel = fields.required("channel");
-    fields.integer("channel", channel, 1..=16)
-}
-
-fn filter(fields: &mut Fields, span: std::ops::Range<usize>) -> Option<Node> {
-    let raw_type = fields.optional("type");
-    let raw_channels = fields.optional("channels");
-    let raw_cc = fields.optional("cc");
-    if raw_type.is_none() && raw_channels.is_none() && raw_cc.is_none() {
-        fields.error(span, "needs `type`, `channels` or `cc`");
-        return None;
-    }
-    let given = (
-        raw_type.is_some(),
-        raw_channels.is_some(),
-        raw_cc.as_ref().map(Spanned::span),
-    );
-
-    let message = fields.string("type", raw_type).and_then(|text| {
-        let message = match text.get_ref().as_str() {
-            "note" => MessageType::Note,
-            "cc" => MessageType::Cc,
-            "pitchbend" => MessageType::PitchBend,
-            "program" => MessageType::Program,
-            "aftertouch" => MessageType::Aftertouch,
-            other => {
-                let reason = format!(
-                    "unknown type `{other}` (expected note, cc, pitchbend, program or aftertouch)"
-                );
-                fields.error(text.span(), reason);
-                return None;
-            }
+    /// The flows with `values`, which holds a valid value for each parameter.
+    pub fn instantiate<'a>(
+        &'a self,
+        values: &BTreeMap<String, Value>,
+        problems: &mut Problems,
+    ) -> Vec<Instance<'a>> {
+        let mut scope = self.scope(values);
+        let mut node = |raw: &Spanned<RawTable>| {
+            let mut raw = raw.clone();
+            scope.resolve(raw.get_mut(), problems)?;
+            node::parse(raw, problems).map(|(_, node)| node)
         };
-        Some(message)
-    });
-    let channels = fields.integers("channels", raw_channels, 1..=16);
-    let cc = fields.integers("cc", raw_cc, 0..=127);
-
-    if let Some(cc_span) = given.2.clone()
-        && (!given.0 || message.is_some_and(|m| m != MessageType::Cc))
-    {
-        fields.error(cc_span, "`cc` needs `type = \"cc\"`");
-        return None;
+        self.flows
+            .iter()
+            .map(|flow| Instance {
+                from: flow.from.get_ref(),
+                through: flow.through.iter().filter_map(&mut node).collect(),
+                to: flow.to.get_ref(),
+            })
+            .collect()
     }
-    let valid = message.is_some() == given.0
-        && channels.is_some() == given.1
-        && cc.is_some() == given.2.is_some();
-    valid.then_some(Node::Filter {
-        message,
-        channels,
-        cc,
-    })
-}
-
-fn range(fields: &mut Fields) -> Option<[f64; 2]> {
-    let value = fields.required("out")?;
-    let numbers = value.get_ref().as_array().and_then(|items| {
-        let numbers: Option<Vec<f64>> = items.iter().map(unit).collect();
-        <[f64; 2]>::try_from(numbers?).ok()
-    });
-    if numbers.is_none() {
-        fields.error(value.span(), "`out` must be two numbers from 0 to 1");
-    }
-    numbers
-}
-
-/// A number from 0 to 1.
-fn unit(value: &Value) -> Option<f64> {
-    #[allow(clippy::cast_precision_loss)]
-    let number = value
-        .as_float()
-        .or(value.as_integer().map(|number| number as f64))?;
-    (0.0..=1.0).contains(&number).then_some(number)
-}
-
-fn to_note(fields: &mut Fields) -> Option<Node> {
-    let note = fields.required("note");
-    let note = fields.integer("note", note, 0..=127);
-    let channel = channel(fields);
-    let velocity = match fields.optional("velocity") {
-        Some(value) => {
-            let velocity = unit(value.get_ref());
-            if velocity.is_none() {
-                fields.error(value.span(), "`velocity` must be a number from 0 to 1");
-            }
-            velocity
-        }
-        None => Some(DEFAULT_VELOCITY),
-    };
-    Some(Node::ToNote {
-        note: note?,
-        channel: channel?,
-        velocity: velocity?,
-    })
 }

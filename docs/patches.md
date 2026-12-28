@@ -1,15 +1,22 @@
 # Setups, routes and patches
 
-**Status: agreed design, not implemented.** Today the engine reads `hardware.toml` and `patch.toml` as described in [spec-v0.md](spec-v0.md). This page explains the format that will replace `patch.toml`, and the reasons behind it.
+**Status: partly implemented.** This page explains the whole model and the reasons behind it. [spec-v0.md](spec-v0.md) says exactly what the engine accepts today: patches with fixed parameters, system patches and lists of devices. These parts are **not available yet**:
 
-## Why change
-In v0, `patch.toml` mixes two things: how MIDI is transformed, and which of *your* devices it applies to. This has three drawbacks:
+- CCs as controls (`type = "cc"`) and `as = "selector"`;
+- parameters that follow a control;
+- `bipolar` and `selector` inputs, `bipolar` and `on_off` parameters;
+- more than one scene.
 
-- a patch can only be checked together with the `hardware.toml` it was written for;
-- using the same chord on two keyboards means copying the routes;
-- channels and CC numbers are written in the patch, so someone else has to edit it to use it.
+The [examples](../examples) only use what works today.
 
-The new format separates the two. A patch says what it needs and what it does, without naming any device. You then plug it into your own devices, as you would plug in an effect pedal.
+## Why separate files
+The first version of MidiWeaver had a single `patch.toml`, which mixed two things: how MIDI is transformed, and which of *your* devices it applies to. This had three drawbacks:
+
+- a patch could only be checked together with the `hardware.toml` it was written for;
+- using the same chord on two keyboards meant copying the routes;
+- channels and CC numbers were written in the patch, so someone else had to edit it to use it.
+
+The current format separates the two. A patch says what it needs and what it does, without naming any device. You then plug it into your own devices, as you would plug in an effect pedal.
 
 ## Three files
 
@@ -28,7 +35,7 @@ And five words:
 - A **node** is a single operation, such as `filter` or `chord`.
 
 ## A complete example
-A keyboard plays chords on one channel and a bass line on another. One knob selects the kind of chord, another sets the brightness.
+A keyboard plays chords on one channel and a bass line on another. One knob selects the kind of chord, another sets the brightness. The two knobs are CCs, which are not available yet: today, `cutoff` could be a potentiometer wired to the Pi, and `chord` a fixed value.
 
 `hardware.toml`:
 
@@ -153,15 +160,14 @@ All outputs are `midi` for now.
 
 A selector says how many positions it has: `positions = 8` for an input, or a list of `options` for a parameter. The travel of the control is divided into that many equal zones.
 
-There is **one automatic conversion**: an `on_off` source connected to a `numeric` input gives 0 or 1. In particular, a `numeric` source never becomes a selector by itself: it must be declared as one ([below](#choosing-a-position)). Any other mismatch is an error when the configuration is loaded, and the message says how to fix it:
+There is **one automatic conversion**: an `on_off` source connected to a `numeric` input gives 0 or 1. In particular, a `numeric` source never becomes a selector by itself: it must be declared as one ([below](#choosing-a-position)). Any other mismatch is an error when the configuration is loaded, and the message says where:
 
 ```text
-setup.toml:12: input `knob` of patch `chord-bass` expects numeric, but `controller` is midi:
-declare one of its CCs as a control in hardware.toml
+setup.toml:3: input `knob` of patch `chord-bass` expects numeric, but `controller` is midi
 ```
 
 ### Optional inputs and outputs
-Every input and output must be connected, unless the patch marks it `optional = true`. The flows that use an unconnected one are ignored. In the example, someone without a controller can leave `knob` out and still play chords. It is an error if no flow is left.
+Every input and output must be connected, unless the patch marks it `optional = true`. The flows that use an unconnected one are ignored. In the example, someone without a controller can leave `knob` out and still play chords. It is an error if no flow is left. An input, output or parameter that no flow of the patch uses only gives a warning.
 
 ### Parameters
 A flow uses a parameter by writing `"$name"` in place of a value.
@@ -242,7 +248,7 @@ Naming a CC does not remove it from its device. If the whole controller is also 
 ## Routes
 A route gives a patch its inputs, outputs and parameters. Two shortcuts keep simple cases short:
 
-- a patch with one input and one output can use `from` and `to`;
+- `from` replaces `inputs` when the patch has a single input, and `to` replaces `outputs` when it has a single output;
 - without `use`, the patch is `thru`.
 
 A pass-through is therefore a route like any other:

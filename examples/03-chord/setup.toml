@@ -1,0 +1,4 @@
+[[routes]]
+from = "keyboard"
+use = "chord"
+to = "synth"
