@@ -434,3 +434,47 @@ fn value_types_must_fit() {
         check_route(&format!("types_{i}"), from, &nodes.join(", "), &expected);
     }
 }
+
+#[test]
+fn usb_keys() {
+    let keys =
+        "device = \"KeyStep\"\nusb_id = \"1C75:0288\"\nusb_serial = \"A 1\"\nusb_path = \"1-1.3\"";
+    let hardware = HARDWARE.replacen("device = \"KeyStep\"", keys, 1);
+    let config = config::load(&write("usb", &hardware, &patch("keys", ""))).unwrap();
+    let Input::Midi { usb, .. } = &config.hardware.inputs["keys"] else {
+        panic!("keys should be a MIDI input");
+    };
+    assert_eq!(
+        *usb,
+        config::UsbKeys {
+            id: Some("1c75:0288".into()),
+            serial: Some("A 1".into()),
+            path: Some("1-1.3".into()),
+        }
+    );
+
+    for (i, (line, expected)) in [
+        ("usb_id = \"1c75\"", "`usb_id` must be like \"1c75:0288\""),
+        (
+            "usb_id = \"1c75:02g8\"",
+            "`usb_id` must be like \"1c75:0288\"",
+        ),
+        (
+            "usb_serial = \"\"",
+            "`usb_serial` must be a non-empty string",
+        ),
+        ("usb_path = \"usb1\"", "`usb_path` must be like \"1-1.3\""),
+        ("usb_path = \"1-\"", "`usb_path` must be like \"1-1.3\""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let keys = format!("device = \"KeyStep\"\n{line}");
+        let hardware = HARDWARE.replacen("device = \"KeyStep\"", &keys, 1);
+        let found = errors(&format!("usb_{i}"), &hardware, &patch("keys", ""));
+        assert_eq!(
+            found,
+            [format!("hardware.toml:4: input `keys`: {expected}")]
+        );
+    }
+}
