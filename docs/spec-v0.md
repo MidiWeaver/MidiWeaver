@@ -20,7 +20,7 @@ An unknown key, node or input name is an error.
 `[inputs.<name>]` with `type`:
 - `midi`: `device`, a case-insensitive substring of the ALSA port name. Several matches: error.
 - `adc`: `chip = "mcp3008"`, `bus = "spi0.0"`, `channel` 0..7, optional `deadband` (raw units, default 4).
-- `switch`: `chip = "mcp23017"`, `bus = "i2c-1"`, `address` (default 0x20), `pin` GPA0..GPA6 or GPB0..GPB6, optional `debounce_ms` (default 10). Active low with internal pull-up.
+- `switch`: `chip = "mcp23017"`, `bus = "i2c-1"`, `address` (default 0x20), `pin` GPA0..GPA6 or GPB0..GPB6, `interrupt` GPIO0..GPIO27 (the Pi GPIO wired to INTA, which also signals port B), optional `debounce_ms` (default 10). All switches of a chip share the same `interrupt`; two chips cannot. Active low with internal pull-up.
 
 `[outputs.<name>]`: `type = "midi"`, `device`.
 
@@ -29,19 +29,24 @@ Optional `panic = "<switch name>"` at top level.
 ## patch.toml
 `start = "<scene>"`, then `[[scenes.<scene>.routes]]` with `from`, optional `through` (node list) and `to`. v0 accepts exactly one scene. Each route receives its own copy of each event; routes run in file order.
 
+## Value types
+Every value on a route has a type: on/off (switch), numeric 0..1 (adc), numeric -1..1, selector 0..n, relative (encoder), trigger (no released state), note, other MIDI. In v0, no input or node uses numeric -1..1, selector, relative or trigger yet.
+
+A node accepts some types and passes the others unchanged. It is a load error if a node can never receive a type it accepts, if a route lets nothing through, or if a route ends with something other than MIDI.
+
 ## Nodes
-A node that does not apply to an event passes it unchanged. Only `filter` drops by choice.
+Only `filter` drops by choice.
 
 | Node | Parameters | Behaviour |
 |---|---|---|
-| `filter` | `type` (note, cc, pitchbend, program, aftertouch), `channel`, `cc` list, `exclude` | keeps matching events (inverted by `exclude`) |
+| `filter` | `type` (one of note, cc, pitchbend, program, aftertouch), `channels` list (default: all), `cc` list (default: all, needs `type = "cc"`); at least one | keeps channel messages that match every parameter; drops everything else, SysEx and real-time included |
 | `set_channel` | `channel` 1..16 | changes channel messages only |
-| `range` | `out = [min, max]` within 0..1 | maps an adc or switch value |
+| `range` | `out = [min, max]` within 0..1 | maps an adc or switch value to a numeric value; `min` may be larger than `max` |
 | `to_cc` | `cc`, `channel` | adc or switch value to Control Change |
-| `to_note` | `note`, `channel`, `velocity` (default 100) | switch closed: note on; open: note off |
-| `chord` | `intervals`, e.g. `[0, 4, 7]` | one note on/off per interval; results outside 0..127 are dropped |
+| `to_note` | `note`, `channel`, `velocity` 1..127 (default 100) | switch closed: note on; open: note off |
+| `chord` | `intervals`, e.g. `[0, 4, 7]`, without duplicates | one note on/off per interval; results outside 0..127 are dropped |
 
-`range`, `to_cc` and `to_note` on a MIDI source are load errors. A route from a physical input must end with a MIDI event.
+As a result, `range`, `to_cc` and `to_note` on a MIDI source are load errors, and so is `to_note` after `range`.
 
 ## Behaviour
 - Channels are written 1..16.

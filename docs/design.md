@@ -17,7 +17,8 @@
 
 ## After v0
 - Scenes (one active plus global routes), switched by button or Program Change; note off and sustain follow the note on path; pot "pickup" mode. The active patch is kept across reboots.
-- Value normalisation: unipolar 0..1, bipolar -1..+1; notes, channels and programs stay integers.
+- Inputs and nodes for the value types that v0 only declares (bipolar -1..+1, selector, relative, trigger). Notes, channels and programs stay integers.
+- Richer `filter` rules, such as exclusions.
 - `[controls]` to combine sources without Lua (`add`, `mul`, `min`, `max`).
 - Nodes: transpose, set_channel, scale, offset, invert, clamp, range, curve, quantize, to_pitchbend, to_program, delay, rate_limit, clock (internal and external), arpeggiator, script. Later: echo, note_length, smooth, lfo, clock_divide, scale-aware chords.
 - v1 transports: USB host and DIN. SysEx passed through. MPE and NRPN later.

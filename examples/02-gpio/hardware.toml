@@ -10,6 +10,7 @@ chip = "mcp23017"
 bus = "i2c-1"
 address = 0x20
 pin = "GPA0"
+interrupt = "GPIO17"
 
 [outputs.synth]
 type = "midi"
