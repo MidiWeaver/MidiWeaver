@@ -40,7 +40,7 @@ midiweaver run ~/merge --log-events
 - Panic (silence everything): `pkill -USR1 midiweaver` from another terminal.
 - Stop with Ctrl-C: the notes are released first.
 - `--log-events` prints every message received and sent. Leave it out when measuring latency.
-- Potentiometers: see [hardware.md](hardware.md). Switches are not supported yet by `run`.
+- Potentiometers and switches: see [hardware.md](hardware.md).
 
 ## Devices with the same name
 Under each port of a USB device, `midiweaver ports` prints lines such as these (values made up):
