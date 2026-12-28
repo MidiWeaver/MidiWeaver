@@ -153,7 +153,7 @@ All outputs are `midi` for now.
 
 A selector says how many positions it has: `positions = 8` for an input, or a list of `options` for a parameter. The travel of the control is divided into that many equal zones.
 
-There is **one automatic conversion**: an `on_off` source connected to a `numeric` input gives 0 or 1. Any other mismatch is an error when the configuration is loaded, and the message says how to fix it:
+There is **one automatic conversion**: an `on_off` source connected to a `numeric` input gives 0 or 1. In particular, a `numeric` source never becomes a selector by itself: it must be declared as one ([below](#choosing-a-position)). Any other mismatch is an error when the configuration is loaded, and the message says how to fix it:
 
 ```text
 setup.toml:12: input `knob` of patch `chord-bass` expects numeric, but `controller` is midi:
@@ -164,7 +164,10 @@ declare one of its CCs as a control in hardware.toml
 Every input and output must be connected, unless the patch marks it `optional = true`. The flows that use an unconnected one are ignored. In the example, someone without a controller can leave `knob` out and still play chords. It is an error if no flow is left.
 
 ### Parameters
-A flow uses a parameter by writing `"$name"` in place of a value. A parameter without a `default` must be given by the route.
+A flow uses a parameter by writing `"$name"` in place of a value.
+
+- `numeric`, `bipolar`, `on_off` and `selector` parameters must have a `default`, because they can follow a control whose position is not known yet. Leaving it out is an error in the patch.
+- The other types may have none; the route must then give the value.
 
 ## Using a CC as a control
 A knob on a MIDI controller can do the same job as a potentiometer wired to the Pi. Give it a name in `hardware.toml`, since "this knob sends CC 74" is a fact about the hardware. If you change controllers, only that file changes.
@@ -210,10 +213,30 @@ The same control can do both at once, in as many routes as you like.
 
 Rules for a parameter that follows a control:
 
-- Until the position of the control is known, the default value applies.
+- Until the position of the control is known, the default value applies. MidiWeaver reads a potentiometer at startup, but a MIDI controller only reports a knob once it is moved.
 - A change applies to the events that follow. It sends nothing by itself.
 - **A note off uses the settings its note on had.** If you change chords while holding a key, the notes released are the ones that were played, so none is left stuck.
 
+### Choosing a position
+A potentiometer wired to the Pi is `numeric` by default. It can be declared as a selector too:
+
+```toml
+[inputs.chord_knob]
+type = "adc"
+chip = "mcp3008"
+bus = "spi0.0"
+channel = 1
+as = "selector"
+```
+
+How many positions make sense depends on the source. A CC has 128 exact values. A potentiometer is measured with some noise: with 128 positions, each would be only 8 measurement steps wide, too narrow to stay in, let alone to aim at by hand.
+
+- MidiWeaver **warns** when a patch has more positions than its source gives cleanly: 16 for a potentiometer, 128 for a CC. The configuration still runs. The figure of 16 is an estimate, to be checked on hardware.
+- A potentiometer changes position only once it is past the border between two zones by at least `deadband`, so that it does not hesitate when left on a border.
+
+An encoder will suit long lists better, with one position per click.
+
+### The CC still reaches its device's routes
 Naming a CC does not remove it from its device. If the whole controller is also routed to the synthesizer, CC 74 still goes through that route. To leave it out, the `filter` node will get an exclusion, `except_cc = [74]`.
 
 ## Routes
@@ -264,6 +287,11 @@ To treat two devices *differently*, write a patch with two inputs.
 - When two knobs feed one input, the last one moved wins.
 - A parameter follows a single control, never a list.
 
+### Order
+Routes run one after the other, never at the same time: first those written outside scenes, then those of the active scene, each group in file order. Within a route, flows also run in file order. All messages caused by one event are sent in that order before the next event is handled.
+
+Every route receives its own copy of the event, so the order does not change *what* is sent. It matters when one message prepares another, such as a reverb setting followed by a note.
+
 ## Scenes
 Scenes are optional. Routes written outside a scene are always active; those of a scene are active only while it is selected. `start` names the first scene, and is only needed when there are scenes.
 
@@ -303,8 +331,3 @@ To keep a patch running across scenes, put its route outside them.
 - **Sending settings when a scene starts**, such as a program for the synthesizer.
 - **Intermediate points**: naming a point in a patch so that several flows share the nodes before it. Copying those nodes gives the same result today. It will not with nodes that have memory or randomness, and the engine will then need to run them only once. Existing patches will stay valid.
 - **Durations and tempo**, which have no natural maximum and so do not fit in 0..1. To be settled with the first node that needs one.
-
-## Not discussed yet
-- Whether a potentiometer, which is `numeric`, can drive a `selector`. With the single automatic conversion above, it cannot.
-- Whether a parameter without a default can follow a control, whose position may be unknown at startup.
-- In which order routes outside scenes run compared with those of the scene.
