@@ -19,6 +19,11 @@ Cargo workspace:
 - Do not copy code from other projects.
 - Never claim something works on hardware unless the maintainer has tested it.
 
+## Git workflow
+- `main` only changes through a pull request and the merge queue (rebase). Never push to it directly.
+- One branch per step, started from the latest `main`. Open a pull request when the step is ready for review.
+- Never merge, queue or bypass a rule without the maintainer's explicit agreement.
+
 ## Commands
 - `cargo fmt --all --check`
 - `cargo clippy --workspace --all-targets -- -D warnings`
