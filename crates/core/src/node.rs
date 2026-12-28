@@ -20,7 +20,7 @@ pub(crate) enum Signal<'a> {
 
 impl Signal<'_> {
     /// `None` for what is not a number from 0 to 1.
-    const fn number(&self) -> Option<f64> {
+    pub const fn number(&self) -> Option<f64> {
         match self {
             Self::Midi(_) | Self::Bipolar(_) | Self::Position(_) => None,
             Self::Number(value) => Some(*value),

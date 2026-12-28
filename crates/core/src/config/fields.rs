@@ -157,8 +157,8 @@ impl<'a> Fields<'a> {
         number
     }
 
-    /// A list with at least one element and no duplicate.
-    pub fn integers<T: TryFrom<i64> + PartialEq>(
+    /// A list with at least one element.
+    pub fn integers<T: TryFrom<i64>>(
         &mut self,
         key: &str,
         value: Option<Spanned<Value>>,
@@ -173,9 +173,6 @@ impl<'a> Fields<'a> {
         });
         let reason = match &list {
             Some(list) if list.is_empty() => format!("`{key}` must not be empty"),
-            Some(list) if (1..list.len()).any(|i| list[..i].contains(&list[i])) => {
-                format!("`{key}` contains the same number twice")
-            }
             Some(_) => return list,
             None => format!(
                 "`{key}` must be a list of integers from {} to {}",

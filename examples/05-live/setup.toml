@@ -1,0 +1,6 @@
+# The knob selects the chord. It sends nothing by itself.
+[[routes]]
+from = "keyboard"
+use = "chords"
+params = { chord = "chord_knob" }
+to = "synth"

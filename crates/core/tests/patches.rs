@@ -81,6 +81,7 @@ fn flow(from: &str, through: Vec<Node>, to: &str) -> Flow {
         from: from.into(),
         positions: None,
         through,
+        live: Vec::new(),
         to: to.into(),
     }
 }
@@ -128,7 +129,7 @@ params = { bass = 1 }
     assert_eq!(flows.len(), 1);
     assert!(matches!(
         &flows[0].through[0],
-        Node::Filter { channels: Some(channels), .. } if *channels == [1]
+        Node::Filter { channels: Some(channels), .. } if *channels == [1, 1]
     ));
 }
 
@@ -290,7 +291,7 @@ fn route_mistakes() {
         ),
         (
             "inputs = { keys = \"keys\" }\nto = \"synth\"\nuse = \"chord-bass\"\nparams = { bass = 1, chord = 2 }",
-            "5: parameter `chord` of patch `chord-bass` must be an integer from 0 to 1",
+            "5: parameter `chord` of patch `chord-bass` must be an integer from 0 to 1, or the name of a control",
         ),
     ]
     .into_iter()

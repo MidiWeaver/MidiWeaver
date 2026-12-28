@@ -1,8 +1,7 @@
 # Setups, routes and patches
 
-**Status: partly implemented.** This page explains the whole model and the reasons behind it. [spec-v0.md](spec-v0.md) says exactly what the engine accepts today: patches with fixed parameters, system patches, lists of devices and CCs as inputs. These parts are **not available yet**:
+**Status: partly implemented.** This page explains the whole model and the reasons behind it. [spec-v0.md](spec-v0.md) says exactly what the engine accepts today: patches with fixed parameters, system patches, lists of devices, CCs as inputs and parameters that follow a control. These parts are **not available yet**:
 
-- parameters that follow a control;
 - `bipolar` and `on_off` parameters;
 - more than one scene.
 
@@ -34,7 +33,7 @@ And five words:
 - A **node** is a single operation, such as `filter` or `chord`.
 
 ## A complete example
-A keyboard plays chords on one channel and a bass line on another. One knob selects the kind of chord, another sets the brightness. Parameters cannot follow a control yet: today, `chord` must be a fixed value, such as `chord = 1`.
+A keyboard plays chords on one channel and a bass line on another. One knob selects the kind of chord, another sets the brightness.
 
 `hardware.toml`:
 
@@ -220,7 +219,7 @@ Rules for a parameter that follows a control:
 
 - Until the position of the control is known, the default value applies. MidiWeaver reads a potentiometer at startup, but a MIDI controller only reports a knob once it is moved.
 - A change applies to the events that follow. It sends nothing by itself.
-- **A note off uses the settings its note on had.** If you change chords while holding a key, the notes released are the ones that were played, so none is left stuck.
+- **A note off uses the settings its note on had.** If you change chords while holding a key, the notes released are the ones that were played, so none is left stuck. The sustain pedal follows the same rule.
 
 ### Choosing a position
 A potentiometer wired to the Pi is `numeric` by default. It can be declared as a selector too:

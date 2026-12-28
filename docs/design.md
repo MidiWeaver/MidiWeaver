@@ -16,7 +16,7 @@
 - Raspberry Pi OS Lite 64-bit. Goal: under 20 s boot, under 2 ms processing at p99 (excluding transport).
 
 ## Setups, routes and patches
-Partly implemented (steps 1 and 2 below). [patches.md](patches.md) explains the format and its reasons. In short:
+Partly implemented (steps 1 to 3 below). [patches.md](patches.md) explains the format and its reasons. In short:
 
 - Three files: `hardware.toml` (what is connected), `patches/*.toml` (reusable transformations that name no device) and `setup.toml` (routes and scenes).
 - A patch declares a contract: typed inputs, outputs and parameters. It contains flows, which chain nodes.
@@ -27,12 +27,12 @@ Partly implemented (steps 1 and 2 below). [patches.md](patches.md) explains the 
 
 Consequences for the engine:
 - With the nodes that exist today, each route becomes at load time one flow per pair of devices, so fixed parameters cost nothing in the real-time path.
-- Live parameters are new: the engine must keep, for each held key, the settings its note on had.
+- A held key is released through the notes it started, which the engine records, and not through the nodes, whose settings may have changed.
 
 Steps, each in its own pull request, the format changes needing the maintainer's agreement first:
 1. Done. The new format: `setup.toml`, contracts with fixed parameters, system patches, lists.
 2. Done. CCs as inputs.
-3. Live parameters.
+3. Done. Live parameters.
 4. Several scenes, with `[controls]` to switch them.
 
 ## After v0

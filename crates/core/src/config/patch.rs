@@ -7,7 +7,7 @@ use serde::Deserialize;
 use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable, table};
-use super::node::{self, Node};
+use super::node::{self, Node, Slot};
 use super::params::{Param, Scope};
 use crate::value::{TypeSet, ValueType};
 
@@ -89,6 +89,8 @@ impl PortType {
 pub(super) struct Instance<'a> {
     pub from: &'a str,
     pub through: Vec<Node>,
+    /// Where each parameter is: its name, the position of the node, the slot.
+    pub uses: Vec<(String, usize, Slot)>,
     pub to: &'a str,
 }
 
@@ -225,25 +227,27 @@ impl Patch {
             .iter()
             .map(|(name, param)| (name.clone(), param.sample()))
             .collect();
-        let mut scope = self.scope(&samples);
-        let (mut inputs, mut outputs) = (BTreeSet::new(), BTreeSet::new());
+        let scope = Scope {
+            params: &self.params,
+            values: &samples,
+        };
+        let [mut inputs, mut outputs, mut params] = [const { BTreeSet::new() }; 3];
         for flow in &self.flows {
-            self.check_flow(flow, &mut scope, problems);
+            self.check_flow(flow, &scope, &mut params, problems);
             inputs.insert(flow.from.get_ref().clone());
             outputs.insert(flow.to.get_ref().clone());
         }
-        [inputs, outputs, scope.used]
+        [inputs, outputs, params]
     }
 
-    const fn scope<'a>(&'a self, values: &'a BTreeMap<String, Value>) -> Scope<'a> {
-        Scope {
-            params: &self.params,
-            values,
-            used: BTreeSet::new(),
-        }
-    }
-
-    fn check_flow(&self, flow: &RawFlow, scope: &mut Scope, problems: &mut Problems) {
+    /// Adds the names of the parameters to `used`.
+    fn check_flow(
+        &self,
+        flow: &RawFlow,
+        scope: &Scope,
+        used: &mut BTreeSet<String>,
+        problems: &mut Problems,
+    ) {
         let (from, to) = (flow.from.get_ref(), flow.to.get_ref());
         let mut types = self.inputs.get(from).map(|port| port.kind.carries());
         if types.is_none() {
@@ -256,9 +260,10 @@ impl Patch {
         for raw in &flow.through {
             let mut raw = raw.clone();
             let span = raw.span();
-            let node = scope
-                .resolve(raw.get_mut(), problems)
-                .and_then(|()| node::parse(raw, problems));
+            let node = scope.resolve(raw.get_mut(), problems).and_then(|uses| {
+                used.extend(uses.into_iter().map(|(name, _)| name));
+                node::parse(raw, problems)
+            });
             let Some((name, node)) = node else {
                 // The types after a wrong node are unknown.
                 types = None;
@@ -298,19 +303,26 @@ impl Patch {
         values: &BTreeMap<String, Value>,
         problems: &mut Problems,
     ) -> Vec<Instance<'a>> {
-        let mut scope = self.scope(values);
-        let mut node = |raw: &Spanned<RawTable>| {
-            let mut raw = raw.clone();
-            scope.resolve(raw.get_mut(), problems)?;
-            node::parse(raw, problems).map(|(_, node)| node)
+        let scope = Scope {
+            params: &self.params,
+            values,
         };
-        self.flows
-            .iter()
-            .map(|flow| Instance {
+        let mut instance = |flow: &'a RawFlow| {
+            let (mut through, mut uses) = (Vec::new(), Vec::new());
+            for raw in &flow.through {
+                let mut raw = raw.clone();
+                let found = scope.resolve(raw.get_mut(), problems)?;
+                let position = through.len();
+                uses.extend(found.into_iter().map(|(name, slot)| (name, position, slot)));
+                through.push(node::parse(raw, problems)?.1);
+            }
+            Some(Instance {
                 from: flow.from.get_ref(),
-                through: flow.through.iter().filter_map(&mut node).collect(),
+                through,
+                uses,
                 to: flow.to.get_ref(),
             })
-            .collect()
+        };
+        self.flows.iter().filter_map(&mut instance).collect()
     }
 }
