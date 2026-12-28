@@ -16,6 +16,7 @@ expect = [
   { at = "20ms", to = "synth", note_off = [1, 60, 0] },
   { at = "20ms", to = "synth", note_off = [1, 67, 0] },
   { at = "30ms", to = "synth", note_off = [1, 64, 0] },
+  { at = "30ms", to = "synth", note_off = [1, 64, 0] },
   { at = "30ms", to = "synth", note_off = [1, 68, 0] },
   { at = "30ms", to = "synth", note_off = [1, 71, 0] },
 ]

@@ -1,7 +1,7 @@
 //! Random playing on two keyboards: no note may stay stuck, none may be cut
 //! while a key still holds it, and every value stays in range.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
 
@@ -90,8 +90,9 @@ fn expected(keys: &BTreeSet<(usize, u8, u8)>) -> BTreeSet<(u8, u8)> {
     notes
 }
 
-/// Plays a message on the synth, checking its values.
-fn play(synth: &mut BTreeSet<(u8, u8)>, message: &Message) {
+/// Plays a message on the synth, checking its values. This synth starts a voice
+/// for each note on, 16 at most per note, and stops one for each note off.
+fn play(synth: &mut BTreeMap<(u8, u8), u8>, message: &Message) {
     assert!(message.channel().is_some_and(|c| (1..=16).contains(&c)));
     match *message {
         Message::NoteOn {
@@ -100,7 +101,8 @@ fn play(synth: &mut BTreeSet<(u8, u8)>, message: &Message) {
             velocity,
         } => {
             assert!(note <= 127 && (1..=127).contains(&velocity));
-            synth.insert((channel, note));
+            let voices = synth.entry((channel, note)).or_default();
+            *voices = 16.min(*voices + 1);
         }
         Message::NoteOff {
             channel,
@@ -108,7 +110,12 @@ fn play(synth: &mut BTreeSet<(u8, u8)>, message: &Message) {
             velocity,
         } => {
             assert!(note <= 127 && velocity <= 127);
-            synth.remove(&(channel, note));
+            if let Some(voices) = synth.get_mut(&(channel, note)) {
+                *voices -= 1;
+                if *voices == 0 {
+                    synth.remove(&(channel, note));
+                }
+            }
         }
         Message::ControlChange { number, value, .. } => assert!(number <= 127 && value <= 127),
         _ => panic!("unexpected {message:?}"),
@@ -122,7 +129,7 @@ proptest! {
     fn the_synth_plays_what_is_held(ops in prop::collection::vec(op(), 0..60)) {
         let mut router = Router::new(&config());
         let mut keys = BTreeSet::new();
-        let mut synth = BTreeSet::new();
+        let mut synth = BTreeMap::new();
         // Releasing every possible key at the end must silence the synth.
         let releases = (0..2).flat_map(|input| {
             (1..=2).flat_map(move |channel| {
@@ -157,7 +164,8 @@ proptest! {
                     keys.clear();
                 }
             }
-            prop_assert_eq!(&synth, &expected(&keys), "after {:?}", op);
+            let playing: BTreeSet<_> = synth.keys().copied().collect();
+            prop_assert_eq!(&playing, &expected(&keys), "after {:?}", op);
         }
         prop_assert!(synth.is_empty());
     }

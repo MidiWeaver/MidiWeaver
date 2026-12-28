@@ -395,7 +395,8 @@ proptest! {
         let mut scene = 0;
         let mut held: BTreeMap<u8, BTreeSet<(u8, u8)>> = BTreeMap::new();
         let mut down: BTreeSet<u8> = BTreeSet::new();
-        let mut synth = BTreeSet::new();
+        // Voices of each note: one per note on, 16 at most.
+        let mut synth: BTreeMap<(u8, u8), u8> = BTreeMap::new();
         let mut pedals = BTreeSet::new();
 
         let end = NOTES.map(Op::Release).into_iter().chain([Op::Pedal(false)]);
@@ -408,10 +409,15 @@ proptest! {
             };
             let mut useless = false;
             let mut send = |_, message: &Message| match *message {
-                Message::NoteOn { channel, note, .. } => { synth.insert((channel, note)); }
-                Message::NoteOff { channel, note, .. } => {
-                    useless |= !synth.remove(&(channel, note));
+                Message::NoteOn { channel, note, .. } => {
+                    let voices = synth.entry((channel, note)).or_default();
+                    *voices = 16.min(*voices + 1);
                 }
+                Message::NoteOff { channel, note, .. } => match synth.get_mut(&(channel, note)) {
+                    Some(1) => { synth.remove(&(channel, note)); }
+                    Some(voices) => *voices -= 1,
+                    None => useless = true,
+                },
                 Message::ControlChange { channel, number: 64, value: 0 } => {
                     useless |= !pedals.remove(&channel);
                 }
@@ -459,7 +465,8 @@ proptest! {
                 }
             }
             let expected: BTreeSet<_> = held.values().flatten().copied().collect();
-            prop_assert_eq!(&synth, &expected, "after {:?}", op);
+            let playing: BTreeSet<_> = synth.keys().copied().collect();
+            prop_assert_eq!(&playing, &expected, "after {:?}", op);
             prop_assert_eq!(&pedals, &down, "after {:?}", op);
             prop_assert!(!(strict && useless), "useless release after {:?}", op);
         }

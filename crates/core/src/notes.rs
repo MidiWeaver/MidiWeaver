@@ -6,6 +6,9 @@ use crate::router::PortId;
 
 pub(crate) const SUSTAIN: u8 = 64;
 const ALL_NOTES_OFF: u8 = 123;
+/// The most note offs sent for one note. A drum machine may never send any, and
+/// would otherwise cause an endless burst.
+const MAX_STRIKES: u8 = 16;
 
 /// The key or pedal that is held, as seen by one flow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +31,8 @@ struct Target {
 pub(crate) struct Tracker {
     /// In the order the notes started.
     notes: Vec<(Target, Source)>,
+    /// How many note ons each sounding note received.
+    strikes: Vec<(Target, u8)>,
     /// Pedals that are down: output, channel and what holds them.
     sustain: Vec<(PortId, u8, Source)>,
     /// For each output, one bit per channel that received a message.
@@ -39,6 +44,7 @@ impl Tracker {
         Self {
             // Large enough not to grow while playing.
             notes: Vec::with_capacity(1024),
+            strikes: Vec::with_capacity(1024),
             sustain: Vec::with_capacity(64),
             used: vec![0; outputs],
         }
@@ -59,6 +65,10 @@ impl Tracker {
                     },
                     source,
                 );
+                match self.strikes.iter_mut().find(|(t, _)| *t == held.0) {
+                    Some((_, count)) => *count = MAX_STRIKES.min(*count + 1),
+                    None => self.strikes.push((held.0, 1)),
+                }
                 // A repeated note on from the same key counts once.
                 if !self.notes.contains(&held) {
                     self.notes.push(held);
@@ -140,10 +150,20 @@ impl Tracker {
             found = true;
             self.notes.remove(i);
             if !self.notes.iter().any(|(held, _)| *held == target) {
-                send(target.output, &note_off(target, velocity));
+                self.silence(target, velocity, send);
             }
         }
         found
+    }
+
+    /// Sends as many note offs as there were note ons: a synthesizer may have
+    /// started a voice for each.
+    fn silence(&mut self, target: Target, velocity: u8, send: &mut dyn FnMut(PortId, &Message)) {
+        if let Some(i) = self.strikes.iter().position(|(t, _)| *t == target) {
+            for _ in 0..self.strikes.swap_remove(i).1 {
+                send(target.output, &note_off(target, velocity));
+            }
+        }
     }
 
     fn release_pedals(
@@ -171,12 +191,10 @@ impl Tracker {
 
     /// Releases every note, then resets every channel that was used.
     pub fn panic(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
-        for (i, (target, _)) in self.notes.iter().enumerate() {
-            if !self.notes[..i].iter().any(|(earlier, _)| earlier == target) {
-                send(target.output, &note_off(*target, 0));
-            }
+        while let Some((target, _)) = self.notes.first().copied() {
+            self.notes.retain(|(held, _)| *held != target);
+            self.silence(target, 0, send);
         }
-        self.notes.clear();
         self.sustain.clear();
 
         for (output, used) in self.used.iter().enumerate() {
