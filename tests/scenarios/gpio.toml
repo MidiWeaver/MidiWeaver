@@ -1,0 +1,13 @@
+config = "examples/02-gpio"
+events = [
+  { at = "0ms", from = "pot", adc = 0 },
+  { at = "10ms", from = "pot", adc = 1023 },
+  { at = "50ms", from = "button", switch = 1 },
+  { at = "100ms", from = "button", switch = 0 },
+]
+expect = [
+  { at = "0ms", to = "synth", cc = [1, 91, 0] },
+  { at = "10ms", to = "synth", cc = [1, 91, 127] },
+  { at = "50ms", to = "synth", note_on = [10, 36, 100] },
+  { at = "100ms", to = "synth", note_off = [10, 36, 0] },
+]

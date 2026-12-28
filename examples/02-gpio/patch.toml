@@ -1,0 +1,11 @@
+start = "main"
+
+[[scenes.main.routes]]
+from = "pot"
+through = [{ node = "to_cc", cc = 91, channel = 1 }]
+to = "synth"
+
+[[scenes.main.routes]]
+from = "button"
+through = [{ node = "to_note", note = 36, channel = 10 }]
+to = "synth"

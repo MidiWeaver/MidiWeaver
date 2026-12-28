@@ -1,0 +1,11 @@
+config = "examples/01-merge"
+events = [
+  { at = "0ms", from = "keyboard", note_on = [3, 60, 100] },
+  { at = "5ms", from = "controller", cc = [2, 74, 64] },
+  { at = "10ms", from = "keyboard", note_off = [3, 60, 0] },
+]
+expect = [
+  { at = "0ms", to = "synth", note_on = [1, 60, 100] },
+  { at = "5ms", to = "synth", cc = [1, 74, 64] },
+  { at = "10ms", to = "synth", note_off = [1, 60, 0] },
+]

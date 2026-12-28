@@ -1,0 +1,16 @@
+[inputs.pot]
+type = "adc"
+chip = "mcp3008"
+bus = "spi0.0"
+channel = 0
+
+[inputs.button]
+type = "switch"
+chip = "mcp23017"
+bus = "i2c-1"
+address = 0x20
+pin = "GPA0"
+
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"

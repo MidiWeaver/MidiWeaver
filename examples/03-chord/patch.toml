@@ -1,0 +1,6 @@
+start = "main"
+
+[[scenes.main.routes]]
+from = "keyboard"
+through = [{ node = "chord", intervals = [0, 4, 7] }]
+to = "synth"

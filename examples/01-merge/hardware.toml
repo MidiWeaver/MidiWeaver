@@ -1,0 +1,11 @@
+[inputs.keyboard]
+type = "midi"
+device = "KeyStep"
+
+[inputs.controller]
+type = "midi"
+device = "nanoKONTROL"
+
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"

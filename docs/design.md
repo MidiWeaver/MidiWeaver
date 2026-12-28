@@ -1,0 +1,30 @@
+# Design overview
+
+## Goals
+- DIY, open source, built from scratch.
+- Behaviour defined in TOML files, later with Lua scripts in separate files.
+- Light web UI, disabled during live use by a button defined in the hardware config.
+- Usage priority: stage, then studio, then installation.
+- Audience: somewhat technical musicians; documentation must let a non-expert install the system.
+
+## Technology
+- Engine and web server in Rust; scripts in Lua; UI in Svelte + TypeScript.
+- TOML configuration (`toml_edit` to keep comments).
+
+## Targets
+- Reference: Raspberry Pi 3, 4, 5. Minimum: Zero 2 W. Best effort: Pi 2, ARMv6.
+- Raspberry Pi OS Lite 64-bit. Goal: under 20 s boot, under 2 ms processing at p99 (excluding transport).
+
+## After v0
+- Scenes (one active plus global routes), switched by button or Program Change; note off and sustain follow the note on path; pot "pickup" mode. The active patch is kept across reboots.
+- Value normalisation: unipolar 0..1, bipolar -1..+1; notes, channels and programs stay integers.
+- `[controls]` to combine sources without Lua (`add`, `mul`, `min`, `max`).
+- Nodes: transpose, set_channel, scale, offset, invert, clamp, range, curve, quantize, to_pitchbend, to_program, delay, rate_limit, clock (internal and external), arpeggiator, script. Later: echo, note_length, smooth, lfo, clock_divide, scale-aware chords.
+- v1 transports: USB host and DIN. SysEx passed through. MPE and NRPN later.
+- LEDs and Raspberry Pi Sense HAT feedback.
+- Web UI: scene tabs, block chains, CodeMirror editor, live monitor, MIDI learn, validation and rollback. Reachable from an existing network or the Pi's own Wi-Fi.
+- Patch sharing: folder, zip import/export, GitHub.
+- Delivery: `.deb` and SD image (`pi-gen`); boot partition holds `midiweaver/` config, cloud-init handles user and network.
+- Documentation site from `docs/`: shopping list, quick start, tutorials, wiring, troubleshooting, reference.
+- Hardware sources (KiCad) in `hardware/`, proposed license CERN-OHL-S-2.0.
+- Later: node graph view, MIDI 2.0, Bluetooth.

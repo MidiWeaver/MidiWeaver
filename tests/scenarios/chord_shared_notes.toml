@@ -1,0 +1,21 @@
+# C major (60 64 67) and E major (64 68 71) share note 64.
+config = "examples/03-chord"
+events = [
+  { at = "0ms", from = "keyboard", note_on = [1, 60, 90] },
+  { at = "10ms", from = "keyboard", note_on = [1, 64, 90] },
+  { at = "20ms", from = "keyboard", note_off = [1, 60, 0] },
+  { at = "30ms", from = "keyboard", note_off = [1, 64, 0] },
+]
+expect = [
+  { at = "0ms", to = "synth", note_on = [1, 60, 90] },
+  { at = "0ms", to = "synth", note_on = [1, 64, 90] },
+  { at = "0ms", to = "synth", note_on = [1, 67, 90] },
+  { at = "10ms", to = "synth", note_on = [1, 64, 90] },
+  { at = "10ms", to = "synth", note_on = [1, 68, 90] },
+  { at = "10ms", to = "synth", note_on = [1, 71, 90] },
+  { at = "20ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "20ms", to = "synth", note_off = [1, 67, 0] },
+  { at = "30ms", to = "synth", note_off = [1, 64, 0] },
+  { at = "30ms", to = "synth", note_off = [1, 68, 0] },
+  { at = "30ms", to = "synth", note_off = [1, 71, 0] },
+]
