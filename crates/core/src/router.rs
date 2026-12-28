@@ -21,7 +21,9 @@ impl PortId {
         Self(index)
     }
 
-    pub(crate) const fn index(self) -> usize {
+    /// Position of the name in alphabetical order, among inputs or outputs.
+    #[must_use]
+    pub const fn index(self) -> usize {
         self.0
     }
 }
@@ -123,6 +125,16 @@ impl Router {
     #[must_use]
     pub fn input(&self, name: &str) -> Option<PortId> {
         self.inputs.iter().position(|(n, _)| n == name).map(PortId)
+    }
+
+    #[must_use]
+    pub fn output(&self, name: &str) -> Option<PortId> {
+        self.outputs.iter().position(|n| n == name).map(PortId)
+    }
+
+    #[must_use]
+    pub fn input_name(&self, id: PortId) -> &str {
+        &self.inputs[id.0].0
     }
 
     #[must_use]
