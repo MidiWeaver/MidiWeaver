@@ -333,9 +333,9 @@ fn scene_mistakes() {
     let route = "from = \"keys\"\nto = \"synth\"\n";
     for (name, setup, expected) in [
         (
-            "scene_two",
-            format!("start = \"a\"\n[[scenes.a.routes]]\n{route}[[scenes.b.routes]]\n{route}"),
-            "setup.toml:5: scene `b`: only one scene is supported for now",
+            "scene_reserved",
+            format!("start = \"from\"\n[[scenes.from.routes]]\n{route}"),
+            "setup.toml:2: a scene cannot be called `from`",
         ),
         (
             "scene_start",

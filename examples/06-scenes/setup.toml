@@ -1,0 +1,17 @@
+start = "verse"
+
+# One button per scene. With a knob declared `as = "selector"`, write instead:
+# scene = { from = "knob", scenes = ["verse", "chorus"] }
+[controls]
+scene = { verse = "button_1", chorus = "button_2" }
+
+# Single notes.
+[[scenes.verse.routes]]
+from = "keyboard"
+to = "synth"
+
+# Major chords.
+[[scenes.chorus.routes]]
+from = "keyboard"
+use = "chord"
+to = "synth"

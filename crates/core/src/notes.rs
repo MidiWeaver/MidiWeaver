@@ -12,7 +12,7 @@ const ALL_NOTES_OFF: u8 = 123;
 pub(crate) struct Source {
     pub input: PortId,
     pub flow: usize,
-    /// Channel and note before the nodes; the note is 0 for a pedal.
+    /// Channel, and note or controller number, before the nodes.
     pub key: (u8, u8),
 }
 
@@ -89,6 +89,16 @@ impl Tracker {
             _ => {}
         }
         true
+    }
+
+    /// Whether a matching key holds a note.
+    pub fn holds_note(&self, matches: impl Fn(Source) -> bool) -> bool {
+        self.notes.iter().any(|(_, source)| matches(*source))
+    }
+
+    /// Whether a matching pedal is down.
+    pub fn holds_pedal(&self, matches: impl Fn(Source) -> bool) -> bool {
+        self.sustain.iter().any(|(_, _, source)| matches(*source))
     }
 
     /// Releases what `input` holds and nothing else holds.

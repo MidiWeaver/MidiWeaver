@@ -52,12 +52,25 @@ enum Kind {
 
 #[derive(Debug)]
 struct Flows {
+    /// The active scene.
+    scene: Option<usize>,
+    triggers: Vec<Trigger>,
     list: Vec<Flow>,
     tracker: Tracker,
 }
 
+/// A control that changes the scene.
+#[derive(Debug)]
+struct Trigger {
+    origin: Origin,
+    /// The scene of each position of a selector, or the only one of a button.
+    scenes: Vec<usize>,
+}
+
 #[derive(Debug)]
 struct Flow {
+    /// `None` when it is always active.
+    scene: Option<usize>,
     origin: Origin,
     /// With the current value of the live settings.
     through: Vec<Node>,
@@ -66,7 +79,8 @@ struct Flow {
     /// Values sent with the potentiometer at both ends, exempt from the
     /// deadband.
     ends: [Option<u8>; 2],
-    /// Raw reading and value of the last CC sent for a potentiometer.
+    /// Raw reading and value of the last CC sent for a potentiometer, or that
+    /// would have been sent if the scene were active.
     last: Option<(u16, u8)>,
 }
 
@@ -166,6 +180,7 @@ impl Router {
                 })
             });
             let mut flow = Flow {
+                scene: flow.scene,
                 origin,
                 live: live.collect(),
                 through: flow.through.clone(),
@@ -177,9 +192,19 @@ impl Router {
             flow.update_ends();
             list.push(flow);
         }
+        let triggers = config.setup.triggers.iter().filter_map(|trigger| {
+            let positions = trigger.scenes.len().try_into().ok();
+            Some(Trigger {
+                origin: find_origin(&trigger.control, positions)?,
+                scenes: trigger.scenes.clone(),
+            })
+        });
+        let triggers = triggers.collect();
         let panic = config.hardware.panic.as_deref().and_then(input_id);
         Self {
             flows: Flows {
+                scene: config.setup.start,
+                triggers,
                 list,
                 tracker: Tracker::new(outputs.len()),
             },
@@ -207,6 +232,12 @@ impl Router {
     #[must_use]
     pub fn output_name(&self, id: PortId) -> &str {
         &self.outputs[id.0]
+    }
+
+    /// The active scene, as a position in [`crate::config::Setup::scenes`].
+    #[must_use]
+    pub const fn scene(&self) -> Option<usize> {
+        self.flows.scene
     }
 
     /// Runs a MIDI message through the flows of `input`, in order, and
@@ -237,7 +268,10 @@ impl Router {
             Message::NoteOn { channel, note, .. } | Message::NoteOff { channel, note, .. } => {
                 (channel, note)
             }
-            // The channel tells apart the pedals of one device.
+            // Tells apart the pedals and buttons of one device.
+            Message::ControlChange {
+                channel, number, ..
+            } => (channel, number),
             _ => (message.channel().unwrap_or(0), 0),
         };
         self.flows
@@ -318,9 +352,11 @@ impl Router {
     pub fn unplug(&mut self, input: PortId, mut send: impl FnMut(PortId, &Message)) {
         self.flows.tracker.release(input, &mut send);
         // Its buttons may be in another state when it comes back.
-        for flow in &mut self.flows.list {
-            if flow.origin.device == input {
-                flow.origin.state = None;
+        let flows = self.flows.list.iter_mut().map(|flow| &mut flow.origin);
+        let triggers = self.flows.triggers.iter_mut();
+        for origin in flows.chain(triggers.map(|trigger| &mut trigger.origin)) {
+            if origin.device == input {
+                origin.state = None;
             }
         }
     }
@@ -329,6 +365,20 @@ impl Router {
     /// channel used since startup. Also meant to run when the engine stops.
     pub fn panic(&mut self, mut send: impl FnMut(PortId, &Message)) {
         self.flows.tracker.panic(&mut send);
+    }
+}
+
+impl Trigger {
+    /// The scene that this event selects, if any.
+    fn selected(&mut self, input: PortId, event: Event<'_>) -> Option<usize> {
+        if self.origin.device != input {
+            return None;
+        }
+        match self.origin.signal(event)? {
+            Signal::Position(position) => self.scenes.get(usize::from(position)).copied(),
+            Signal::OnOff(true) => self.scenes.first().copied(),
+            _ => None,
+        }
     }
 }
 
@@ -455,7 +505,20 @@ impl Flows {
         event: Event<'_>,
         send: &mut dyn FnMut(PortId, &Message),
     ) {
+        for trigger in &mut self.triggers {
+            if let Some(scene) = trigger.selected(input, event) {
+                self.scene = Some(scene);
+            }
+        }
+        let current = self.scene;
+        let active = |scene: Option<usize>| scene.is_none() || scene == current;
         let tracker = &mut self.tracker;
+        // A key or pedal pressed in another scene is released there only.
+        let elsewhere = |source: Source| {
+            (source.input, source.key) == (input, key) && !active(self.list[source.flow].scene)
+        };
+        let key_elsewhere = tracker.holds_note(elsewhere);
+        let pedal_elsewhere = tracker.holds_pedal(elsewhere);
         for (index, flow) in self.list.iter_mut().enumerate() {
             flow.follow(input, event);
             if flow.origin.device != input {
@@ -490,6 +553,8 @@ impl Flows {
                 _ => false,
             };
             let (to, ends, last) = (flow.to, flow.ends, &mut flow.last);
+            let muted = !active(flow.scene);
+            let in_scene = flow.scene.is_some();
             run(&flow.through, signal, &mut |message| {
                 if let Event::Raw { raw, deadband } = event
                     && let Some(value) = cc_value(message)
@@ -503,6 +568,21 @@ impl Flows {
                     *last = Some((raw, value));
                 }
                 pedal_up |= is_pedal_up(message);
+                // The flows of the other scenes only keep up with the controls.
+                if muted {
+                    return;
+                }
+                // This flow does not hold the key, or it would be released.
+                let useless = match message {
+                    Message::NoteOff { .. } => key_elsewhere,
+                    _ if is_pedal_up(message) => {
+                        pedal_elsewhere && !tracker.holds_pedal(|held| held == source)
+                    }
+                    _ => false,
+                };
+                if in_scene && useless {
+                    return;
+                }
                 if tracker.record(to, source, message) {
                     send(to, message);
                 }

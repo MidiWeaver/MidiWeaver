@@ -1,0 +1,14 @@
+# Plays a chord for each key. The default is a major chord.
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+[params]
+intervals = { type = "intervals", default = [0, 4, 7] }
+
+[[flows]]
+from = "keys"
+through = [{ node = "chord", intervals = "$intervals" }]
+to = "out"

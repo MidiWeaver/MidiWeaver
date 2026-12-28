@@ -240,3 +240,8 @@ fn controls() {
 fn live() {
     run("live.toml");
 }
+
+#[test]
+fn scenes() {
+    run("scenes.toml");
+}

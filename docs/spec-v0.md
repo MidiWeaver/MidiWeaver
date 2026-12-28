@@ -1,9 +1,9 @@
 # v0 specification
 
 ## Scope
-A command-line engine reading `hardware.toml`, `setup.toml` and the patches it uses. No web UI, Lua, clock, `[controls]`, DIN or scene switching.
+A command-line engine reading `hardware.toml`, `setup.toml` and the patches it uses. No web UI, Lua, clock or DIN.
 
-Six use cases (see `examples/`):
+Seven use cases (see `examples/`):
 
 0. Pass-through: one MIDI input to one output, unchanged and in order.
 1. Merge a keyboard and a CC controller into one MIDI channel.
@@ -11,6 +11,7 @@ Six use cases (see `examples/`):
 3. One-finger chords.
 4. Use the knobs and buttons of a MIDI controller like wired ones.
 5. Change a setting while playing, such as the kind of chord.
+6. Change scenes with buttons or a knob.
 
 ## Delivery
 CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kept 30 days. It targets Raspberry Pi OS 64-bit, Bookworm or later. The package holds the binary and the examples.
@@ -42,7 +43,13 @@ Optional `panic = "<switch name>"` at top level.
 - `from` replaces `inputs` when the patch has a single input; `to` replaces `outputs` when it has a single output.
 - `params`: values for the parameters of the patch. For a `numeric` or `selector` parameter, the name of an input makes it follow that input, which must have this type (an `on_off` input also gives 0 or 1 to a `numeric` parameter).
 
-Routes can also belong to a scene, `[[scenes.<scene>.routes]]`; `start = "<scene>"` is then required. v0 accepts at most one scene. Routes outside scenes run first, then those of the scene, each group in file order; within a route, flows run in file order. Each flow receives its own copy of each event.
+Routes can also belong to a scene, `[[scenes.<scene>.routes]]`; `start = "<scene>"` is then required and names the first scene. Routes outside scenes are always active and run first, then those of the active scene, each group in file order; within a route, flows run in file order. Each flow receives its own copy of each event.
+
+`[controls]` has one optional key, `scene`, in one of two forms:
+- `{ <scene> = "<input>", ... }`: each input is `on_off` and selects its scene when it turns on. An input cannot select two scenes.
+- `{ from = "<input>", scenes = ["<scene>", ...] }`: the input is a `selector`; `scenes` gives the scene of each position, 2 to 128 of them, with repeats allowed.
+
+`from` and `scenes` cannot be names of scenes. A scene that is neither `start` nor selected by a control gives a warning.
 
 ## patches/&lt;name&gt;.toml
 A patch name contains letters, digits, `-` and `_`. `thru`, `set_channel`, `to_cc` and `to_note` are built in, and a file with one of these names is an error. Only the patches that a route uses are read.
@@ -81,7 +88,7 @@ As a result, `range`, `to_cc`, `to_note` and `to_program` on a `midi` input are 
 - ADC value = raw / 1023. MIDI value = round(value * 127). A CC is sent only when its 7-bit value changes and the raw value moved by at least `deadband` since the last CC. The deadband is ignored when the new value is the one sent with the pot at either end (0 and 127 without `range`).
 - CC inputs: `numeric` = value / 127. `bipolar` goes from -1 to 1 with 64 at 0. `on_off` is on from 64, and reports changes only. `selector` divides the 128 values into equal zones, and reports changes only. A MIDI value converted and sent unchanged keeps its value.
 - An adc used as a selector divides its 1024 values into equal zones. It leaves a position once past the border by `deadband`; 0 and 1023 are exempt. More than 16 positions give a warning.
-- At startup each pot sends its position. Switches send nothing, but parameters that follow them take their state.
+- At startup each pot sends its position. Switches send nothing, but parameters that follow them take their state. A switch closed at startup does not select its scene.
 - Debounce: a switch change is sent at once, further changes are ignored for `debounce_ms`, then the current state is sent if it differs.
 - A switch is closed = 1, open = 0 for `range` and `to_cc`.
 - The `panic` switch triggers panic when it closes, then its flows run as usual.
@@ -89,6 +96,9 @@ As a result, `range`, `to_cc`, `to_note` and `to_program` on a `midi` input are 
 - Notes are counted per (output, channel, note) by holder, a holder being one flow, one device and the key it received (channel and note): every note on is forwarded, a repeated one from the same holder counts once, and a note off is sent only when no holder is left. A note off nobody holds is therefore forwarded.
 - A note off, or a switch that opens, releases the notes that the same key or switch started, whatever changed since. If it started none, the note off goes through the nodes. A sustain pedal is likewise released on the channels where it was pressed.
 - A parameter that follows a control has its default value until the control is known. It is updated before the flows run for the same event, and sends nothing by itself.
+- The scene changes before the flows run for the same event, and sends nothing by itself. A key, switch or sustain pedal held during the change is released through the old scene, and this release is not sent through the new one. Other messages go to the active scene only.
+- The flows of inactive scenes keep up with their controls without sending: their parameters are up to date, and once active they do not send the position of a pot, on/off CC or selector until it changes.
+- `run` prints the name of the scene at startup and at each change.
 - SysEx, system common and real-time messages pass through flows without `filter`. Incoming Active Sensing is never forwarded.
 - Panic: note off for all tracked notes, then CC 64 = 0 and CC 123 = 0 on every channel used since startup, for each output. It also runs when the engine stops.
 - A device missing at startup is not an error: warn, and connect it when it appears. An ambiguous match at startup is an error; on reconnection it is logged and that device stays disconnected.
@@ -101,7 +111,7 @@ As a result, `range`, `to_cc`, `to_note` and `to_program` on a `midi` input are 
 Add property tests: no stuck note after all sources are released; all output values in range.
 
 ## Done when
-The four examples run on a real Pi with no stuck note, and latency has been measured.
+The examples run on a real Pi with no stuck note, and latency has been measured.
 
 ## To confirm with the maintainer
 These details were proposed by Claude and not discussed: command names, deadband and debounce defaults, panic sequence, note counting on retrigger, `-or-later` license variant.

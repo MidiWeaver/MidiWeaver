@@ -1,9 +1,6 @@
 # Setups, routes and patches
 
-**Status: partly implemented.** This page explains the whole model and the reasons behind it. [spec-v0.md](spec-v0.md) says exactly what the engine accepts today: patches with fixed parameters, system patches, lists of devices, CCs as inputs and parameters that follow a control. These parts are **not available yet**:
-
-- `bipolar` and `on_off` parameters;
-- more than one scene.
+**Status: implemented, except where stated.** This page explains the whole model and the reasons behind it. [spec-v0.md](spec-v0.md) says exactly what the engine accepts today: patches with fixed parameters, system patches, lists of devices, CCs as inputs, parameters that follow a control and scenes. `bipolar` and `on_off` parameters are **not available yet**: no node has a setting of these types.
 
 The [examples](../examples) only use what works today.
 
@@ -316,6 +313,29 @@ from = "pads"
 to = "synth"
 ```
 
+### Changing scenes
+`scene`, in the `[controls]` section of `setup.toml`, says what changes the scene. There are two ways to write it. A button for each scene goes straight to the one you want:
+
+```toml
+[controls]
+scene = { verse = "button_1", chorus = "button_2" }
+```
+
+A selector has one position per scene, and crosses those in between when turned quickly:
+
+```toml
+[controls]
+scene = { from = "scene_knob", scenes = ["verse", "chorus", "verse", "bridge"] }
+```
+
+- A button must be an `on_off` input: a wired switch, or a CC with `as = "on_off"`. It acts when pressed; releasing it does nothing.
+- The knob must be a `selector` input. The same scene may have several positions.
+- `start` applies until the control is known. A wired knob is read at startup, so its position decides.
+- A scene that no control selects, and that is not the first one, gives a warning.
+- `from` and `scenes` cannot be names of scenes, so that the two ways are never confused.
+
+The event that changes the scene is then handled by the new scene, not by the old one.
+
 When the scene changes:
 
 | | What happens |
@@ -326,12 +346,15 @@ When the scene changes:
 | A key still held | the note continues, and its release follows the old route |
 | A sustain pedal still held | same rule, so that the old synthesizer is not left sustaining |
 | Positions of controls | kept: a parameter takes the known position at once |
+| Knobs used as inputs | send nothing until they are turned |
 | Messages | the change itself sends none |
+
+Only notes and the sustain pedal are released. Another CC sent by the old scene, such as an effect turned on by a button still held, keeps its last value in the synthesizer.
 
 To keep a patch running across scenes, put its route outside them.
 
 ## Decided for later
-- **Changing scenes** from a switch, a Program Change or the web UI, with a `[controls]` section.
+- **Changing scenes** from a Program Change or the web UI.
 - **Sending settings when a scene starts**, such as a program for the synthesizer.
 - **Intermediate points**: naming a point in a patch so that several flows share the nodes before it. Copying those nodes gives the same result today. It will not with nodes that have memory or randomness, and the engine will then need to run them only once. Existing patches will stay valid.
 - **Durations and tempo**, which have no natural maximum and so do not fit in 0..1. To be settled with the first node that needs one.

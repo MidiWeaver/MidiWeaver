@@ -149,11 +149,17 @@ fn print(config: &Config, logged: Receiver<Log>) -> thread::JoinHandle<()> {
     // Port ids follow the alphabetical order of the names, as these maps do.
     let inputs: Vec<String> = config.hardware.inputs.keys().cloned().collect();
     let outputs: Vec<String> = config.hardware.outputs.keys().cloned().collect();
+    let scenes = config.setup.scenes.clone();
+    let start = config.setup.start;
     thread::spawn(move || {
+        if let Some(scene) = start {
+            println!("scene {}", scenes[scene]);
+        }
         for entry in logged {
             match entry {
                 Log::Received(id, message) => println!("in  {}: {message:?}", inputs[id.index()]),
                 Log::Sent(id, message) => println!("out {}: {message:?}", outputs[id.index()]),
+                Log::Scene(scene) => println!("scene {}", scenes[scene]),
                 Log::SendFailed(id, error) => {
                     eprintln!("output {}: cannot send: {error}", outputs[id.index()]);
                 }

@@ -27,6 +27,8 @@ pub enum Log {
     Received(PortId, Message),
     Sent(PortId, Message),
     SendFailed(PortId, String),
+    /// The active scene changed.
+    Scene(usize),
 }
 
 struct Output {
@@ -73,7 +75,17 @@ impl Engine {
     /// Reports the switches that changed while they were being debounced.
     pub fn poll(&mut self, now: Duration) {
         let (router, send) = self.split();
+        let before = router.scene();
         router.poll(now, send);
+        self.report_scene(before);
+    }
+
+    fn report_scene(&self, before: Option<usize>) {
+        if let Some(scene) = self.router.scene()
+            && before != Some(scene)
+        {
+            let _ = self.log.try_send(Log::Scene(scene));
+        }
     }
 
     /// The router, and what writes its messages to the outputs.
@@ -132,6 +144,13 @@ impl Engine {
         {
             let _ = self.log.try_send(Log::Received(*input, message.clone()));
         }
+        let before = self.router.scene();
+        let running = self.route(event, now);
+        self.report_scene(before);
+        running
+    }
+
+    fn route(&mut self, event: Event, now: Duration) -> bool {
         let (router, send) = self.split();
         match event {
             Event::Midi(input, message) => router.handle(input, &message, send),
@@ -207,5 +226,18 @@ mod tests {
             logged.try_iter().collect::<Vec<_>>(),
             [Log::SendFailed(output, "broken".into())]
         );
+    }
+
+    #[test]
+    fn a_scene_change_is_reported_once() {
+        let router = Router::new(&config("06-scenes"));
+        let input = router.input("controller").unwrap();
+        let (log, logged) = sync_channel(64);
+        let mut engine = Engine::new(router, 1, log, false);
+        for value in [127, 0, 127] {
+            let press = Message::parse(&[0xB0, 33, value]).unwrap();
+            engine.handle(Event::Midi(input, press), NOW);
+        }
+        assert_eq!(logged.try_iter().collect::<Vec<_>>(), [Log::Scene(1)]);
     }
 }
