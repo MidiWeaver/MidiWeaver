@@ -1,0 +1,17 @@
+# Unplugging a device releases what it holds, and only that.
+config = "examples/01-merge"
+events = [
+  { at = "0ms", from = "keyboard", note_on = [1, 60, 100] },
+  { at = "1ms", from = "keyboard", cc = [1, 64, 127] },
+  { at = "2ms", from = "controller", cc = [1, 64, 127] },
+  # The keyboard still holds the pedal.
+  { at = "10ms", from = "controller", unplug = true },
+  { at = "20ms", from = "keyboard", unplug = true },
+]
+expect = [
+  { at = "0ms", to = "synth", note_on = [1, 60, 100] },
+  { at = "1ms", to = "synth", cc = [1, 64, 127] },
+  { at = "2ms", to = "synth", cc = [1, 64, 127] },
+  { at = "20ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "20ms", to = "synth", cc = [1, 64, 0] },
+]

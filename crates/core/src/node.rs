@@ -13,6 +13,7 @@ pub(crate) enum Node {
         cc: Option<Vec<u8>>,
     },
     SetChannel(u8),
+    Chord(Vec<i8>),
 }
 
 impl Node {
@@ -32,27 +33,52 @@ impl Node {
             config::Node::Range { .. } => Err("range"),
             config::Node::ToCc { .. } => Err("to_cc"),
             config::Node::ToNote { .. } => Err("to_note"),
-            config::Node::Chord { .. } => Err("chord"),
+            config::Node::Chord { intervals } => Ok(Self::Chord(intervals.clone())),
         }
     }
 
-    /// `None` drops the message. Does not allocate: only channel messages are
-    /// copied.
-    pub fn apply<'a>(&self, mut message: Cow<'a, Message>) -> Option<Cow<'a, Message>> {
+    /// Passes each resulting message to `next`. Does not allocate: only channel
+    /// messages are copied.
+    pub fn apply<'a>(&self, mut message: Cow<'a, Message>, next: &mut dyn FnMut(Cow<'a, Message>)) {
         match self {
             Self::Filter {
                 message: kind,
                 channels,
                 cc,
-            } => keeps(*kind, channels.as_deref(), cc.as_deref(), &message).then_some(message),
+            } => {
+                if keeps(*kind, channels.as_deref(), cc.as_deref(), &message) {
+                    next(message);
+                }
+            }
             Self::SetChannel(new) => {
                 if message.channel().is_some_and(|old| old != *new)
                     && let Some(channel) = message.to_mut().channel_mut()
                 {
                     *channel = *new;
                 }
-                Some(message)
+                next(message);
             }
+            Self::Chord(intervals) => match *message {
+                Message::NoteOn { note, .. } | Message::NoteOff { note, .. } => {
+                    for &interval in intervals {
+                        // Results outside 0..=127 are dropped.
+                        let Some(shifted) = note.checked_add_signed(interval) else {
+                            continue;
+                        };
+                        if shifted > 127 {
+                            continue;
+                        }
+                        let mut copy = message.clone().into_owned();
+                        if let Message::NoteOn { note, .. } | Message::NoteOff { note, .. } =
+                            &mut copy
+                        {
+                            *note = shifted;
+                        }
+                        next(Cow::Owned(copy));
+                    }
+                }
+                _ => next(message),
+            },
         }
     }
 }

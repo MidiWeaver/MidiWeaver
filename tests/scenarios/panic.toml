@@ -1,0 +1,20 @@
+# Panic releases the held notes, then resets each channel that was used.
+config = "examples/03-chord"
+events = [
+  { at = "0ms", from = "keyboard", note_on = [2, 60, 90] },
+  { at = "5ms", from = "keyboard", cc = [1, 64, 127] },
+  { at = "10ms", panic = true },
+]
+expect = [
+  { at = "0ms", to = "synth", note_on = [2, 60, 90] },
+  { at = "0ms", to = "synth", note_on = [2, 64, 90] },
+  { at = "0ms", to = "synth", note_on = [2, 67, 90] },
+  { at = "5ms", to = "synth", cc = [1, 64, 127] },
+  { at = "10ms", to = "synth", note_off = [2, 60, 0] },
+  { at = "10ms", to = "synth", note_off = [2, 64, 0] },
+  { at = "10ms", to = "synth", note_off = [2, 67, 0] },
+  { at = "10ms", to = "synth", cc = [1, 64, 0] },
+  { at = "10ms", to = "synth", cc = [1, 123, 0] },
+  { at = "10ms", to = "synth", cc = [2, 64, 0] },
+  { at = "10ms", to = "synth", cc = [2, 123, 0] },
+]

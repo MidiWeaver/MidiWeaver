@@ -18,16 +18,47 @@ struct Scenario {
 }
 
 /// A time in milliseconds, a port name and a message.
-type Event = (u64, String, Message);
+type Sent = (u64, String, Message);
 
-fn event(mut table: Table, port_key: &str) -> Event {
-    let text = |table: &mut Table, key: &str| match table.remove(key) {
+enum Action {
+    Receive(String, Message),
+    Unplug(String),
+    Panic,
+}
+
+fn time(table: &mut Table) -> u64 {
+    let at = text(table, "at");
+    let at = at.strip_suffix("ms").expect("times end with `ms`");
+    at.parse().expect("times are whole milliseconds")
+}
+
+fn text(table: &mut Table, key: &str) -> String {
+    match table.remove(key) {
         Some(Value::String(text)) => text,
         other => panic!("`{key}` must be a string, not {other:?}"),
-    };
-    let at = text(&mut table, "at");
-    let at = at.strip_suffix("ms").expect("times end with `ms`");
-    let at = at.parse().expect("times are whole milliseconds");
+    }
+}
+
+fn input_event(mut table: Table) -> (u64, Action) {
+    if table.contains_key("panic") {
+        let at = time(&mut table);
+        assert_eq!(table.remove("panic"), Some(Value::Boolean(true)));
+        assert!(table.is_empty(), "panic takes nothing else: {table:?}");
+        return (at, Action::Panic);
+    }
+    if table.contains_key("unplug") {
+        let at = time(&mut table);
+        assert_eq!(table.remove("unplug"), Some(Value::Boolean(true)));
+        let port = text(&mut table, "from");
+        assert!(table.is_empty(), "unplug only takes `from`: {table:?}");
+        return (at, Action::Unplug(port));
+    }
+    let (at, port, message) = event(table, "from");
+    (at, Action::Receive(port, message))
+}
+
+fn event(mut table: Table, port_key: &str) -> Sent {
+    let at = time(&mut table);
     let port = text(&mut table, port_key);
     assert_eq!(table.len(), 1, "one message per event: {table:?}");
     let (key, value) = table.into_iter().next().unwrap();
@@ -104,17 +135,29 @@ fn run(name: &str) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let text = fs::read_to_string(root.join("tests/scenarios").join(name)).unwrap();
     let scenario: Scenario = toml::from_str(&text).unwrap();
-    let router = Router::new(&config::load(&root.join(&scenario.config)).unwrap()).unwrap();
+    let mut router = Router::new(&config::load(&root.join(&scenario.config)).unwrap()).unwrap();
 
-    let mut sent: Vec<Event> = Vec::new();
+    let mut sent = Vec::new();
     for table in scenario.events {
-        let (at, from, message) = event(table, "from");
-        let input = router.input(&from).expect("unknown input");
-        router.handle(input, &message, |to, message| {
-            sent.push((at, router.output_name(to).to_owned(), message.clone()));
-        });
+        let (at, action) = input_event(table);
+        let send = |to, message: &Message| sent.push((at, to, message.clone()));
+        match action {
+            Action::Receive(from, message) => {
+                let input = router.input(&from).expect("unknown input");
+                router.handle(input, &message, send);
+            }
+            Action::Unplug(from) => {
+                let input = router.input(&from).expect("unknown input");
+                router.unplug(input, send);
+            }
+            Action::Panic => router.panic(send),
+        }
     }
-    let expected: Vec<Event> = scenario
+    let sent: Vec<Sent> = sent
+        .into_iter()
+        .map(|(at, to, message)| (at, router.output_name(to).to_owned(), message))
+        .collect();
+    let expected: Vec<Sent> = scenario
         .expect
         .into_iter()
         .map(|table| event(table, "to"))
@@ -131,4 +174,19 @@ fn passthrough() {
 #[test]
 fn merge() {
     run("merge.toml");
+}
+
+#[test]
+fn chord_shared_notes() {
+    run("chord_shared_notes.toml");
+}
+
+#[test]
+fn panic() {
+    run("panic.toml");
+}
+
+#[test]
+fn unplug() {
+    run("unplug.toml");
 }

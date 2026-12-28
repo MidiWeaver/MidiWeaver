@@ -1,4 +1,5 @@
-//! Sends each incoming message along the routes of the scene.
+//! Sends each incoming message along the routes of the scene and keeps track
+//! of the notes that are held down.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -6,16 +7,28 @@ use std::fmt;
 use crate::config::Config;
 use crate::midi::Message;
 use crate::node::Node;
+use crate::notes::{Source, Tracker};
 
 /// Position of an input or output name in alphabetical order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PortId(usize);
+
+impl PortId {
+    pub(crate) const fn new(index: usize) -> Self {
+        Self(index)
+    }
+
+    pub(crate) const fn index(self) -> usize {
+        self.0
+    }
+}
 
 #[derive(Debug)]
 pub struct Router {
     inputs: Vec<String>,
     outputs: Vec<String>,
     routes: Vec<Route>,
+    tracker: Tracker,
 }
 
 #[derive(Debug)]
@@ -70,6 +83,7 @@ impl Router {
             }
         }
         Ok(Self {
+            tracker: Tracker::new(outputs.len()),
             inputs,
             outputs,
             routes,
@@ -86,10 +100,14 @@ impl Router {
         &self.outputs[id.0]
     }
 
-    /// Calls `send` once per route from `input` that keeps the message, in file
-    /// order.
-    /// Does not allocate.
-    pub fn handle(&self, input: PortId, message: &Message, mut send: impl FnMut(PortId, &Message)) {
+    /// Runs `message` through the routes of `input`, in file order, and calls
+    /// `send` for each message to put out.
+    pub fn handle(
+        &mut self,
+        input: PortId,
+        message: &Message,
+        mut send: impl FnMut(PortId, &Message),
+    ) {
         let as_note_off;
         let message = match *message {
             Message::NoteOn {
@@ -106,15 +124,45 @@ impl Router {
             }
             _ => message,
         };
-        for route in self.routes.iter().filter(|route| route.from == input) {
-            let result = route
-                .through
-                .iter()
-                .try_fold(Cow::Borrowed(message), |message, node| node.apply(message));
-            if let Some(message) = result {
-                send(route.to, &message);
+        let key = match *message {
+            Message::NoteOn { channel, note, .. } | Message::NoteOff { channel, note, .. } => {
+                (channel, note)
             }
+            _ => (0, 0),
+        };
+        let tracker = &mut self.tracker;
+        let routes = self.routes.iter().enumerate();
+        for (index, route) in routes.filter(|(_, route)| route.from == input) {
+            let source = Source {
+                input,
+                route: index,
+                key,
+            };
+            run(&route.through, Cow::Borrowed(message), &mut |message| {
+                if tracker.record(route.to, source, message) {
+                    send(route.to, message);
+                }
+            });
         }
+    }
+
+    /// Releases the notes and pedals that `input` holds, when its device is
+    /// unplugged.
+    pub fn unplug(&mut self, input: PortId, mut send: impl FnMut(PortId, &Message)) {
+        self.tracker.release(input, &mut send);
+    }
+
+    /// Releases every note, then resets sustain and sounding notes on every
+    /// channel used since startup. Also meant to run when the engine stops.
+    pub fn panic(&mut self, mut send: impl FnMut(PortId, &Message)) {
+        self.tracker.panic(&mut send);
+    }
+}
+
+fn run<'a>(through: &[Node], message: Cow<'a, Message>, send: &mut dyn FnMut(&Message)) {
+    match through.split_first() {
+        Some((node, rest)) => node.apply(message, &mut |message| run(rest, message, send)),
+        None => send(&message),
     }
 }
 
