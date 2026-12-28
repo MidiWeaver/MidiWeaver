@@ -506,6 +506,7 @@
 (text "Untested on hardware. Power off before wiring. 3.3 V only, never 5 V." (at 30.48 35.56 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 3a8729a0-6171-5b12-be7f-4262ac980ebb))
 (text "3.3 V from pin 17, ground from pin 9 (drawn on pins 1 and 6: same supply). Address 0x20." (at 30.48 40.64 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid a4e7f807-a530-5c3e-bc6d-dbfd88fc0f70))
 (text "Wires that cross without a dot are not connected. Place C2 next to U2." (at 30.48 45.72 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid acf28303-6839-54b6-b633-9abb40b5c6d6))
+(text "GPA7 and GPB7 stay free: they can only be outputs (used as inputs, they can corrupt SDA)." (at 30.48 50.8 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 1d27d360-6569-51f4-bf99-05157c31de53))
 (text ". . .  SW2 to SW13:" (at 182.0 97.79 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 83c707a2-a1c7-5cd4-95ce-0fec139b8a6e))
 (text "same wiring, GPA1 to" (at 182.0 100.33 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 4f67d01c-b42d-553b-b279-03daac49d3ac))
 (text "GPA6, GPB0 to GPB5" (at 182.0 102.87 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 154897a2-7f01-59c5-b15a-fca7351decef))

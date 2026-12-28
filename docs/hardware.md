@@ -38,7 +38,7 @@ Schematic: [PDF](../hardware/mcp23017-switches.pdf).
 | SDA (13) | SDA (3) |
 | INTA (20) | GPIO17 (11) |
 
-Switches between a pin and ground, without a resistor: the engine turns on the chip's pull-ups. Do not use GPA7 or GPB7 (output only). Wire INTA only: it also signals port B.
+Switches between a pin and ground, without a resistor: the engine turns on the chip's pull-ups. Do not use GPA7 or GPB7: Microchip now specifies them as outputs only, reportedly because a change on one of them, used as an input, can corrupt the I2C data line (SDA). Wire INTA only: it also signals port B.
 
 The 40-pin header and these pins are the same on Raspberry Pi 3, 3+, 4 and 5.
 
