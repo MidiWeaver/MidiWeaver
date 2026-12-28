@@ -1,0 +1,37 @@
+# Everything comes out unchanged and in order.
+# A note on with velocity 0 is a note off.
+config = "examples/00-passthrough"
+events = [
+  { at = "0ms", from = "keyboard", note_on = [3, 60, 100] },
+  { at = "1ms", from = "keyboard", note_on = [16, 0, 1] },
+  { at = "2ms", from = "keyboard", poly_pressure = [3, 60, 40] },
+  { at = "3ms", from = "keyboard", channel_pressure = [3, 90] },
+  { at = "4ms", from = "keyboard", cc = [2, 74, 64] },
+  { at = "5ms", from = "keyboard", pitch_bend = [3, -8192] },
+  { at = "6ms", from = "keyboard", pitch_bend = [3, 8191] },
+  { at = "7ms", from = "keyboard", program = [10, 127] },
+  { at = "8ms", from = "keyboard", sysex = [0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7] },
+  { at = "9ms", from = "keyboard", realtime = "start" },
+  { at = "9ms", from = "keyboard", realtime = "clock" },
+  { at = "10ms", from = "keyboard", realtime = "continue" },
+  { at = "11ms", from = "keyboard", realtime = "stop" },
+  { at = "12ms", from = "keyboard", note_off = [3, 60, 64] },
+  { at = "13ms", from = "keyboard", note_on = [16, 0, 0] },
+]
+expect = [
+  { at = "0ms", to = "synth", note_on = [3, 60, 100] },
+  { at = "1ms", to = "synth", note_on = [16, 0, 1] },
+  { at = "2ms", to = "synth", poly_pressure = [3, 60, 40] },
+  { at = "3ms", to = "synth", channel_pressure = [3, 90] },
+  { at = "4ms", to = "synth", cc = [2, 74, 64] },
+  { at = "5ms", to = "synth", pitch_bend = [3, -8192] },
+  { at = "6ms", to = "synth", pitch_bend = [3, 8191] },
+  { at = "7ms", to = "synth", program = [10, 127] },
+  { at = "8ms", to = "synth", sysex = [0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7] },
+  { at = "9ms", to = "synth", realtime = "start" },
+  { at = "9ms", to = "synth", realtime = "clock" },
+  { at = "10ms", to = "synth", realtime = "continue" },
+  { at = "11ms", to = "synth", realtime = "stop" },
+  { at = "12ms", to = "synth", note_off = [3, 60, 64] },
+  { at = "13ms", to = "synth", note_off = [16, 0, 0] },
+]

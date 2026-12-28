@@ -3,7 +3,9 @@
 ## Scope
 A command-line engine reading `hardware.toml` and `patch.toml`. No web UI, Lua, clock, `[controls]`, DIN or scene switching.
 
-Three use cases (see `examples/`):
+Four use cases (see `examples/`):
+
+0. Pass-through: one MIDI input to one output, unchanged and in order.
 1. Merge a keyboard and a CC controller into one MIDI channel.
 2. Generate MIDI events from potentiometers (MCP3008) and switches (MCP23017).
 3. One-finger chords.
@@ -61,12 +63,12 @@ As a result, `range`, `to_cc` and `to_note` on a MIDI source are load errors, an
 - Invalid configuration: refuse to start with a clear message.
 
 ## Testing
-`core` is tested with scenario files and a simulated clock (`tests/scenarios/`). Event keys: `note_on = [channel, note, velocity]`, `note_off = [channel, note, velocity]`, `cc = [channel, number, value]`, `adc = raw`, `switch = 0|1`. The output list must match exactly, in order.
+`core` is tested with scenario files and a simulated clock (`tests/scenarios/`). Event keys: `note_on = [channel, note, velocity]`, `note_off = [channel, note, velocity]`, `poly_pressure = [channel, note, value]`, `cc = [channel, number, value]`, `program = [channel, number]`, `channel_pressure = [channel, value]`, `pitch_bend = [channel, -8192..8191]`, `sysex = [bytes]`, `realtime = "clock"|"start"|"continue"|"stop"`, `adc = raw`, `switch = 0|1`. The output list must match exactly, in order.
 
 Add property tests: no stuck note after all sources are released; all output values in range.
 
 ## Done when
-The three examples run on a real Pi with no stuck note, and latency has been measured.
+The four examples run on a real Pi with no stuck note, and latency has been measured.
 
 ## To confirm with the maintainer
 These details were proposed by Claude and not discussed: command names, device matching, deadband and debounce defaults, panic sequence, note counting on retrigger, `-or-later` license variant.
