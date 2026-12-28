@@ -8,6 +8,23 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[package.metadata.deb]
+copyright = "MidiWeaver contributors"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Combines and transforms MIDI streams and physical inputs on a Raspberry Pi. \
+Early development version."""
+section = "sound"
+depends = "$auto"
+assets = [
+    ["target/release/midiweaver", "usr/bin/", "755"],
+    ["../../README.md", "usr/share/doc/midiweaver/", "644"],
+    ["../../examples/00-passthrough/*.toml", "usr/share/doc/midiweaver/examples/00-passthrough/", "644"],
+    ["../../examples/01-merge/*.toml", "usr/share/doc/midiweaver/examples/01-merge/", "644"],
+    ["../../examples/02-gpio/*.toml", "usr/share/doc/midiweaver/examples/02-gpio/", "644"],
+    ["../../examples/03-chord/*.toml", "usr/share/doc/midiweaver/examples/03-chord/", "644"],
+]
+
 [dependencies]
 midiweaver-core.workspace = true
 
