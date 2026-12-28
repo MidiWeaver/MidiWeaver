@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [package.metadata.deb]
+maintainer = "MidiWeaver contributors"
 copyright = "MidiWeaver contributors"
 license-file = ["../../LICENSE", "0"]
 extended-description = """\
@@ -19,6 +20,7 @@ depends = "$auto"
 assets = [
     ["target/release/midiweaver", "usr/bin/", "755"],
     ["../../README.md", "usr/share/doc/midiweaver/", "644"],
+    ["../../docs/*.md", "usr/share/doc/midiweaver/docs/", "644"],
     ["../../examples/00-passthrough/*.toml", "usr/share/doc/midiweaver/examples/00-passthrough/", "644"],
     ["../../examples/01-merge/*.toml", "usr/share/doc/midiweaver/examples/01-merge/", "644"],
     ["../../examples/02-gpio/*.toml", "usr/share/doc/midiweaver/examples/02-gpio/", "644"],
@@ -27,6 +29,7 @@ assets = [
 
 [dependencies]
 midiweaver-core.workspace = true
+midiweaver-io.workspace = true
 
 [lints]
 workspace = true

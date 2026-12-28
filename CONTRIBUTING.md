@@ -3,7 +3,7 @@
 MidiWeaver is at an early stage. Please open an issue before a large change.
 
 ## Setup
-The Rust version is pinned in `rust-toolchain.toml` and installed by `rustup`. `cargo deny` is installed with:
+The Rust version is pinned in `rust-toolchain.toml` and installed by `rustup`. Building needs the ALSA headers (`sudo apt install libasound2-dev pkg-config`). `cargo deny` is installed with:
 
 ```sh
 cargo install cargo-deny --version 0.22.3 --locked

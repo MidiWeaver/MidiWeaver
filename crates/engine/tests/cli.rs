@@ -32,3 +32,16 @@ fn wrong_arguments_show_the_usage() {
         assert!(String::from_utf8_lossy(&output.stderr).starts_with("usage:"));
     }
 }
+
+/// The test machine may have no ALSA sequencer: both outcomes must be clean.
+#[test]
+fn ports_lists_or_explains() {
+    let output = midiweaver(&["ports"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    match output.status.code() {
+        Some(0) => assert!(stdout.starts_with("Inputs:\n") && stdout.contains("Outputs:\n")),
+        Some(1) => assert!(stderr.contains("cannot access MIDI"), "{stderr}"),
+        code => panic!("unexpected status {code:?}: {stderr}"),
+    }
+}
