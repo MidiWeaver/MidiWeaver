@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use midiweaver_core::config;
+use midiweaver_core::config::{self, MessageType, Node};
 use midiweaver_core::midi::{Message, RealTime};
 use midiweaver_core::router::Router;
 
@@ -14,7 +14,7 @@ fn nodes_are_refused_for_now() {
     let error = Router::new(&example("03-chord")).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "route from `keyboard`: nodes are not implemented yet"
+        "route from `keyboard`: node `chord` is not implemented yet"
     );
 }
 
@@ -32,4 +32,106 @@ fn each_route_gets_the_message() {
         count += 1;
     });
     assert_eq!(count, 2);
+}
+
+/// What comes out of the pass-through route once `through` is added to it.
+fn through(through: Vec<Node>, message: &Message) -> Option<Message> {
+    let mut config = example("00-passthrough");
+    config.patch.routes[0].through = through;
+    let router = Router::new(&config).unwrap();
+
+    let mut sent = None;
+    let input = router.input("keyboard").unwrap();
+    router.handle(input, message, |_, message| sent = Some(message.clone()));
+    sent
+}
+
+fn filter(message: Option<MessageType>, channels: Option<&[u8]>, cc: Option<&[u8]>) -> Node {
+    Node::Filter {
+        message,
+        channels: channels.map(<[u8]>::to_vec),
+        cc: cc.map(<[u8]>::to_vec),
+    }
+}
+
+/// One channel message of each kind, then the two without a channel.
+fn samples(channel: u8) -> [Message; 9] {
+    let (note, velocity, value) = (60, 64, 10);
+    [
+        Message::NoteOn {
+            channel,
+            note,
+            velocity,
+        },
+        Message::NoteOff {
+            channel,
+            note,
+            velocity,
+        },
+        Message::PolyPressure {
+            channel,
+            note,
+            value,
+        },
+        Message::ControlChange {
+            channel,
+            number: 74,
+            value,
+        },
+        Message::ProgramChange { channel, number: 5 },
+        Message::ChannelPressure { channel, value },
+        Message::PitchBend { channel, value: -1 },
+        Message::SysEx(vec![0xF0, 0xF7]),
+        Message::RealTime(RealTime::Clock),
+    ]
+}
+
+/// Positions in `samples` of the messages that pass the filter.
+fn kept(node: &Node) -> Vec<usize> {
+    samples(2)
+        .iter()
+        .enumerate()
+        .filter(|(_, message)| through(vec![node.clone()], message).is_some())
+        .map(|(i, _)| i)
+        .collect()
+}
+
+#[test]
+fn filter_keeps_what_matches_every_parameter() {
+    use MessageType::{Aftertouch, Cc, Note, PitchBend, Program};
+
+    assert_eq!(kept(&filter(Some(Note), None, None)), [0, 1]);
+    assert_eq!(kept(&filter(Some(Aftertouch), None, None)), [2, 5]);
+    assert_eq!(kept(&filter(Some(Cc), None, None)), [3]);
+    assert_eq!(kept(&filter(Some(Program), None, None)), [4]);
+    assert_eq!(kept(&filter(Some(PitchBend), None, None)), [6]);
+    // SysEx and real-time have no channel, so no filter keeps them.
+    assert_eq!(
+        kept(&filter(None, Some(&[1, 2]), None)),
+        [0, 1, 2, 3, 4, 5, 6]
+    );
+    assert!(kept(&filter(None, Some(&[1]), None)).is_empty());
+    assert_eq!(kept(&filter(Some(Cc), Some(&[2]), Some(&[1, 74]))), [3]);
+    assert!(kept(&filter(Some(Cc), None, Some(&[1]))).is_empty());
+}
+
+#[test]
+fn set_channel_changes_channel_messages_only() {
+    for (before, after) in samples(2).iter().zip(samples(16)) {
+        let sent = through(vec![Node::SetChannel { channel: 16 }], before);
+        assert_eq!(sent, Some(after));
+    }
+}
+
+#[test]
+fn nodes_apply_in_order() {
+    let nodes = |channel| {
+        vec![
+            Node::SetChannel { channel: 5 },
+            filter(None, Some(&[channel]), None),
+        ]
+    };
+    let [note_on, ..] = samples(2);
+    assert!(through(nodes(5), &note_on).is_some());
+    assert!(through(nodes(2), &note_on).is_none());
 }

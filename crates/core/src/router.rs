@@ -1,9 +1,11 @@
 //! Sends each incoming message along the routes of the scene.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use crate::config::Config;
 use crate::midi::Message;
+use crate::node::Node;
 
 /// Position of an input or output name in alphabetical order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,7 +15,14 @@ pub struct PortId(usize);
 pub struct Router {
     inputs: Vec<String>,
     outputs: Vec<String>,
-    routes: Vec<(PortId, PortId)>,
+    routes: Vec<Route>,
+}
+
+#[derive(Debug)]
+struct Route {
+    from: PortId,
+    through: Vec<Node>,
+    to: PortId,
 }
 
 /// A valid configuration that the engine cannot run yet.
@@ -21,14 +30,15 @@ pub struct Router {
 pub struct Unsupported {
     /// The input of the route.
     pub from: String,
+    pub node: &'static str,
 }
 
 impl fmt::Display for Unsupported {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "route from `{}`: nodes are not implemented yet",
-            self.from
+            "route from `{}`: node `{}` is not implemented yet",
+            self.from, self.node
         )
     }
 }
@@ -37,21 +47,27 @@ impl std::error::Error for Unsupported {}
 
 impl Router {
     /// # Errors
-    /// Fails if a route has nodes.
+    /// Fails if a route has a node that cannot run yet.
     pub fn new(config: &Config) -> Result<Self, Unsupported> {
         let inputs: Vec<String> = config.hardware.inputs.keys().cloned().collect();
         let outputs: Vec<String> = config.hardware.outputs.keys().cloned().collect();
         let mut routes = Vec::new();
         for route in &config.patch.routes {
-            if !route.through.is_empty() {
-                return Err(Unsupported {
+            let through = route
+                .through
+                .iter()
+                .map(Node::new)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|node| Unsupported {
                     from: route.from.clone(),
-                });
-            }
+                    node,
+                })?;
             // A valid configuration only names known ports.
             let from = position(&inputs, &route.from);
             let to = position(&outputs, &route.to);
-            routes.extend(from.zip(to));
+            if let Some((from, to)) = from.zip(to) {
+                routes.push(Route { from, through, to });
+            }
         }
         Ok(Self {
             inputs,
@@ -70,7 +86,8 @@ impl Router {
         &self.outputs[id.0]
     }
 
-    /// Calls `send` once per route from `input`, in file order.
+    /// Calls `send` once per route from `input` that keeps the message, in file
+    /// order.
     /// Does not allocate.
     pub fn handle(&self, input: PortId, message: &Message, mut send: impl FnMut(PortId, &Message)) {
         let as_note_off;
@@ -89,9 +106,13 @@ impl Router {
             }
             _ => message,
         };
-        for &(from, to) in &self.routes {
-            if from == input {
-                send(to, message);
+        for route in self.routes.iter().filter(|route| route.from == input) {
+            let result = route
+                .through
+                .iter()
+                .try_fold(Cow::Borrowed(message), |message, node| node.apply(message));
+            if let Some(message) = result {
+                send(route.to, &message);
             }
         }
     }

@@ -127,3 +127,8 @@ fn run(name: &str) {
 fn passthrough() {
     run("passthrough.toml");
 }
+
+#[test]
+fn merge() {
+    run("merge.toml");
+}

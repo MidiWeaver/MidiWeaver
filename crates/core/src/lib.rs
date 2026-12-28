@@ -4,5 +4,6 @@
 
 pub mod config;
 pub mod midi;
+mod node;
 pub mod router;
 pub mod value;

@@ -48,3 +48,33 @@ pub enum RealTime {
     Continue,
     Stop,
 }
+
+impl Message {
+    /// `None` for `SysEx` and real-time messages.
+    #[must_use]
+    pub const fn channel(&self) -> Option<u8> {
+        match self {
+            Self::NoteOn { channel, .. }
+            | Self::NoteOff { channel, .. }
+            | Self::PolyPressure { channel, .. }
+            | Self::ControlChange { channel, .. }
+            | Self::ProgramChange { channel, .. }
+            | Self::ChannelPressure { channel, .. }
+            | Self::PitchBend { channel, .. } => Some(*channel),
+            Self::SysEx(_) | Self::RealTime(_) => None,
+        }
+    }
+
+    pub(crate) const fn channel_mut(&mut self) -> Option<&mut u8> {
+        match self {
+            Self::NoteOn { channel, .. }
+            | Self::NoteOff { channel, .. }
+            | Self::PolyPressure { channel, .. }
+            | Self::ControlChange { channel, .. }
+            | Self::ProgramChange { channel, .. }
+            | Self::ChannelPressure { channel, .. }
+            | Self::PitchBend { channel, .. } => Some(channel),
+            Self::SysEx(_) | Self::RealTime(_) => None,
+        }
+    }
+}
