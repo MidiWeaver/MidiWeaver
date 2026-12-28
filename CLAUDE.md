@@ -7,7 +7,7 @@ Code, comments, commits and documentation are in English. The maintainer may tal
 
 ## Architecture
 Cargo workspace:
-- `crates/core`: events, values, nodes, routing, note tracking. No ALSA, no Pi dependency, no I/O. Time and I/O are injected.
+- `crates/core`: configuration loading, events, values, nodes, routing, note tracking. No ALSA, no Pi dependency, no hardware I/O. It may read configuration files. Time and hardware I/O are injected.
 - `crates/io`: ALSA MIDI (`midir`), SPI and I2C via Linux interfaces (`spidev`, `i2c-dev`, `gpiochip`). Never access Broadcom registers directly (must work on Pi 5).
 - `crates/engine`: the `midiweaver` binary.
 
