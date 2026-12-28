@@ -11,6 +11,7 @@ repository = "https://github.com/MidiWeaver/MidiWeaver"
 publish = false
 
 [workspace.dependencies]
+alsa = "0.12.2"
 midir = "0.11.2"
 midiweaver-core = { path = "crates/core" }
 midiweaver-io = { path = "crates/io" }
