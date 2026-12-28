@@ -16,7 +16,7 @@
 - Raspberry Pi OS Lite 64-bit. Goal: under 20 s boot, under 2 ms processing at p99 (excluding transport).
 
 ## Setups, routes and patches
-Partly implemented (step 1 below). [patches.md](patches.md) explains the format and its reasons. In short:
+Partly implemented (steps 1 and 2 below). [patches.md](patches.md) explains the format and its reasons. In short:
 
 - Three files: `hardware.toml` (what is connected), `patches/*.toml` (reusable transformations that name no device) and `setup.toml` (routes and scenes).
 - A patch declares a contract: typed inputs, outputs and parameters. It contains flows, which chain nodes.
@@ -31,16 +31,16 @@ Consequences for the engine:
 
 Steps, each in its own pull request, the format changes needing the maintainer's agreement first:
 1. Done. The new format: `setup.toml`, contracts with fixed parameters, system patches, lists.
-2. CCs as inputs.
+2. Done. CCs as inputs.
 3. Live parameters.
 4. Several scenes, with `[controls]` to switch them.
 
 ## After v0
 - Scene switching by button or Program Change; pot "pickup" mode. The active setup is kept across reboots.
-- Inputs and nodes for the value types that v0 only declares (bipolar -1..+1, selector, relative, trigger).
-- Richer `filter` rules, such as `except_cc`.
+- Inputs and nodes for the value types that v0 only declares (relative, trigger).
+- Richer `filter` rules.
 - `[controls]` to combine sources without Lua (`add`, `mul`, `min`, `max`).
-- Nodes: transpose, set_channel, scale, offset, invert, clamp, range, curve, quantize, to_pitchbend, to_program, delay, rate_limit, clock (internal and external), arpeggiator, velocity, script. Later: echo, note_length, smooth, lfo, clock_divide, scale-aware chords.
+- Nodes: transpose, set_channel, scale, offset, invert, clamp, range, curve, quantize, to_pitchbend, delay, rate_limit, clock (internal and external), arpeggiator, velocity, script. Later: echo, note_length, smooth, lfo, clock_divide, scale-aware chords.
 - v1 transports: USB host and DIN. SysEx passed through. MPE and NRPN later.
 - Optional Active Sensing per output (`active_sensing = true`, off by default), so that a synthesizer silences itself if the Pi or the cable fails. Deferred until the engine's timing has been measured on a Pi.
 - Feedback on LEDs, the Raspberry Pi Sense HAT or an LCD (a "monitor" device). Decided to wait until after v0; the engine publishes its events outside the real-time path so that such a device can subscribe to them.

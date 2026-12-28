@@ -22,9 +22,15 @@ pub struct Setup {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Flow {
     pub from: String,
+    /// How many positions the input has, if it is a selector.
+    pub positions: Option<u8>,
     pub through: Vec<Node>,
     pub to: String,
 }
+
+/// More positions than this are hard to aim at with a potentiometer, and too
+/// close to the noise of its readings.
+const ADC_POSITIONS: u8 = 16;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -177,6 +183,7 @@ fn route(
             for from in sources {
                 flows.push(Flow {
                     from: from.clone(),
+                    positions: patch.inputs[flow.from].positions,
                     through: flow.through.clone(),
                     to: to.clone(),
                 });
@@ -195,16 +202,22 @@ enum Found {
     Unknown,
     /// `None` when its type is not known, because its definition is wrong.
     Known(Option<PortType>),
+    /// A potentiometer declared as a selector.
+    AdcSelector,
 }
 
 fn find_input(names: Option<&Names>, name: &str) -> Found {
     let Some(names) = names else {
         return Found::Known(None);
     };
-    names.inputs.get(name).map_or(Found::Unknown, |input| {
-        let types = input.as_ref().map(Input::produces);
-        Found::Known(types.and_then(PortType::of))
-    })
+    match names.inputs.get(name) {
+        None => Found::Unknown,
+        Some(Some(Input::Adc { selector: true, .. })) => Found::AdcSelector,
+        Some(input) => {
+            let types = input.as_ref().map(Input::produces);
+            Found::Known(types.and_then(PortType::of))
+        }
+    }
 }
 
 fn find_output(names: Option<&Names>, name: &str) -> Found {
@@ -320,10 +333,30 @@ impl Ends<'_> {
                 problems.add(value.span(), format!("`{key}` contains `{name}` twice"));
                 continue;
             }
-            let expected = self.ports[port].kind;
-            match (self.side.find)(name) {
-                Found::Unknown => problems.add(value.span(), format!("unknown {what} `{name}`")),
-                Found::Known(Some(kind)) if !expected.accepts(kind) => {
+            let Port {
+                kind: expected,
+                positions,
+                ..
+            } = self.ports[port];
+            let kind = match (self.side.find)(name) {
+                Found::Unknown => {
+                    problems.add(value.span(), format!("unknown {what} `{name}`"));
+                    None
+                }
+                Found::Known(kind) => kind,
+                Found::AdcSelector => {
+                    if let Some(positions) = positions.filter(|n| *n > ADC_POSITIONS) {
+                        let reason = format!(
+                            "{what} `{port}` of patch `{}` has {positions} positions: more than {ADC_POSITIONS} are hard to reach with the potentiometer `{name}`",
+                            self.patch
+                        );
+                        problems.warn(value.span(), reason);
+                    }
+                    Some(PortType::Selector)
+                }
+            };
+            match kind {
+                Some(kind) if !expected.accepts(kind) => {
                     let reason = format!(
                         "{what} `{port}` of patch `{}` expects {}, but `{name}` is {}",
                         self.patch,
@@ -332,7 +365,7 @@ impl Ends<'_> {
                     );
                     problems.add(value.span(), reason);
                 }
-                Found::Known(_) => {}
+                _ => {}
             }
         }
         names

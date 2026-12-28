@@ -86,6 +86,10 @@ impl<'a> Fields<'a> {
         }
     }
 
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
+
     pub fn set_owner(&mut self, owner: String) {
         self.owner = owner;
     }

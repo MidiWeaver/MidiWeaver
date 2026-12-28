@@ -78,7 +78,7 @@ impl Kind {
     fn of_items(key: &str) -> Option<Self> {
         Some(match key {
             "channels" => Self::Channel,
-            "cc" => Self::Cc,
+            "cc" | "except_cc" => Self::Cc,
             "out" => Self::Numeric,
             _ => return None,
         })

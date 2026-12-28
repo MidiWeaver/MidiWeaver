@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
-use crate::config::{Config, Input, Node};
+use crate::config::{Config, Input, Node, Reads};
 use crate::midi::Message;
 use crate::node::{self, Signal};
 use crate::notes::{Source, Tracker};
@@ -42,7 +42,11 @@ pub struct Router {
 #[derive(Debug)]
 enum Kind {
     Midi,
-    Adc { deadband: u16 },
+    /// Its value comes with the messages of a MIDI input.
+    Cc,
+    Adc {
+        deadband: u16,
+    },
     Switch(Switch),
 }
 
@@ -54,7 +58,12 @@ struct Flows {
 
 #[derive(Debug)]
 struct Flow {
+    /// The device, even when the flow starts from one of its CCs.
     from: PortId,
+    /// The channel and number of that CC, and how to read it.
+    cc: Option<(u8, u8, Reads)>,
+    /// How many positions the input has, if it is a selector.
+    positions: Option<u8>,
     through: Vec<Node>,
     to: PortId,
     /// Values sent with the potentiometer at both ends, exempt from the
@@ -62,6 +71,20 @@ struct Flow {
     ends: [Option<u8>; 2],
     /// Raw reading and value of the last CC sent for a potentiometer.
     last: Option<(u16, u8)>,
+    /// Last state of an on/off CC or position of a selector.
+    state: Option<u8>,
+}
+
+/// What an input receives.
+#[derive(Clone, Copy)]
+enum Event<'a> {
+    Midi(&'a Message),
+    /// A potentiometer reading.
+    Raw {
+        raw: u16,
+        deadband: u16,
+    },
+    Switch(bool),
 }
 
 impl Router {
@@ -74,6 +97,7 @@ impl Router {
             .map(|(name, input)| {
                 let kind = match input {
                     Input::Midi { .. } => Kind::Midi,
+                    Input::Cc { .. } => Kind::Cc,
                     Input::Adc { deadband, .. } => Kind::Adc {
                         deadband: *deadband,
                     },
@@ -90,7 +114,16 @@ impl Router {
         let mut list = Vec::new();
         for flow in &config.setup.flows {
             // A valid configuration only names known ports.
-            let from = input_id(&flow.from);
+            let (device, cc) = match config.hardware.inputs.get(&flow.from) {
+                Some(Input::Cc {
+                    source,
+                    channel,
+                    number,
+                    reads,
+                }) => (source, Some((*channel, *number, *reads))),
+                _ => (&flow.from, None),
+            };
+            let from = input_id(device);
             let to = outputs.iter().position(|n| *n == flow.to).map(PortId);
             let Some((from, to)) = from.zip(to) else {
                 continue;
@@ -104,10 +137,13 @@ impl Router {
             });
             list.push(Flow {
                 from,
+                cc,
+                positions: flow.positions,
                 through: flow.through.clone(),
                 to,
                 ends,
                 last: None,
+                state: None,
             });
         }
         let panic = config.hardware.panic.as_deref().and_then(input_id);
@@ -172,8 +208,8 @@ impl Router {
             }
             _ => (0, 0),
         };
-        let signal = || Signal::Midi(Cow::Borrowed(message));
-        self.flows.dispatch(input, key, signal, None, &mut send);
+        self.flows
+            .dispatch(input, key, Event::Midi(message), &mut send);
     }
 
     /// A reading of a potentiometer, 0 to 1023.
@@ -181,11 +217,11 @@ impl Router {
         let Some((_, Kind::Adc { deadband })) = self.inputs.get(input.0) else {
             return;
         };
-        let raw = raw.min(ADC_MAX);
-        let signal = || Signal::Number(f64::from(raw) / f64::from(ADC_MAX));
-        let reading = Some((raw, *deadband));
-        self.flows
-            .dispatch(input, (0, 0), signal, reading, &mut send);
+        let event = Event::Raw {
+            raw: raw.min(ADC_MAX),
+            deadband: *deadband,
+        };
+        self.flows.dispatch(input, (0, 0), event, &mut send);
     }
 
     /// The state of a switch at startup: nothing is sent.
@@ -237,14 +273,20 @@ impl Router {
         if closed && self.panic == Some(input) {
             self.flows.tracker.panic(send);
         }
-        let signal = || Signal::OnOff(closed);
-        self.flows.dispatch(input, (0, 0), signal, None, send);
+        self.flows
+            .dispatch(input, (0, 0), Event::Switch(closed), send);
     }
 
     /// Releases the notes and pedals that `input` holds, when its device is
     /// unplugged.
     pub fn unplug(&mut self, input: PortId, mut send: impl FnMut(PortId, &Message)) {
         self.flows.tracker.release(input, &mut send);
+        // Its buttons may be in another state when it comes back.
+        for flow in &mut self.flows.list {
+            if flow.from == input {
+                flow.state = None;
+            }
+        }
     }
 
     /// Releases every note, then resets sustain and sounding notes on every
@@ -254,14 +296,79 @@ impl Router {
     }
 }
 
+impl Flow {
+    /// What the nodes receive for an event of the device, if anything.
+    fn signal<'a>(&mut self, event: Event<'a>) -> Option<Signal<'a>> {
+        match (event, self.cc) {
+            (Event::Midi(message), None) => Some(Signal::Midi(Cow::Borrowed(message))),
+            (Event::Midi(message), Some((channel, number, reads))) => match *message {
+                Message::ControlChange {
+                    channel: c,
+                    number: n,
+                    value,
+                } if (c, n) == (channel, number) => self.read_cc(reads, value),
+                _ => None,
+            },
+            (Event::Raw { raw, deadband }, _) => match self.positions {
+                None => Some(Signal::Number(f64::from(raw) / f64::from(ADC_MAX))),
+                Some(positions) => {
+                    let position = adc_position(raw, positions, self.state, deadband);
+                    self.changed(position).then_some(Signal::Position(position))
+                }
+            },
+            (Event::Switch(closed), _) => Some(Signal::OnOff(closed)),
+        }
+    }
+
+    fn read_cc(&mut self, reads: Reads, value: u8) -> Option<Signal<'static>> {
+        match reads {
+            Reads::Numeric => Some(Signal::Number(node::from_midi(value))),
+            Reads::Bipolar => Some(Signal::Bipolar(node::bipolar_from_midi(value))),
+            Reads::OnOff => {
+                let on = value >= 64;
+                self.changed(on.into()).then_some(Signal::OnOff(on))
+            }
+            Reads::Selector => {
+                let position = zone(value.into(), self.positions?, 128);
+                self.changed(position).then_some(Signal::Position(position))
+            }
+        }
+    }
+
+    /// Records a state, and says if it differs from the last one.
+    fn changed(&mut self, state: u8) -> bool {
+        self.state.replace(state) != Some(state)
+    }
+}
+
+/// The travel of `size` values is divided into equal zones.
+fn zone(value: u16, positions: u8, size: u16) -> u8 {
+    let position = u32::from(value) * u32::from(positions) / u32::from(size);
+    u8::try_from(position).unwrap_or(u8::MAX).min(positions - 1)
+}
+
+/// A potentiometer leaves its position only when it is past the border by
+/// `deadband`, so that noise cannot make it hesitate. Both ends are exempt, to
+/// stay reachable.
+fn adc_position(raw: u16, positions: u8, last: Option<u8>, deadband: u16) -> u8 {
+    let zone = |raw| zone(raw, positions, ADC_MAX + 1);
+    let position = zone(raw);
+    match last {
+        Some(last) if raw != 0 && raw != ADC_MAX => {
+            let lowest = zone(raw.saturating_sub(deadband));
+            let highest = zone(raw.saturating_add(deadband).min(ADC_MAX));
+            last.clamp(lowest, highest)
+        }
+        _ => position,
+    }
+}
+
 impl Flows {
-    /// `reading` is the raw value and deadband of a potentiometer.
-    fn dispatch<'a>(
+    fn dispatch(
         &mut self,
         input: PortId,
         key: (u8, u8),
-        signal: impl Fn() -> Signal<'a>,
-        reading: Option<(u16, u16)>,
+        event: Event<'_>,
         send: &mut dyn FnMut(PortId, &Message),
     ) {
         let tracker = &mut self.tracker;
@@ -269,14 +376,17 @@ impl Flows {
             if flow.from != input {
                 continue;
             }
+            let Some(signal) = flow.signal(event) else {
+                continue;
+            };
             let source = Source {
                 input,
                 flow: index,
                 key,
             };
             let (to, ends, last) = (flow.to, flow.ends, &mut flow.last);
-            run(&flow.through, signal(), &mut |message| {
-                if let Some((raw, deadband)) = reading
+            run(&flow.through, signal, &mut |message| {
+                if let Event::Raw { raw, deadband } = event
                     && let Some(value) = cc_value(message)
                 {
                     if let Some((last_raw, last_value)) = *last {

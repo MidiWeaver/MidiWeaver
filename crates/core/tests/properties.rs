@@ -26,6 +26,7 @@ fn config() -> Config {
     }
     let flow = |from: &str, through| Flow {
         from: from.into(),
+        positions: None,
         through,
         to: "synth".into(),
     };

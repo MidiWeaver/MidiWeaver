@@ -79,6 +79,7 @@ fn errors(name: &str, setup: &str, patches: &[(&str, &str)]) -> String {
 fn flow(from: &str, through: Vec<Node>, to: &str) -> Flow {
     Flow {
         from: from.into(),
+        positions: None,
         through,
         to: to.into(),
     }
@@ -97,6 +98,7 @@ params = { chord = 1, bass = 3 }
         message: Some(MessageType::Note),
         channels: Some(vec![1, 3]),
         cc: None,
+        except_cc: None,
     };
     let chord = Node::Chord {
         intervals: vec![0, 3, 7],

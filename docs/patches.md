@@ -1,10 +1,9 @@
 # Setups, routes and patches
 
-**Status: partly implemented.** This page explains the whole model and the reasons behind it. [spec-v0.md](spec-v0.md) says exactly what the engine accepts today: patches with fixed parameters, system patches and lists of devices. These parts are **not available yet**:
+**Status: partly implemented.** This page explains the whole model and the reasons behind it. [spec-v0.md](spec-v0.md) says exactly what the engine accepts today: patches with fixed parameters, system patches, lists of devices and CCs as inputs. These parts are **not available yet**:
 
-- CCs as controls (`type = "cc"`) and `as = "selector"`;
 - parameters that follow a control;
-- `bipolar` and `selector` inputs, `bipolar` and `on_off` parameters;
+- `bipolar` and `on_off` parameters;
 - more than one scene.
 
 The [examples](../examples) only use what works today.
@@ -35,7 +34,7 @@ And five words:
 - A **node** is a single operation, such as `filter` or `chord`.
 
 ## A complete example
-A keyboard plays chords on one channel and a bass line on another. One knob selects the kind of chord, another sets the brightness. The two knobs are CCs, which are not available yet: today, `cutoff` could be a potentiometer wired to the Pi, and `chord` a fixed value.
+A keyboard plays chords on one channel and a bass line on another. One knob selects the kind of chord, another sets the brightness. Parameters cannot follow a control yet: today, `chord` must be a fixed value, such as `chord = 1`.
 
 `hardware.toml`:
 
@@ -187,7 +186,7 @@ A knob on a MIDI controller can do the same job as a potentiometer wired to the 
 | `on_off` | on from 64 | pedal, button |
 | `selector` | equal zones, as many as the patch asks for | choosing a sound or a chord |
 
-`relative`, for encoders, will come later: brands encode it in different ways.
+Without `as`, a CC is `numeric`. `relative`, for encoders, will come later: brands encode it in different ways.
 
 A named control can be used in two ways. To tell them apart, ask: **if I turn the knob without playing anything, is a message sent?**
 
@@ -243,7 +242,7 @@ How many positions make sense depends on the source. A CC has 128 exact values. 
 An encoder will suit long lists better, with one position per click.
 
 ### The CC still reaches its device's routes
-Naming a CC does not remove it from its device. If the whole controller is also routed to the synthesizer, CC 74 still goes through that route. To leave it out, the `filter` node will get an exclusion, `except_cc = [74]`.
+Naming a CC does not remove it from its device. If the whole controller is also routed to the synthesizer, CC 74 still goes through that route. To leave it out, write `{ node = "filter", except_cc = [74] }`: it lets everything else through.
 
 ## Routes
 A route gives a patch its inputs, outputs and parameters. Two shortcuts keep simple cases short:

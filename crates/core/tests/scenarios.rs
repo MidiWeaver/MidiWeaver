@@ -230,3 +230,8 @@ fn debounce() {
 fn deadband() {
     run("deadband.toml");
 }
+
+#[test]
+fn controls() {
+    run("controls.toml");
+}

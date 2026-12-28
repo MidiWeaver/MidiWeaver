@@ -28,6 +28,16 @@ pub enum Input {
         channel: u8,
         /// Smallest raw movement that is reported.
         deadband: u16,
+        /// Read as a selector instead of a number.
+        selector: bool,
+    },
+    /// One controller number of a MIDI input.
+    Cc {
+        /// Name of a MIDI input.
+        source: String,
+        channel: u8,
+        number: u8,
+        reads: Reads,
     },
     Switch {
         chip: SwitchChip,
@@ -36,14 +46,42 @@ pub enum Input {
     },
 }
 
+/// What the value of a CC means.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reads {
+    Numeric,
+    Bipolar,
+    OnOff,
+    Selector,
+}
+
 impl Input {
     /// The types of value this input produces.
     #[must_use]
     pub const fn produces(&self) -> TypeSet {
         match self {
             Self::Midi { .. } => TypeSet::MIDI,
-            Self::Adc { .. } => TypeSet::of(&[ValueType::Unipolar]),
-            Self::Switch { .. } => TypeSet::of(&[ValueType::OnOff]),
+            Self::Adc {
+                selector: false, ..
+            }
+            | Self::Cc {
+                reads: Reads::Numeric,
+                ..
+            } => TypeSet::of(&[ValueType::Unipolar]),
+            Self::Cc {
+                reads: Reads::Bipolar,
+                ..
+            } => TypeSet::of(&[ValueType::Bipolar]),
+            Self::Switch { .. }
+            | Self::Cc {
+                reads: Reads::OnOff,
+                ..
+            } => TypeSet::of(&[ValueType::OnOff]),
+            Self::Adc { selector: true, .. }
+            | Self::Cc {
+                reads: Reads::Selector,
+                ..
+            } => TypeSet::of(&[ValueType::Selector]),
         }
     }
 }
@@ -134,6 +172,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
 
     let mut inputs = BTreeMap::new();
     let mut chips = Vec::new();
+    let mut sources = Vec::new();
     // File order, so that the second of two conflicting definitions is reported.
     let mut raw_inputs: Vec<_> = raw.inputs.into_iter().collect();
     raw_inputs.sort_by_key(|(name, _)| name.span().start);
@@ -144,7 +183,17 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
             format!("input `{}`", name.get_ref()),
             problems,
         );
-        inputs.insert(name.into_inner(), input(fields, &mut chips));
+        inputs.insert(name.into_inner(), input(fields, &mut chips, &mut sources));
+    }
+    // Once every input is known, since a source may come later in the file.
+    for (owner, source) in sources {
+        let reason = match inputs.get(source.get_ref()) {
+            Some(Some(Input::Midi { .. }) | None) => continue,
+            Some(Some(_)) => "is not a MIDI input",
+            None => "is not an input",
+        };
+        let reason = format!("{owner}: `source`: `{}` {reason}", source.get_ref());
+        problems.add(source.span(), reason);
     }
 
     let mut outputs = BTreeMap::new();
@@ -179,15 +228,21 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
     })
 }
 
-fn input(mut fields: Fields, chips: &mut Vec<SwitchChip>) -> Option<Input> {
+/// `sources` receives what a CC input names, with the owner of that name.
+fn input(
+    mut fields: Fields,
+    chips: &mut Vec<SwitchChip>,
+    sources: &mut Vec<(String, Spanned<String>)>,
+) -> Option<Input> {
     let value = fields.required("type");
     let kind = fields.string("type", value)?;
     let input = match kind.get_ref().as_str() {
         "midi" => port(&mut fields).map(|(device, usb)| Input::Midi { device, usb }),
         "adc" => adc(&mut fields),
         "switch" => switch(&mut fields, chips),
+        "cc" => cc(&mut fields, sources),
         other => {
-            let reason = format!("unknown type `{other}` (expected midi, adc or switch)");
+            let reason = format!("unknown type `{other}` (expected midi, adc, switch or cc)");
             fields.error(kind.span(), reason);
             return None;
         }
@@ -261,12 +316,64 @@ fn adc(fields: &mut Fields) -> Option<Input> {
     let deadband = fields.optional("deadband");
     let has_deadband = deadband.is_some();
     let deadband = fields.integer("deadband", deadband, 0..=1023);
+    let reads = reads(fields, &[Reads::Numeric, Reads::Selector]);
     chip?;
     Some(Input::Adc {
         bus: bus?,
         channel: channel?,
         deadband: or_default(has_deadband, deadband, 4)?,
+        selector: reads? == Reads::Selector,
     })
+}
+
+fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Option<Input> {
+    let source = fields.required("source");
+    let source = fields.string("source", source);
+    if let Some(source) = &source {
+        sources.push((fields.owner().into(), source.clone()));
+    }
+    let channel = fields.required("channel");
+    let channel = fields.integer("channel", channel, 1..=16);
+    let number = fields.required("cc");
+    let number = fields.integer("cc", number, 0..=127);
+    let reads = reads(
+        fields,
+        &[
+            Reads::Numeric,
+            Reads::Bipolar,
+            Reads::OnOff,
+            Reads::Selector,
+        ],
+    );
+    Some(Input::Cc {
+        source: source?.into_inner(),
+        channel: channel?,
+        number: number?,
+        reads: reads?,
+    })
+}
+
+/// The optional key `as`.
+fn reads(fields: &mut Fields, allowed: &[Reads]) -> Option<Reads> {
+    let name = |reads: Reads| match reads {
+        Reads::Numeric => "numeric",
+        Reads::Bipolar => "bipolar",
+        Reads::OnOff => "on_off",
+        Reads::Selector => "selector",
+    };
+    let Some(value) = fields.optional("as") else {
+        return Some(Reads::Numeric);
+    };
+    let text = fields.string("as", Some(value))?;
+    let found = allowed
+        .iter()
+        .copied()
+        .find(|reads| name(*reads) == text.get_ref());
+    if found.is_none() {
+        let names: Vec<_> = allowed.iter().map(|reads| name(*reads)).collect();
+        fields.error(text.span(), format!("`as` must be {}", names.join(" or ")));
+    }
+    found
 }
 
 fn switch(fields: &mut Fields, chips: &mut Vec<SwitchChip>) -> Option<Input> {
