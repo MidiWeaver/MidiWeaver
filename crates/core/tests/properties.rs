@@ -25,6 +25,7 @@ fn config() -> Config {
         config.hardware.inputs.insert(name.into(), keyboard.clone());
     }
     let flow = |from: &str, through| Flow {
+        scene: None,
         from: from.into(),
         positions: None,
         through,

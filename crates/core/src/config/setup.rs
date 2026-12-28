@@ -7,7 +7,7 @@ use serde::Deserialize;
 use toml::{Spanned, Value};
 
 use super::Library;
-use super::fields::{Problem, Problems, RawTable};
+use super::fields::{Fields, Problem, Problems, RawTable};
 use super::hardware::{Input, Names};
 use super::node::{Node, Setting, Slot};
 use super::patch::{Patch, Port, PortType};
@@ -17,10 +17,28 @@ use super::patch::{Patch, Port, PortType};
 pub struct Setup {
     /// In the order they run.
     pub flows: Vec<Flow>,
+    /// Names of the scenes, in file order. Elsewhere, a scene is a position in
+    /// this list.
+    pub scenes: Vec<String>,
+    /// The first active scene, if there are scenes.
+    pub start: Option<usize>,
+    /// The controls that change the scene.
+    pub triggers: Vec<Trigger>,
+}
+
+/// A control that changes the scene.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trigger {
+    /// Name of an input.
+    pub control: String,
+    /// The scene of each position of a selector, or the only one of a button.
+    pub scenes: Vec<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Flow {
+    /// `None` when it is always active.
+    pub scene: Option<usize>,
     pub from: String,
     /// How many positions the input has, if it is a selector.
     pub positions: Option<u8>,
@@ -52,9 +70,17 @@ const ADC_POSITIONS: u8 = 16;
 struct RawSetup {
     start: Option<Spanned<String>>,
     #[serde(default)]
+    controls: RawControls,
+    #[serde(default)]
     routes: Vec<Spanned<RawRoute>>,
     #[serde(default)]
     scenes: BTreeMap<Spanned<String>, RawScene>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawControls {
+    scene: Option<Spanned<RawTable>>,
 }
 
 #[derive(Deserialize)]
@@ -105,32 +131,164 @@ pub(super) fn parse(
         }),
         _ => {}
     }
-    for (name, _) in scenes.iter().skip(1) {
-        problems.add(
-            name.span(),
-            format!(
-                "scene `{}`: only one scene is supported for now",
+    for (name, _) in &scenes {
+        if [FROM, SCENES].contains(&name.get_ref().as_str()) {
+            let reason = format!("a scene cannot be called `{}`", name.get_ref());
+            problems.add(name.span(), reason);
+        }
+    }
+    let position = |name: &str| scenes.iter().position(|(n, _)| n.get_ref() == name);
+    let start = raw.start.and_then(|start| position(start.get_ref()));
+    let triggers = raw.controls.scene.map_or_else(Vec::new, |control| {
+        triggers(control, &position, names, problems)
+    });
+    for (i, (name, _)) in scenes.iter().enumerate() {
+        if start != Some(i) && !triggers.iter().any(|trigger| trigger.scenes.contains(&i)) {
+            let reason = format!(
+                "scene `{}` is never used: no control selects it",
                 name.get_ref()
-            ),
-        );
+            );
+            problems.warn(name.span(), reason);
+        }
     }
 
     // The routes that are always active run first.
-    let mut routes = raw.routes;
-    for (name, scene) in scenes {
+    let mut routes: Vec<_> = raw.routes.into_iter().map(|route| (None, route)).collect();
+    let mut scene_names = Vec::new();
+    for (i, (name, scene)) in scenes.into_iter().enumerate() {
         if scene.routes.is_empty() {
             problems.add(name.span(), format!("scene `{}`: no route", name.get_ref()));
         }
-        routes.extend(scene.routes);
+        routes.extend(scene.routes.into_iter().map(|route| (Some(i), route)));
+        scene_names.push(name.into_inner());
     }
     let mut flows = Vec::new();
-    for raw in routes {
-        flows.extend(route(raw, names, library, problems).unwrap_or_default());
+    for (scene, raw) in routes {
+        flows.extend(route(scene, raw, names, library, problems).unwrap_or_default());
     }
-    Some(Setup { flows })
+    Some(Setup {
+        flows,
+        scenes: scene_names,
+        start,
+        triggers,
+    })
+}
+
+/// The keys of a `scene` control that is a selector.
+const FROM: &str = "from";
+const SCENES: &str = "scenes";
+
+/// `scene` in `[controls]`: either a selector and the scene of each of its
+/// positions, or a button for each scene.
+fn triggers(
+    control: Spanned<RawTable>,
+    position: &dyn Fn(&str) -> Option<usize>,
+    names: Option<&Names>,
+    problems: &mut Problems,
+) -> Vec<Trigger> {
+    let span = control.span();
+    let table = control.into_inner();
+    let owner = "control `scene`";
+    if table.is_empty() {
+        problems.add(span, format!("{owner}: it selects no scene"));
+        return Vec::new();
+    }
+    if table
+        .keys()
+        .any(|key| [FROM, SCENES].contains(&key.get_ref().as_str()))
+    {
+        return selector(
+            Fields::new(table, span, owner.into(), problems),
+            position,
+            names,
+        )
+        .into_iter()
+        .collect();
+    }
+
+    let mut triggers: Vec<Trigger> = Vec::new();
+    for (scene, button) in table {
+        let Some(target) = position(scene.get_ref()) else {
+            let reason = format!("{owner}: unknown scene `{}`", scene.get_ref());
+            problems.add(scene.span(), reason);
+            continue;
+        };
+        let Some(name) = button.get_ref().as_str() else {
+            let reason = format!(
+                "{owner}: `{}` must be the name of an input",
+                scene.get_ref()
+            );
+            problems.add(button.span(), reason);
+            continue;
+        };
+        if triggers.iter().any(|trigger| trigger.control == name) {
+            let reason = format!("{owner}: `{name}` cannot select two scenes");
+            problems.add(button.span(), reason);
+            continue;
+        }
+        check_source(
+            &format!("{owner}, scene `{}`,", scene.get_ref()),
+            (PortType::OnOff, None),
+            "input",
+            (name, find_input(names, name)),
+            button.span(),
+            problems,
+        );
+        triggers.push(Trigger {
+            control: name.to_owned(),
+            scenes: vec![target],
+        });
+    }
+    triggers
+}
+
+fn selector(
+    mut fields: Fields,
+    position: &dyn Fn(&str) -> Option<usize>,
+    names: Option<&Names>,
+) -> Option<Trigger> {
+    let from = fields.required(FROM);
+    let from = fields.string(FROM, from);
+    let list = fields.required(SCENES);
+    let mut scenes = Vec::new();
+    if let Some(list) = list {
+        let items: Option<Vec<&str>> = list
+            .get_ref()
+            .as_array()
+            .filter(|items| (2..=128).contains(&items.len()))
+            .and_then(|items| items.iter().map(Value::as_str).collect());
+        match items {
+            None => fields.error(list.span(), "`scenes` must be a list of 2 to 128 scenes"),
+            // The same scene may have several positions.
+            Some(items) => {
+                for name in items {
+                    match position(name) {
+                        Some(scene) => scenes.push(scene),
+                        None => fields.error(list.span(), format!("unknown scene `{name}`")),
+                    }
+                }
+            }
+        }
+    }
+    let owner = fields.owner().to_owned();
+    let problems = fields.finish();
+    let from = from?;
+    check_source(
+        &owner,
+        (PortType::Selector, scenes.len().try_into().ok()),
+        "input",
+        (from.get_ref(), find_input(names, from.get_ref())),
+        from.span(),
+        problems,
+    );
+    Some(Trigger {
+        control: from.into_inner(),
+        scenes,
+    })
 }
 
 fn route(
+    scene: Option<usize>,
     raw: Spanned<RawRoute>,
     names: Option<&Names>,
     library: &mut Library,
@@ -209,6 +367,7 @@ fn route(
         for to in destinations {
             for from in sources {
                 flows.push(Flow {
+                    scene,
                     from: from.clone(),
                     positions: patch.inputs[flow.from].positions,
                     through: flow.through.clone(),
@@ -379,8 +538,7 @@ impl Ends<'_> {
     }
 }
 
-/// Whether what `hardware.toml` says of `source` fits `owner`, an input, output
-/// or parameter that expects a type and a number of positions.
+/// Whether what `hardware.toml` says of `source` fits `owner`, which expects a type and a number of positions.
 fn check_source(
     owner: &str,
     (expected, positions): (PortType, Option<u8>),

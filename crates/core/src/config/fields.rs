@@ -118,10 +118,11 @@ impl<'a> Fields<'a> {
     }
 
     /// Reports the keys that nothing asked for.
-    pub fn finish(mut self) {
+    pub fn finish(mut self) -> &'a mut Problems {
         for (key, _) in std::mem::take(&mut self.table) {
             self.error(key.span(), format!("unknown key `{}`", key.get_ref()));
         }
+        self.problems
     }
 
     pub fn string(&mut self, key: &str, value: Option<Spanned<Value>>) -> Option<Spanned<String>> {

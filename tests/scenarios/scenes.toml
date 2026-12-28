@@ -1,0 +1,25 @@
+# A key held while the scene changes is released by the scene it was played in.
+config = "examples/06-scenes"
+events = [
+  { at = "0ms", from = "keyboard", note_on = [1, 60, 90] },
+  { at = "10ms", from = "controller", cc = [1, 33, 127] },
+  { at = "20ms", from = "controller", cc = [1, 33, 0] },
+  { at = "30ms", from = "keyboard", note_on = [1, 72, 90] },
+  { at = "40ms", from = "keyboard", note_off = [1, 60, 0] },
+  { at = "50ms", from = "controller", cc = [1, 32, 127] },
+  { at = "60ms", from = "keyboard", note_off = [1, 72, 0] },
+  { at = "70ms", from = "keyboard", note_on = [1, 62, 90] },
+  { at = "80ms", from = "keyboard", note_off = [1, 62, 0] },
+]
+expect = [
+  { at = "0ms", to = "synth", note_on = [1, 60, 90] },
+  { at = "30ms", to = "synth", note_on = [1, 72, 90] },
+  { at = "30ms", to = "synth", note_on = [1, 76, 90] },
+  { at = "30ms", to = "synth", note_on = [1, 79, 90] },
+  { at = "40ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "60ms", to = "synth", note_off = [1, 72, 0] },
+  { at = "60ms", to = "synth", note_off = [1, 76, 0] },
+  { at = "60ms", to = "synth", note_off = [1, 79, 0] },
+  { at = "70ms", to = "synth", note_on = [1, 62, 90] },
+  { at = "80ms", to = "synth", note_off = [1, 62, 0] },
+]

@@ -78,6 +78,7 @@ fn errors(name: &str, setup: &str, patches: &[(&str, &str)]) -> String {
 
 fn flow(from: &str, through: Vec<Node>, to: &str) -> Flow {
     Flow {
+        scene: None,
         from: from.into(),
         positions: None,
         through,
