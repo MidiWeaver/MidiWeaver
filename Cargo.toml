@@ -11,6 +11,8 @@ repository = "https://github.com/MidiWeaver/MidiWeaver"
 publish = false
 
 [workspace.dependencies]
+gpiocdev = "0.8.0"
+i2cdev = "0.6.2"
 alsa = "0.12.2"
 midir = "0.11.2"
 midiweaver-core = { path = "crates/core" }
