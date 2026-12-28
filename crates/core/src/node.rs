@@ -56,7 +56,7 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             Some(value) => next(Signal::Midi(Cow::Owned(Message::ControlChange {
                 channel: *channel,
                 number: *cc,
-                value: (value * 127.0).round().clamp(0.0, 127.0) as u8,
+                value: to_midi(value),
             }))),
             None => next(signal),
         },
@@ -71,7 +71,8 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
                     Message::NoteOn {
                         channel,
                         note,
-                        velocity: *velocity,
+                        // 0 would mean note off.
+                        velocity: to_midi(*velocity).max(1),
                     }
                 } else {
                     Message::NoteOff {
@@ -88,6 +89,11 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             _ => next(signal),
         },
     }
+}
+
+/// 0 to 1 on the 7-bit scale of MIDI.
+fn to_midi(value: f64) -> u8 {
+    (value * 127.0).round().clamp(0.0, 127.0) as u8
 }
 
 fn chord<'a>(intervals: &[i8], message: Cow<'a, Message>, next: &mut dyn FnMut(Cow<'a, Message>)) {

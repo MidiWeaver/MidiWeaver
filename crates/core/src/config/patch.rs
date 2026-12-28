@@ -3,11 +3,14 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use toml::Spanned;
+use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable};
 use super::hardware::Names;
 use crate::value::{TypeSet, ValueType};
+
+/// MIDI velocity 100.
+const DEFAULT_VELOCITY: f64 = 100.0 / 127.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Patch {
@@ -48,7 +51,8 @@ pub enum Node {
     ToNote {
         note: u8,
         channel: u8,
-        velocity: u8,
+        /// 0 to 1.
+        velocity: f64,
     },
     Chord {
         intervals: Vec<i8>,
@@ -316,14 +320,7 @@ fn filter(fields: &mut Fields, span: std::ops::Range<usize>) -> Option<Node> {
 fn range(fields: &mut Fields) -> Option<[f64; 2]> {
     let value = fields.required("out")?;
     let numbers = value.get_ref().as_array().and_then(|items| {
-        let numbers: Option<Vec<f64>> = items
-            .iter()
-            .map(|item| {
-                #[allow(clippy::cast_precision_loss)]
-                let number = item.as_float().or(item.as_integer().map(|n| n as f64))?;
-                (0.0..=1.0).contains(&number).then_some(number)
-            })
-            .collect();
+        let numbers: Option<Vec<f64>> = items.iter().map(unit).collect();
         <[f64; 2]>::try_from(numbers?).ok()
     });
     if numbers.is_none() {
@@ -332,13 +329,28 @@ fn range(fields: &mut Fields) -> Option<[f64; 2]> {
     numbers
 }
 
+/// A number from 0 to 1.
+fn unit(value: &Value) -> Option<f64> {
+    #[allow(clippy::cast_precision_loss)]
+    let number = value
+        .as_float()
+        .or(value.as_integer().map(|number| number as f64))?;
+    (0.0..=1.0).contains(&number).then_some(number)
+}
+
 fn to_note(fields: &mut Fields) -> Option<Node> {
     let note = fields.required("note");
     let note = fields.integer("note", note, 0..=127);
     let channel = channel(fields);
     let velocity = match fields.optional("velocity") {
-        Some(value) => fields.integer("velocity", Some(value), 1..=127),
-        None => Some(100),
+        Some(value) => {
+            let velocity = unit(value.get_ref());
+            if velocity.is_none() {
+                fields.error(value.span(), "`velocity` must be a number from 0 to 1");
+            }
+            velocity
+        }
+        None => Some(DEFAULT_VELOCITY),
     };
     Some(Node::ToNote {
         note: note?,

@@ -323,8 +323,8 @@ fn node_parameters() {
         ),
         (
             "button",
-            r#"{ node = "to_note", note = 1, channel = 1, velocity = 0 }"#,
-            "`to_note`: `velocity` must be an integer from 1 to 127",
+            r#"{ node = "to_note", note = 1, channel = 1, velocity = 100 }"#,
+            "`to_note`: `velocity` must be a number from 0 to 1",
         ),
         (
             "pot",

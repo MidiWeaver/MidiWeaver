@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::Duration;
 
 use midiweaver_core::config::{self, MessageType, Node};
 use midiweaver_core::midi::{Message, RealTime};
@@ -123,4 +124,30 @@ fn nodes_apply_in_order() {
     let [note_on, ..] = samples(2);
     assert!(through(nodes(5), &note_on).is_some());
     assert!(through(nodes(2), &note_on).is_none());
+}
+
+#[test]
+fn to_note_converts_the_velocity() {
+    for (velocity, expected) in [(0.0, 1), (0.001, 1), (0.5, 64), (1.0, 127)] {
+        let mut config = example("02-gpio");
+        for route in &mut config.patch.routes {
+            for node in &mut route.through {
+                if let Node::ToNote { velocity: v, .. } = node {
+                    *v = velocity;
+                }
+            }
+        }
+        let mut router = Router::new(&config);
+        let button = router.input("button").unwrap();
+        let mut sent = Vec::new();
+        router.switch(button, true, Duration::ZERO, |_, message| {
+            sent.push(message.clone());
+        });
+        let note_on = Message::NoteOn {
+            channel: 10,
+            note: 36,
+            velocity: expected,
+        };
+        assert_eq!(sent, [note_on], "{velocity}");
+    }
 }
