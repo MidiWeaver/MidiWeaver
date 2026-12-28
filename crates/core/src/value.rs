@@ -1,0 +1,121 @@
+//! Types of the values that travel along a route.
+
+use std::fmt;
+
+/// What a value means, which decides the nodes that accept it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueType {
+    /// Two states, such as a switch.
+    OnOff,
+    /// One position out of several, such as a program number.
+    Selector,
+    /// 0.0 to 1.0, such as a potentiometer.
+    Unipolar,
+    /// -1.0 to 1.0 with a neutral position, such as a pitch wheel.
+    Bipolar,
+    /// A movement without a position, such as a rotary encoder.
+    Relative,
+    /// Something that happens at one instant, with no released state.
+    Trigger,
+    /// A note with its pitch, velocity, start and end.
+    Note,
+    /// Any other MIDI message.
+    Midi,
+}
+
+impl ValueType {
+    const ALL: [Self; 8] = [
+        Self::OnOff,
+        Self::Selector,
+        Self::Unipolar,
+        Self::Bipolar,
+        Self::Relative,
+        Self::Trigger,
+        Self::Note,
+        Self::Midi,
+    ];
+}
+
+impl fmt::Display for ValueType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::OnOff => "on/off",
+            Self::Selector => "selector",
+            Self::Unipolar => "numeric 0..1",
+            Self::Bipolar => "numeric -1..1",
+            Self::Relative => "relative",
+            Self::Trigger => "trigger",
+            Self::Note => "note",
+            Self::Midi => "other MIDI",
+        })
+    }
+}
+
+/// The value types that can be present at one point of a route.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TypeSet(u8);
+
+impl TypeSet {
+    /// Everything a MIDI port carries, and all that an output accepts.
+    pub const MIDI: Self = Self::of(&[ValueType::Note, ValueType::Midi]);
+
+    #[must_use]
+    pub const fn of(types: &[ValueType]) -> Self {
+        let mut bits = 0;
+        let mut i = 0;
+        while i < types.len() {
+            bits |= 1 << types[i] as u8;
+            i += 1;
+        }
+        Self(bits)
+    }
+
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    #[must_use]
+    pub const fn intersection(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+
+    #[must_use]
+    pub const fn difference(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+}
+
+impl fmt::Display for TypeSet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut separator = "";
+        for value_type in ValueType::ALL {
+            if !self.intersection(Self::of(&[value_type])).is_empty() {
+                write!(f, "{separator}{value_type}")?;
+                separator = " or ";
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sets_combine_and_print() {
+        let all = TypeSet::of(&ValueType::ALL);
+        assert_eq!(all.intersection(TypeSet::MIDI), TypeSet::MIDI);
+        assert!(TypeSet::MIDI.difference(all).is_empty());
+        assert_eq!(
+            TypeSet::of(&[ValueType::Unipolar, ValueType::OnOff]).to_string(),
+            "on/off or numeric 0..1"
+        );
+    }
+}
