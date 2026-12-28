@@ -284,7 +284,7 @@ This is not the same as writing two routes. Each route has its own copy of the p
 To treat two devices *differently*, write a patch with two inputs.
 
 - Every device of a list must match the type of the input. The same name twice is an error.
-- A note held on two keyboards stops when the last one releases it.
+- A note held on two keyboards stops when the last one releases it. The synthesizer then gets one note off per note on, 16 at most, in case it started a voice for each.
 - When two knobs feed one input, the last one moved wins.
 - A parameter follows a single control, never a list.
 

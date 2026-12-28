@@ -93,7 +93,7 @@ As a result, `range`, `to_cc`, `to_note` and `to_program` on a `midi` input are 
 - A switch is closed = 1, open = 0 for `range` and `to_cc`.
 - The `panic` switch triggers panic when it closes, then its flows run as usual.
 - Note on with velocity 0 is a note off. A generated note on has velocity 1 or more.
-- Notes are counted per (output, channel, note) by holder, a holder being one flow, one device and the key it received (channel and note): every note on is forwarded, a repeated one from the same holder counts once, and a note off is sent only when no holder is left. A note off nobody holds is therefore forwarded.
+- Notes are counted per (output, channel, note) by holder, a holder being one flow, one device and the key it received (channel and note): every note on is forwarded, a repeated one from the same holder counts once, and the note stops only when no holder is left. It then gets as many note offs as it had note ons, 16 at most, because a synthesizer may have started a voice for each. A note off nobody holds is forwarded once.
 - A note off, or a switch that opens, releases the notes that the same key or switch started, whatever changed since. If it started none, the note off goes through the nodes. A sustain pedal is likewise released on the channels where it was pressed.
 - A parameter that follows a control has its default value until the control is known. It is updated before the flows run for the same event, and sends nothing by itself.
 - The scene changes before the flows run for the same event, and sends nothing by itself. A key, switch or sustain pedal held during the change is released through the old scene, and this release is not sent through the new one. Other messages go to the active scene only.

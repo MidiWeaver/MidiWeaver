@@ -174,7 +174,35 @@ fn a_note_held_on_two_devices_stops_with_the_last() {
         let input = router.input(from).unwrap();
         router.handle(input, message, |_, message| sent.push(message.clone()));
     }
-    assert_eq!(sent, [on.clone(), on, off]);
+    // One note off per note on, in case the synth started two voices.
+    assert_eq!(sent, [on.clone(), on, off.clone(), off]);
+}
+
+#[test]
+fn a_note_that_never_stops_gets_a_limited_number_of_note_offs() {
+    let setup = "[[routes]]\nfrom = \"keys\"\nto = \"synth\"\n";
+    let mut router = Router::new(&config::load(&write("burst", setup, &[])).unwrap());
+    let input = router.input("keys").unwrap();
+    let on = Message::NoteOn {
+        channel: 10,
+        note: 36,
+        velocity: 90,
+    };
+    for unplugged in [true, false] {
+        for _ in 0..300 {
+            router.handle(input, &on, |_, _| {});
+        }
+        let mut count = 0;
+        let send = |_, message: &Message| {
+            count += usize::from(matches!(message, Message::NoteOff { .. }));
+        };
+        if unplugged {
+            router.unplug(input, send);
+        } else {
+            router.panic(send);
+        }
+        assert_eq!(count, 16);
+    }
 }
 
 #[test]
