@@ -190,7 +190,7 @@ fn has_keys(port: &Port, keys: &UsbKeys) -> bool {
 /// The ports that a device designates, among those with its USB keys: those
 /// with exactly its name, or else those whose name contains it. Case is ignored
 /// in names.
-fn matching<'a>(ports: &'a [Port], device: &str, usb: &UsbKeys) -> Vec<&'a Port> {
+pub fn matching<'a>(ports: &'a [Port], device: &str, usb: &UsbKeys) -> Vec<&'a Port> {
     let device = device.to_lowercase();
     let ports = || ports.iter().filter(|port| has_keys(port, usb));
     let exact: Vec<&Port> = ports()

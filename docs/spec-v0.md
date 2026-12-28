@@ -17,6 +17,7 @@ CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kep
 - `midiweaver check <dir>`: validate the configuration, report file, line and reason.
 - `midiweaver run <dir>`: run. `--log-events` prints events outside the real-time path.
 - `midiweaver ports`: list MIDI ports.
+- `midiweaver latency <send to> <receive from>`: send 1000 probe messages to a port and time their return on another, to measure the engine through a loopback ([pi-test.md](pi-test.md)).
 - SIGUSR1 triggers panic.
 
 An unknown key, node or input name is an error.

@@ -25,6 +25,7 @@ assets = [
     ["../../examples/01-merge/*.toml", "usr/share/doc/midiweaver/examples/01-merge/", "644"],
     ["../../examples/02-gpio/*.toml", "usr/share/doc/midiweaver/examples/02-gpio/", "644"],
     ["../../examples/03-chord/*.toml", "usr/share/doc/midiweaver/examples/03-chord/", "644"],
+    ["../../examples/latency/*.toml", "usr/share/doc/midiweaver/examples/latency/", "644"],
 ]
 
 [dependencies]
