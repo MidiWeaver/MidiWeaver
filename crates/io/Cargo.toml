@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 alsa.workspace = true
+gpiocdev.workspace = true
+i2cdev.workspace = true
 midir.workspace = true
 spidev.workspace = true
 
