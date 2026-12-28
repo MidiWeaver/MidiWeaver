@@ -25,7 +25,7 @@
 - LEDs and Raspberry Pi Sense HAT feedback.
 - Web UI: scene tabs, block chains, CodeMirror editor, live monitor, MIDI learn, validation and rollback. Reachable from an existing network or the Pi's own Wi-Fi.
 - Patch sharing: folder, zip import/export, GitHub.
-- Delivery: `.deb` and SD image (`pi-gen`); boot partition holds `midiweaver/` config, cloud-init handles user and network.
+- Delivery: the `.deb` is built from v0 on; permanent releases on tags and an SD image (`pi-gen`), built on demand, come after v0 has been validated on a real Pi. In the image, the boot partition holds `midiweaver/` config, cloud-init handles user and network.
 - Documentation site from `docs/`: shopping list, quick start, tutorials, wiring, troubleshooting, reference.
 - Hardware sources (KiCad) in `hardware/`, proposed license CERN-OHL-S-2.0.
 - Later: node graph view, MIDI 2.0, Bluetooth.

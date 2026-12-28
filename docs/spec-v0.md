@@ -10,6 +10,9 @@ Four use cases (see `examples/`):
 2. Generate MIDI events from potentiometers (MCP3008) and switches (MCP23017).
 3. One-finger chords.
 
+## Delivery
+CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kept 30 days. It targets Raspberry Pi OS 64-bit, Bookworm or later. The package holds the binary and the examples.
+
 ## Command line
 - `midiweaver check <dir>`: validate the configuration, report file, line and reason.
 - `midiweaver run <dir>`: run. `--log-events` prints events outside the real-time path.
