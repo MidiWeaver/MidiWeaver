@@ -24,7 +24,7 @@ cargo deny check
 - Small commits, each with its tests. Commits are kept as they are: pull requests are rebased onto `main`.
 - Do not change an expected result in `tests/scenarios/` to make a test pass.
 - Discuss new dependencies and changes to the TOML format or the CI workflows first.
-- Dependencies must be GPL-3.0 compatible and published at least 14 days ago.
+- Dependencies must be GPL-3.0 compatible and published at least 7 days ago. A release that fixes a published security advisory (RustSec or GitHub) does not wait: say so in the pull request.
 - Do not copy code from other projects.
 - Say what was tested on real hardware, and on which Raspberry Pi.
 
