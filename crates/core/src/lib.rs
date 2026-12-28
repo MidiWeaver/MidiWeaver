@@ -3,4 +3,6 @@
 //! This crate never touches hardware: time and device I/O are injected.
 
 pub mod config;
+pub mod midi;
+pub mod router;
 pub mod value;
