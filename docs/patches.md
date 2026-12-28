@@ -1,0 +1,310 @@
+# Setups, routes and patches
+
+**Status: agreed design, not implemented.** Today the engine reads `hardware.toml` and `patch.toml` as described in [spec-v0.md](spec-v0.md). This page explains the format that will replace `patch.toml`, and the reasons behind it.
+
+## Why change
+In v0, `patch.toml` mixes two things: how MIDI is transformed, and which of *your* devices it applies to. This has three drawbacks:
+
+- a patch can only be checked together with the `hardware.toml` it was written for;
+- using the same chord on two keyboards means copying the routes;
+- channels and CC numbers are written in the patch, so someone else has to edit it to use it.
+
+The new format separates the two. A patch says what it needs and what it does, without naming any device. You then plug it into your own devices, as you would plug in an effect pedal.
+
+## Three files
+
+| File | Answers | Can be shared |
+|---|---|---|
+| `hardware.toml` | What is connected to this Pi? | no |
+| `patches/<name>.toml` | How is MIDI transformed? | **yes** |
+| `setup.toml` | What goes through which patch, and where? | no |
+
+And five words:
+
+- A **scene** is a set of routes that are active together.
+- A **route** connects inputs to outputs through a patch.
+- A **patch** is a reusable transformation. It contains flows.
+- A **flow** takes events from one input of the patch, passes them through nodes, and sends them to one output.
+- A **node** is a single operation, such as `filter` or `chord`.
+
+## A complete example
+A keyboard plays chords on one channel and a bass line on another. One knob selects the kind of chord, another sets the brightness.
+
+`hardware.toml`:
+
+```toml
+[inputs.keyboard]
+type = "midi"
+device = "MPK mini"
+
+[inputs.controller]
+type = "midi"
+device = "nanoKONTROL"
+
+[inputs.chord_knob]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 16
+as = "selector"
+
+[inputs.cutoff]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 74
+as = "numeric"
+
+[outputs.synth]
+type = "midi"
+device = "Synth"
+```
+
+`patches/chord-bass.toml`:
+
+```toml
+[inputs]
+keys = "midi"
+knob = { type = "numeric", optional = true }
+
+[outputs]
+out = "midi"
+
+[params]
+chord = { type = "selector", options = [[0, 4, 7], [0, 3, 7], [0, 4, 7, 10]], default = 0 }
+chord_channel = { type = "channel", default = 1 }
+bass_channel = { type = "channel", default = 2 }
+
+# Chords
+[[flows]]
+from = "keys"
+through = [
+  { node = "filter", type = "note" },
+  { node = "chord", intervals = "$chord" },
+  { node = "set_channel", channel = "$chord_channel" },
+]
+to = "out"
+
+# Bass, one octave down
+[[flows]]
+from = "keys"
+through = [
+  { node = "filter", type = "note" },
+  { node = "chord", intervals = [-12] },
+  { node = "set_channel", channel = "$bass_channel" },
+]
+to = "out"
+
+# Brightness
+[[flows]]
+from = "knob"
+through = [
+  { node = "range", out = [0.2, 0.8] },
+  { node = "to_cc", cc = 74, channel = "$chord_channel" },
+]
+to = "out"
+```
+
+`setup.toml`:
+
+```toml
+[[routes]]
+use = "chord-bass"
+inputs = { keys = "keyboard", knob = "cutoff" }
+outputs = { out = "synth" }
+params = { chord = "chord_knob", bass_channel = 3 }
+```
+
+Nodes in `through` run in the order they are written. Flows run side by side: each one receives its own copy of the events.
+
+## Values are normalised
+**Inside the engine and in patches, a quantity is always between 0.0 and 1.0, or between -1.0 and 1.0. The MIDI scale only exists at the input and at the output.**
+
+Quantities are converted, identifiers are not:
+
+| | Question | Examples | In a patch |
+|---|---|---|---|
+| Quantity | how much? | velocity, CC value, pressure, pitch bend | 0.0..1.0 or -1.0..1.0 |
+| Identifier | which one? | channel, note, CC number, program | whole number |
+
+Any quantity can therefore drive any other, whether it comes from a potentiometer read on 10 bits, a CC on 7 bits or a pitch wheel on 14 bits.
+
+- A MIDI value that no node changes comes out exactly as it went in.
+- `to_note` takes its `velocity` between 0 and 1. Its default stays equivalent to MIDI velocity 100. A note on never goes out with velocity 0, which would mean note off.
+- The `range` node remains: it narrows a movement within 0..1, for example `out = [0.2, 0.8]`.
+
+## The contract of a patch
+`[inputs]`, `[outputs]` and `[params]` form the contract: everything a user must know to use the patch, without reading its flows. It also lets a patch be checked on its own.
+
+### Types
+
+| Type | Meaning | Input | Parameter | Can follow a control |
+|---|---|---|---|---|
+| `midi` | the messages of a MIDI device | yes | no | – |
+| `numeric` | 0.0..1.0 | yes | yes | yes |
+| `bipolar` | -1.0..1.0, with a neutral position | yes | yes | yes |
+| `on_off` | two states | yes | yes | yes |
+| `selector` | one position out of several, counted from 0 | yes | yes | yes |
+| `channel` | 1..16 | no | yes | no |
+| `note`, `cc` | 0..127 | no | yes | no |
+| `intervals` | a list such as `[0, 4, 7]` | no | yes | through a `selector` |
+
+All outputs are `midi` for now.
+
+A selector says how many positions it has: `positions = 8` for an input, or a list of `options` for a parameter. The travel of the control is divided into that many equal zones.
+
+There is **one automatic conversion**: an `on_off` source connected to a `numeric` input gives 0 or 1. Any other mismatch is an error when the configuration is loaded, and the message says how to fix it:
+
+```text
+setup.toml:12: input `knob` of patch `chord-bass` expects numeric, but `controller` is midi:
+declare one of its CCs as a control in hardware.toml
+```
+
+### Optional inputs and outputs
+Every input and output must be connected, unless the patch marks it `optional = true`. The flows that use an unconnected one are ignored. In the example, someone without a controller can leave `knob` out and still play chords. It is an error if no flow is left.
+
+### Parameters
+A flow uses a parameter by writing `"$name"` in place of a value. A parameter without a `default` must be given by the route.
+
+## Using a CC as a control
+A knob on a MIDI controller can do the same job as a potentiometer wired to the Pi. Give it a name in `hardware.toml`, since "this knob sends CC 74" is a fact about the hardware. If you change controllers, only that file changes.
+
+`as` says how to read the CC:
+
+| `as` | Conversion | Typical use |
+|---|---|---|
+| `numeric` | 0..127 to 0.0..1.0 | knob, fader, breath |
+| `bipolar` | 0..127 to -1.0..1.0, 64 being 0 | pan |
+| `on_off` | on from 64 | pedal, button |
+| `selector` | equal zones, as many as the patch asks for | choosing a sound or a chord |
+
+`relative`, for encoders, will come later: brands encode it in different ways.
+
+A named control can be used in two ways. To tell them apart, ask: **if I turn the knob without playing anything, is a message sent?**
+
+**As an input: yes.** The knob is the source of the message. Here it sets the reverb of the synthesizer:
+
+```toml
+[[routes]]
+from = "cutoff"
+use = "to_cc"
+params = { cc = 91, channel = 1 }
+to = "synth"
+```
+
+**As the value of a parameter: no.** The knob changes how something else is processed. In the complete example, turning `chord_knob` sends nothing: the next key pressed plays the new chord.
+
+A parameter is either fixed:
+
+```toml
+params = { chord = 1 }
+```
+
+or follows the control:
+
+```toml
+params = { chord = "chord_knob" }
+```
+
+The same control can do both at once, in as many routes as you like.
+
+Rules for a parameter that follows a control:
+
+- Until the position of the control is known, the default value applies.
+- A change applies to the events that follow. It sends nothing by itself.
+- **A note off uses the settings its note on had.** If you change chords while holding a key, the notes released are the ones that were played, so none is left stuck.
+
+Naming a CC does not remove it from its device. If the whole controller is also routed to the synthesizer, CC 74 still goes through that route. To leave it out, the `filter` node will get an exclusion, `except_cc = [74]`.
+
+## Routes
+A route gives a patch its inputs, outputs and parameters. Two shortcuts keep simple cases short:
+
+- a patch with one input and one output can use `from` and `to`;
+- without `use`, the patch is `thru`.
+
+A pass-through is therefore a route like any other:
+
+```toml
+[[routes]]
+from = "keyboard"
+to = "synth"
+```
+
+### System patches
+These patches are built into MidiWeaver. They cannot be modified and their names are reserved, so that a shared patch behaves the same everywhere.
+
+| Patch | Does | Parameters |
+|---|---|---|
+| `thru` | passes everything unchanged | none |
+| `set_channel` | changes the channel | `channel` |
+| `to_cc` | turns a control into a CC | `cc`, `channel` |
+| `to_note` | turns a switch into a note | `note`, `channel`, `velocity` |
+
+### Several devices
+An input or an output accepts a list:
+
+```toml
+[[routes]]
+from = ["keyboard", "pads"]
+use = "chord"
+to = ["synth", "module"]
+```
+
+This is not the same as writing two routes. Each route has its own copy of the patch, whereas the devices of a list share one. Nodes without memory give the same result either way, but an arpeggiator would not:
+
+| | C held on one keyboard, E on the other |
+|---|---|
+| Two routes | two arpeggios, one per keyboard |
+| One route with a list | a single C-E arpeggio |
+
+To treat two devices *differently*, write a patch with two inputs.
+
+- Every device of a list must match the type of the input. The same name twice is an error.
+- A note held on two keyboards stops when the last one releases it.
+- When two knobs feed one input, the last one moved wins.
+- A parameter follows a single control, never a list.
+
+## Scenes
+Scenes are optional. Routes written outside a scene are always active; those of a scene are active only while it is selected. `start` names the first scene, and is only needed when there are scenes.
+
+```toml
+start = "verse"
+
+[[routes]]                    # always active
+from = "keyboard"
+to = "piano"
+
+[[scenes.verse.routes]]       # only in "verse"
+from = "pads"
+use = "chord"
+to = "synth"
+
+[[scenes.chorus.routes]]      # only in "chorus"
+from = "pads"
+to = "synth"
+```
+
+When the scene changes:
+
+| | What happens |
+|---|---|
+| Routes outside scenes | continue without interruption |
+| Patches of the old scene | stop, and receive nothing new |
+| Patches of the new scene | start afresh, even if the old scene used the same patch |
+| A key still held | the note continues, and its release follows the old route |
+| A sustain pedal still held | same rule, so that the old synthesizer is not left sustaining |
+| Positions of controls | kept: a parameter takes the known position at once |
+| Messages | the change itself sends none |
+
+To keep a patch running across scenes, put its route outside them.
+
+## Decided for later
+- **Changing scenes** from a switch, a Program Change or the web UI, with a `[controls]` section.
+- **Sending settings when a scene starts**, such as a program for the synthesizer.
+- **Intermediate points**: naming a point in a patch so that several flows share the nodes before it. Copying those nodes gives the same result today. It will not with nodes that have memory or randomness, and the engine will then need to run them only once. Existing patches will stay valid.
+- **Durations and tempo**, which have no natural maximum and so do not fit in 0..1. To be settled with the first node that needs one.
+
+## Not discussed yet
+- Whether a potentiometer, which is `numeric`, can drive a `selector`. With the single automatic conversion above, it cannot.
+- Whether a parameter without a default can follow a control, whose position may be unknown at startup.
+- In which order routes outside scenes run compared with those of the scene.
