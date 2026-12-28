@@ -1,4 +1,4 @@
-//! MIDI messages as they travel along a route.
+//! MIDI messages as they travel along a flow.
 
 /// Channels are 1 to 16, data values 0 to 127.
 #[derive(Clone, Debug, PartialEq, Eq)]

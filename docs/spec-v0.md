@@ -1,7 +1,7 @@
 # v0 specification
 
 ## Scope
-A command-line engine reading `hardware.toml` and `patch.toml`. No web UI, Lua, clock, `[controls]`, DIN or scene switching.
+A command-line engine reading `hardware.toml`, `setup.toml` and the patches it uses. No web UI, Lua, clock, `[controls]`, DIN or scene switching.
 
 Four use cases (see `examples/`):
 
@@ -14,7 +14,7 @@ Four use cases (see `examples/`):
 CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kept 30 days. It targets Raspberry Pi OS 64-bit, Bookworm or later. The package holds the binary and the examples.
 
 ## Command line
-- `midiweaver check <dir>`: validate the configuration, report file, line and reason.
+- `midiweaver check <dir>`: validate the configuration, report file, line and reason. Warnings do not make it invalid; `run` prints them too.
 - `midiweaver run <dir>`: run. `--log-events` prints events outside the real-time path.
 - `midiweaver ports`: list MIDI ports.
 - `midiweaver latency <send to> <receive from>`: send 1000 probe messages to a port and time their return on another, to measure the engine through a loopback ([pi-test.md](pi-test.md)).
@@ -32,13 +32,31 @@ An unknown key, node or input name is an error.
 
 Optional `panic = "<switch name>"` at top level.
 
-## patch.toml
-`start = "<scene>"`, then `[[scenes.<scene>.routes]]` with `from`, optional `through` (node list) and `to`. v0 accepts exactly one scene. Each route receives its own copy of each event; routes run in file order.
+## setup.toml
+`[[routes]]` connects devices through a patch. [patches.md](patches.md) explains the model. Keys:
+- `use`: the name of a patch, `thru` by default.
+- `inputs` and `outputs`: a table from each input or output of the patch to a name of `hardware.toml`, or to a list of names without duplicates.
+- `from` replaces `inputs` when the patch has a single input; `to` replaces `outputs` when it has a single output.
+- `params`: values for the parameters of the patch.
+
+Routes can also belong to a scene, `[[scenes.<scene>.routes]]`; `start = "<scene>"` is then required. v0 accepts at most one scene. Routes outside scenes run first, then those of the scene, each group in file order; within a route, flows run in file order. Each flow receives its own copy of each event.
+
+## patches/&lt;name&gt;.toml
+A patch name contains letters, digits, `-` and `_`. `thru`, `set_channel`, `to_cc` and `to_note` are built in, and a file with one of these names is an error. Only the patches that a route uses are read.
+
+- `[inputs]`: `<name> = "<type>"` or `{ type = "<type>", optional = true }`. Types: `midi`, `numeric` (accepts an adc or a switch, read as 0 or 1), `on_off` (a switch).
+- `[outputs]`: the same, with the type `midi` only.
+- `[params]`: `<name> = { type = "<type>", default = <value> }`. Types: `numeric` 0..1, `channel` 1..16, `note` and `cc` 0..127, `intervals`, and `selector`, which has `options`, a list of values, and whose value is a position in it, from 0. `numeric` and `selector` must have a `default`; a route must give a value to parameters without one.
+- `[[flows]]`: `from` (an input of the patch), optional `through` (node list) and `to` (an output of the patch).
+
+In a node, `"$name"` stands for the value of a parameter of the type the key takes. It can replace `channel`, `note`, `cc`, `velocity` and `intervals`, and elements of `channels`, of the `cc` list and of `out`. Every option of a selector must fit.
+
+Every input and output that is not optional must be connected. Flows with an unconnected end are ignored, but a route needs at least one flow. An input, output or parameter that no flow uses gives a warning.
 
 ## Value types
-Every value on a route has a type: on/off (switch), numeric 0..1 (adc), numeric -1..1, selector 0..n, relative (encoder), trigger (no released state), note, other MIDI. In v0, no input or node uses numeric -1..1, selector, relative or trigger yet.
+Every value in a flow has a type: on/off (switch), numeric 0..1 (adc), numeric -1..1, selector 0..n, relative (encoder), trigger (no released state), note, other MIDI. In v0, no input or node uses numeric -1..1, selector, relative or trigger yet.
 
-A node accepts some types and passes the others unchanged. It is a load error if a node can never receive a type it accepts, if a route lets nothing through, or if a route ends with something other than MIDI.
+A node accepts some types and passes the others unchanged. It is a load error if a node can never receive a type it accepts, if a flow lets nothing through, or if a flow ends with something other than MIDI.
 
 ## Nodes
 Only `filter` drops by choice.
@@ -60,11 +78,11 @@ As a result, `range`, `to_cc` and `to_note` on a MIDI source are load errors, an
 - At startup each pot sends its position. Switches send nothing.
 - Debounce: a switch change is sent at once, further changes are ignored for `debounce_ms`, then the current state is sent if it differs.
 - A switch is closed = 1, open = 0 for `range` and `to_cc`.
-- The `panic` switch triggers panic when it closes, then its routes run as usual.
+- The `panic` switch triggers panic when it closes, then its flows run as usual.
 - Note on with velocity 0 is a note off. A generated note on has velocity 1 or more.
-- Notes are counted per (output, channel, note) by holder, a holder being one route and the key it received (channel and note): every note on is forwarded, a repeated one from the same holder counts once, and a note off is sent only when no holder is left. A note off nobody holds is therefore forwarded.
+- Notes are counted per (output, channel, note) by holder, a holder being one flow, one device and the key it received (channel and note): every note on is forwarded, a repeated one from the same holder counts once, and a note off is sent only when no holder is left. A note off nobody holds is therefore forwarded.
 - A note off follows the same transformations as its note on.
-- SysEx, system common and real-time messages pass through routes without `filter`. Incoming Active Sensing is never forwarded.
+- SysEx, system common and real-time messages pass through flows without `filter`. Incoming Active Sensing is never forwarded.
 - Panic: note off for all tracked notes, then CC 64 = 0 and CC 123 = 0 on every channel used since startup, for each output. It also runs when the engine stops.
 - A device missing at startup is not an error: warn, and connect it when it appears. An ambiguous match at startup is an error; on reconnection it is logged and that device stays disconnected.
 - Device unplugged: release the notes it started, and send CC 64 = 0 where it held the sustain pedal and no other input does. Reconnect automatically.

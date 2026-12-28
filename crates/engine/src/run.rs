@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use midiweaver_core::config::{self, Config};
+use midiweaver_core::config::Config;
 use midiweaver_core::router::Router;
 use midiweaver_io::midi::Alsa;
 use midiweaver_io::{expander, spi};
@@ -24,14 +24,8 @@ const SCAN: Duration = Duration::from_millis(500);
 const SAMPLE: Duration = Duration::from_millis(2);
 
 pub fn run(dir: &Path, log_events: bool) -> ExitCode {
-    let config = match config::load(dir) {
-        Ok(config) => config,
-        Err(errors) => {
-            for error in errors {
-                eprintln!("{error}");
-            }
-            return ExitCode::FAILURE;
-        }
+    let Some(config) = crate::load(dir) else {
+        return ExitCode::FAILURE;
     };
     match start(&config, log_events) {
         Ok(()) => ExitCode::SUCCESS,

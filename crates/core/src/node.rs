@@ -1,4 +1,4 @@
-//! The nodes of a route, applied to one signal at a time.
+//! The nodes of a flow, applied to one signal at a time.
 
 use std::borrow::Cow;
 

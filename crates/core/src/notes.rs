@@ -7,11 +7,11 @@ use crate::router::PortId;
 const SUSTAIN: u8 = 64;
 const ALL_NOTES_OFF: u8 = 123;
 
-/// The key that started a note, as seen by one route.
+/// The key that started a note, as seen by one flow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Source {
     pub input: PortId,
-    pub route: usize,
+    pub flow: usize,
     /// Channel and note before the nodes.
     pub key: (u8, u8),
 }

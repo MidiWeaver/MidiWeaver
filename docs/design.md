@@ -16,9 +16,9 @@
 - Raspberry Pi OS Lite 64-bit. Goal: under 20 s boot, under 2 ms processing at p99 (excluding transport).
 
 ## Setups, routes and patches
-Agreed, not implemented. [patches.md](patches.md) explains the format and its reasons. In short:
+Partly implemented (step 1 below). [patches.md](patches.md) explains the format and its reasons. In short:
 
-- Three files: `hardware.toml` (what is connected), `patches/*.toml` (reusable transformations that name no device) and `setup.toml` (routes and scenes), which replaces `patch.toml`.
+- Three files: `hardware.toml` (what is connected), `patches/*.toml` (reusable transformations that name no device) and `setup.toml` (routes and scenes).
 - A patch declares a contract: typed inputs, outputs and parameters. It contains flows, which chain nodes.
 - A route connects inputs to outputs through a patch, `thru` by default. System patches are built in.
 - A CC can be named as a control, to feed an input, to set a parameter live, or both.
@@ -26,12 +26,11 @@ Agreed, not implemented. [patches.md](patches.md) explains the format and its re
 - Scenes are optional; routes outside scenes are always active.
 
 Consequences for the engine:
-- With the nodes that exist today, each route becomes at load time one or more of the routes the engine already runs, so fixed parameters cost nothing in the real-time path.
-- Notes are counted per holder; with several devices on one input, the holder must include the device.
+- With the nodes that exist today, each route becomes at load time one flow per pair of devices, so fixed parameters cost nothing in the real-time path.
 - Live parameters are new: the engine must keep, for each held key, the settings its note on had.
 
 Steps, each in its own pull request, the format changes needing the maintainer's agreement first:
-1. The new format: `setup.toml`, contracts with fixed parameters, system patches, lists.
+1. Done. The new format: `setup.toml`, contracts with fixed parameters, system patches, lists.
 2. CCs as inputs.
 3. Live parameters.
 4. Several scenes, with `[controls]` to switch them.

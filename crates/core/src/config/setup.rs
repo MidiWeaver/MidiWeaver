@@ -1,0 +1,381 @@
+//! `setup.toml`: the routes, which connect the hardware through patches.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use serde::Deserialize;
+use toml::{Spanned, Value};
+
+use super::Library;
+use super::fields::{Problem, Problems, RawTable};
+use super::hardware::{Input, Names};
+use super::node::Node;
+use super::patch::{Patch, Port, PortType};
+
+/// What the engine runs: each flow of each patch, between two devices.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setup {
+    /// In the order they run.
+    pub flows: Vec<Flow>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Flow {
+    pub from: String,
+    pub through: Vec<Node>,
+    pub to: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSetup {
+    start: Option<Spanned<String>>,
+    #[serde(default)]
+    routes: Vec<Spanned<RawRoute>>,
+    #[serde(default)]
+    scenes: BTreeMap<Spanned<String>, RawScene>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawScene {
+    routes: Vec<Spanned<RawRoute>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRoute {
+    r#use: Option<Spanned<String>>,
+    from: Option<Spanned<Value>>,
+    to: Option<Spanned<Value>>,
+    inputs: Option<Spanned<RawTable>>,
+    outputs: Option<Spanned<RawTable>>,
+    #[serde(default)]
+    params: RawTable,
+}
+
+/// `names` is `None` when `hardware.toml` could not be read: the checks that
+/// depend on it are then skipped.
+pub(super) fn parse(
+    text: &str,
+    names: Option<&Names>,
+    library: &mut Library,
+    problems: &mut Problems,
+) -> Option<Setup> {
+    let raw: RawSetup = super::deserialize(text, problems)?;
+
+    let mut scenes: Vec<_> = raw.scenes.into_iter().collect();
+    scenes.sort_by_key(|(name, _)| name.span().start);
+    match (&raw.start, scenes.first()) {
+        (Some(start), _) if !scenes.iter().any(|(name, _)| name == start) => problems.add(
+            start.span(),
+            format!("start: unknown scene `{}`", start.get_ref()),
+        ),
+        (None, Some((name, _))) => problems.add(
+            name.span(),
+            format!(
+                "scene `{}`: `start` must name the first scene",
+                name.get_ref()
+            ),
+        ),
+        (None, None) if raw.routes.is_empty() => problems.errors.push(Problem {
+            span: None,
+            reason: "no route".into(),
+        }),
+        _ => {}
+    }
+    for (name, _) in scenes.iter().skip(1) {
+        problems.add(
+            name.span(),
+            format!(
+                "scene `{}`: only one scene is supported for now",
+                name.get_ref()
+            ),
+        );
+    }
+
+    // The routes that are always active run first.
+    let mut routes = raw.routes;
+    for (name, scene) in scenes {
+        if scene.routes.is_empty() {
+            problems.add(name.span(), format!("scene `{}`: no route", name.get_ref()));
+        }
+        routes.extend(scene.routes);
+    }
+    let mut flows = Vec::new();
+    for raw in routes {
+        flows.extend(route(raw, names, library, problems).unwrap_or_default());
+    }
+    Some(Setup { flows })
+}
+
+fn route(
+    raw: Spanned<RawRoute>,
+    names: Option<&Names>,
+    library: &mut Library,
+    problems: &mut Problems,
+) -> Option<Vec<Flow>> {
+    let span = raw.span();
+    let raw = raw.into_inner();
+    let (name, name_span) = raw.r#use.map_or_else(
+        || ("thru".into(), span.clone()),
+        |name| (name.get_ref().clone(), name.span()),
+    );
+    let patch = match library.get(&name) {
+        Ok(patch) => patch?,
+        Err(reason) => {
+            problems.add(name_span, reason);
+            return None;
+        }
+    };
+
+    let before = problems.errors.len();
+    let mut ends = |side: &Side, ports, short, long| {
+        let ends = Ends {
+            side,
+            patch: &name,
+            ports,
+            route: span.clone(),
+        };
+        ends.connect(short, long, problems)
+    };
+    let inputs = ends(
+        &Side {
+            what: "input",
+            short: "from",
+            long: "inputs",
+            find: &|name| find_input(names, name),
+        },
+        &patch.inputs,
+        raw.from,
+        raw.inputs,
+    );
+    let outputs = ends(
+        &Side {
+            what: "output",
+            short: "to",
+            long: "outputs",
+            find: &|name| find_output(names, name),
+        },
+        &patch.outputs,
+        raw.to,
+        raw.outputs,
+    );
+    let values = values(patch, &name, raw.params, &span, problems);
+    if problems.errors.len() > before {
+        return None;
+    }
+
+    let mut flows = Vec::new();
+    for flow in patch.instantiate(&values, problems) {
+        // An optional port may be left unconnected.
+        let ends = inputs.get(flow.from).zip(outputs.get(flow.to));
+        let Some((sources, destinations)) = ends else {
+            continue;
+        };
+        for to in destinations {
+            for from in sources {
+                flows.push(Flow {
+                    from: from.clone(),
+                    through: flow.through.clone(),
+                    to: to.clone(),
+                });
+            }
+        }
+    }
+    if flows.is_empty() {
+        let reason = format!("no flow of patch `{name}` is connected at both ends");
+        problems.add(span, reason);
+    }
+    Some(flows)
+}
+
+/// What `hardware.toml` says of a name.
+enum Found {
+    Unknown,
+    /// `None` when its type is not known, because its definition is wrong.
+    Known(Option<PortType>),
+}
+
+fn find_input(names: Option<&Names>, name: &str) -> Found {
+    let Some(names) = names else {
+        return Found::Known(None);
+    };
+    names.inputs.get(name).map_or(Found::Unknown, |input| {
+        let types = input.as_ref().map(Input::produces);
+        Found::Known(types.and_then(PortType::of))
+    })
+}
+
+fn find_output(names: Option<&Names>, name: &str) -> Found {
+    match names {
+        Some(names) if !names.outputs.contains_key(name) => Found::Unknown,
+        _ => Found::Known(Some(PortType::Midi)),
+    }
+}
+
+/// How the inputs or the outputs of a route are written.
+struct Side<'a> {
+    what: &'static str,
+    short: &'static str,
+    long: &'static str,
+    find: &'a dyn Fn(&str) -> Found,
+}
+
+struct Ends<'a> {
+    side: &'a Side<'a>,
+    patch: &'a str,
+    ports: &'a BTreeMap<String, Port>,
+    route: Range<usize>,
+}
+
+impl Ends<'_> {
+    /// The devices connected to each port of the patch.
+    fn connect(
+        &self,
+        short: Option<Spanned<Value>>,
+        long: Option<Spanned<RawTable>>,
+        problems: &mut Problems,
+    ) -> BTreeMap<String, Vec<String>> {
+        let Side {
+            what,
+            short: short_key,
+            long: long_key,
+            ..
+        } = self.side;
+        let patch = self.patch;
+        let only = match self.ports.iter().next() {
+            Some((name, _)) if self.ports.len() == 1 => Some(name),
+            _ => None,
+        };
+        let mut connected = BTreeMap::new();
+        match (short, long) {
+            (Some(short), Some(_)) => {
+                let reason = format!("`{short_key}` and `{long_key}` cannot be used together");
+                problems.add(short.span(), reason);
+                return connected;
+            }
+            (Some(short), None) => {
+                let Some(name) = only else {
+                    let reason = format!("patch `{patch}` has several {what}s: use `{long_key}`");
+                    problems.add(short.span(), reason);
+                    return connected;
+                };
+                connected.insert(
+                    name.clone(),
+                    self.devices(short_key, name, &short, problems),
+                );
+            }
+            (None, Some(long)) => {
+                for (name, value) in long.into_inner() {
+                    let port = name.get_ref();
+                    if self.ports.contains_key(port) {
+                        let devices = self.devices(port, port, &value, problems);
+                        connected.insert(name.into_inner(), devices);
+                    } else {
+                        let reason = format!("patch `{patch}` has no {what} `{port}`");
+                        problems.add(name.span(), reason);
+                    }
+                }
+            }
+            (None, None) => {}
+        }
+        for (name, port) in self.ports {
+            if !port.optional && !connected.contains_key(name) {
+                let reason = if only.is_some() {
+                    format!("missing key `{short_key}`")
+                } else {
+                    format!("{what} `{name}` of patch `{patch}` is not connected")
+                };
+                problems.add(self.route.clone(), reason);
+            }
+        }
+        connected
+    }
+
+    /// One name or a list of names. `key` is where they are written.
+    fn devices(
+        &self,
+        key: &str,
+        port: &str,
+        value: &Spanned<Value>,
+        problems: &mut Problems,
+    ) -> Vec<String> {
+        let what = self.side.what;
+        let names: Option<Vec<String>> = match value.get_ref() {
+            Value::String(name) => Some(vec![name.clone()]),
+            Value::Array(items) if !items.is_empty() => items
+                .iter()
+                .map(|item| item.as_str().map(str::to_owned))
+                .collect(),
+            _ => None,
+        };
+        let Some(names) = names else {
+            let reason = format!("`{key}` must be the name of an {what} or a list of names");
+            problems.add(value.span(), reason);
+            return Vec::new();
+        };
+        for (i, name) in names.iter().enumerate() {
+            if names[..i].contains(name) {
+                problems.add(value.span(), format!("`{key}` contains `{name}` twice"));
+                continue;
+            }
+            let expected = self.ports[port].kind;
+            match (self.side.find)(name) {
+                Found::Unknown => problems.add(value.span(), format!("unknown {what} `{name}`")),
+                Found::Known(Some(kind)) if !expected.accepts(kind) => {
+                    let reason = format!(
+                        "{what} `{port}` of patch `{}` expects {}, but `{name}` is {}",
+                        self.patch,
+                        expected.name(),
+                        kind.name()
+                    );
+                    problems.add(value.span(), reason);
+                }
+                Found::Known(_) => {}
+            }
+        }
+        names
+    }
+}
+
+/// A value for each parameter of the patch.
+fn values(
+    patch: &Patch,
+    name: &str,
+    given: RawTable,
+    route: &Range<usize>,
+    problems: &mut Problems,
+) -> BTreeMap<String, Value> {
+    let mut values = BTreeMap::new();
+    for (key, value) in given {
+        let Some(param) = patch.params.get(key.get_ref()) else {
+            let reason = format!("patch `{name}` has no parameter `{}`", key.get_ref());
+            problems.add(key.span(), reason);
+            continue;
+        };
+        if let Err(expected) = param.check(value.get_ref()) {
+            let reason = format!(
+                "parameter `{}` of patch `{name}` must be {expected}",
+                key.get_ref()
+            );
+            problems.add(value.span(), reason);
+        }
+        values.insert(key.into_inner(), value.into_inner());
+    }
+    for (key, param) in &patch.params {
+        if values.contains_key(key) {
+            continue;
+        }
+        match &param.default {
+            Some(default) => {
+                values.insert(key.clone(), default.clone());
+            }
+            None => problems.add(
+                route.clone(),
+                format!("parameter `{key}` of patch `{name}` needs a value"),
+            ),
+        }
+    }
+    values
+}

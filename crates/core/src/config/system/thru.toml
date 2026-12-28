@@ -1,0 +1,10 @@
+# Passes everything unchanged.
+[inputs]
+in = "midi"
+
+[outputs]
+out = "midi"
+
+[[flows]]
+from = "in"
+to = "out"

@@ -1,24 +1,33 @@
-//! Loading and validation of `hardware.toml` and `patch.toml`.
+//! Loading and validation of `hardware.toml`, `setup.toml` and the patches.
 
 mod fields;
 mod hardware;
+mod node;
+mod params;
 mod patch;
+mod setup;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 
 use fields::{Problem, Problems};
 pub use hardware::{Bank, Hardware, Input, Output, SpiBus, SwitchChip, SwitchPin, UsbKeys};
-pub use patch::{MessageType, Node, Patch, Route};
+pub use node::{MessageType, Node};
+use patch::{Patch, SYSTEM};
+pub use setup::{Flow, Setup};
 
 /// A complete, valid configuration.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub hardware: Hardware,
-    pub patch: Patch,
+    pub setup: Setup,
+    /// Probable mistakes, which do not prevent running.
+    pub warnings: Vec<ConfigError>,
 }
 
 /// One problem in a configuration file.
@@ -45,47 +54,145 @@ impl std::error::Error for ConfigError {}
 /// Reads and validates the configuration in `dir`.
 ///
 /// # Errors
-/// Returns every problem found, by file and line.
+/// Returns every error found, by file and line. Warnings are only given with a
+/// valid configuration.
 pub fn load(dir: &Path) -> Result<Config, Vec<ConfigError>> {
-    let mut errors = Vec::new();
+    let mut report = Report::default();
 
-    let names = read(&dir.join("hardware.toml"), &mut errors, hardware::parse);
-    let patch = read(&dir.join("patch.toml"), &mut errors, |text, problems| {
-        patch::parse(text, names.as_ref(), problems)
+    let names = read(&dir.join("hardware.toml"), &mut report, hardware::parse);
+    let mut library = Library::new(dir);
+    let setup = read(&dir.join("setup.toml"), &mut report, |text, problems| {
+        setup::parse(text, names.as_ref(), &mut library, problems)
     });
+    report.append(library.report);
+    let Report { errors, warnings } = report;
 
-    match (names.and_then(hardware::Names::complete), patch) {
-        (Some(hardware), Some(patch)) if errors.is_empty() => Ok(Config { hardware, patch }),
+    match (names.and_then(hardware::Names::complete), setup) {
+        (Some(hardware), Some(setup)) if errors.is_empty() => Ok(Config {
+            hardware,
+            setup,
+            warnings,
+        }),
         _ => Err(errors),
+    }
+}
+
+#[derive(Default)]
+struct Report {
+    errors: Vec<ConfigError>,
+    warnings: Vec<ConfigError>,
+}
+
+impl Report {
+    fn append(&mut self, mut other: Self) {
+        self.errors.append(&mut other.errors);
+        self.warnings.append(&mut other.warnings);
+    }
+}
+
+/// The patches used by the routes, each read once.
+struct Library {
+    dir: PathBuf,
+    /// `None` for a patch with problems, which are in `report`.
+    patches: BTreeMap<String, Option<Patch>>,
+    report: Report,
+}
+
+impl Library {
+    fn new(dir: &Path) -> Self {
+        let mut library = Self {
+            dir: dir.join("patches"),
+            patches: BTreeMap::new(),
+            report: Report::default(),
+        };
+        for (name, text) in SYSTEM {
+            let file = library.file(name);
+            if file.exists() {
+                library.report.errors.push(ConfigError {
+                    file: file.clone(),
+                    line: None,
+                    reason: format!("`{name}` is the name of a system patch: rename this file"),
+                });
+            }
+            let patch = check(&file, text, &mut library.report, patch::parse);
+            library.patches.insert(name.into(), patch);
+        }
+        library
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.dir.join(format!("{name}.toml"))
+    }
+
+    /// `None` if the patch has problems, or why there is no such patch.
+    fn get(&mut self, name: &str) -> Result<Option<&Patch>, String> {
+        if !self.patches.contains_key(name) {
+            let allowed = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+            if name.is_empty() || !name.chars().all(allowed) {
+                return Err(format!(
+                    "wrong patch name `{name}`: use letters, digits, `-` and `_`"
+                ));
+            }
+            let file = self.file(name);
+            let patch = match fs::read_to_string(&file) {
+                Ok(text) => check(&file, &text, &mut self.report, patch::parse),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    return Err(format!(
+                        "unknown patch `{name}`: there is no patches/{name}.toml"
+                    ));
+                }
+                Err(error) => {
+                    self.report.errors.push(unreadable(&file, &error));
+                    None
+                }
+            };
+            self.patches.insert(name.into(), patch);
+        }
+        Ok(self.patches.get(name).and_then(Option::as_ref))
+    }
+}
+
+fn unreadable(path: &Path, error: &io::Error) -> ConfigError {
+    ConfigError {
+        file: path.to_owned(),
+        line: None,
+        reason: format!("cannot read the file: {error}"),
     }
 }
 
 fn read<T>(
     path: &Path,
-    errors: &mut Vec<ConfigError>,
+    report: &mut Report,
     parse: impl FnOnce(&str, &mut Problems) -> Option<T>,
 ) -> Option<T> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
+    match fs::read_to_string(path) {
+        Ok(text) => check(path, &text, report, parse),
         Err(error) => {
-            errors.push(ConfigError {
-                file: path.to_owned(),
-                line: None,
-                reason: format!("cannot read the file: {error}"),
-            });
-            return None;
+            report.errors.push(unreadable(path, &error));
+            None
         }
-    };
+    }
+}
+
+/// Parses `text`, the content of `path`, and gives each problem its line.
+fn check<T>(
+    path: &Path,
+    text: &str,
+    report: &mut Report,
+    parse: impl FnOnce(&str, &mut Problems) -> Option<T>,
+) -> Option<T> {
     let mut problems = Problems::default();
-    let result = parse(&text, &mut problems);
-    problems
-        .0
-        .sort_by_key(|problem| problem.span.as_ref().map(|span| span.start));
-    errors.extend(problems.0.into_iter().map(|problem| ConfigError {
-        file: path.to_owned(),
-        line: problem.span.map(|span| line_of(&text, span.start)),
-        reason: problem.reason,
-    }));
+    let result = parse(text, &mut problems);
+    let located = |mut problems: Vec<Problem>| {
+        problems.sort_by_key(|problem| problem.span.as_ref().map(|span| span.start));
+        problems.into_iter().map(|problem| ConfigError {
+            file: path.to_owned(),
+            line: problem.span.map(|span| line_of(text, span.start)),
+            reason: problem.reason,
+        })
+    };
+    report.errors.extend(located(problems.errors));
+    report.warnings.extend(located(problems.warnings));
     result
 }
 
@@ -97,7 +204,7 @@ fn line_of(text: &str, offset: usize) -> usize {
 fn deserialize<T: DeserializeOwned>(text: &str, problems: &mut Problems) -> Option<T> {
     toml::from_str(text)
         .map_err(|error| {
-            problems.0.push(Problem {
+            problems.errors.push(Problem {
                 span: error.span(),
                 reason: error.message().to_owned(),
             });

@@ -23,7 +23,7 @@ aseqdump -p "name of the device"
 ```
 
 ## Run
-Create a folder with `hardware.toml` and `patch.toml`, for instance from an example:
+Create a folder with `hardware.toml`, `setup.toml` and, if needed, a `patches` folder ([patches.md](patches.md)), for instance from an example:
 
 ```sh
 cp -r /usr/share/doc/midiweaver/examples/01-merge ~/merge

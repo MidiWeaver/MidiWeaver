@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 
-use midiweaver_core::config::{self, Config, Node, Route};
+use midiweaver_core::config::{self, Config, Flow, Node};
 use midiweaver_core::midi::Message;
 use midiweaver_core::router::Router;
 use proptest::prelude::*;
@@ -24,7 +24,7 @@ fn config() -> Config {
     for name in INPUTS {
         config.hardware.inputs.insert(name.into(), keyboard.clone());
     }
-    let route = |from: &str, through| Route {
+    let flow = |from: &str, through| Flow {
         from: from.into(),
         through,
         to: "synth".into(),
@@ -32,10 +32,10 @@ fn config() -> Config {
     let chord = |intervals: &[i8]| Node::Chord {
         intervals: intervals.to_vec(),
     };
-    config.patch.routes = vec![
-        route("a", vec![chord(&CHORD_A)]),
-        route("a", vec![]),
-        route("b", vec![Node::SetChannel { channel: 1 }, chord(&CHORD_B)]),
+    config.setup.flows = vec![
+        flow("a", vec![chord(&CHORD_A)]),
+        flow("a", vec![]),
+        flow("b", vec![Node::SetChannel { channel: 1 }, chord(&CHORD_B)]),
     ];
     config
 }

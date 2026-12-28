@@ -1,0 +1,15 @@
+# Turns a control into a CC.
+[inputs]
+in = "numeric"
+
+[outputs]
+out = "midi"
+
+[params]
+cc = { type = "cc" }
+channel = { type = "channel" }
+
+[[flows]]
+from = "in"
+through = [{ node = "to_cc", cc = "$cc", channel = "$channel" }]
+to = "out"

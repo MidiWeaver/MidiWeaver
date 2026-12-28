@@ -1,0 +1,14 @@
+# Changes the channel.
+[inputs]
+in = "midi"
+
+[outputs]
+out = "midi"
+
+[params]
+channel = { type = "channel" }
+
+[[flows]]
+from = "in"
+through = [{ node = "set_channel", channel = "$channel" }]
+to = "out"

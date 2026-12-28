@@ -1,0 +1,4 @@
+[[routes]]
+use = "merge"
+inputs = { keys = "keyboard", controls = "controller" }
+outputs = { out = "synth" }

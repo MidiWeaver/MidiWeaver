@@ -1,0 +1,20 @@
+# Merges a keyboard and the knobs of a controller into one channel.
+[inputs]
+keys = "midi"
+controls = "midi"
+
+[outputs]
+out = "midi"
+
+[params]
+channel = { type = "channel", default = 1 }
+
+[[flows]]
+from = "keys"
+through = [{ node = "set_channel", channel = "$channel" }]
+to = "out"
+
+[[flows]]
+from = "controls"
+through = [{ node = "filter", type = "cc" }, { node = "set_channel", channel = "$channel" }]
+to = "out"

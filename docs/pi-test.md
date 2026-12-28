@@ -84,4 +84,4 @@ For each model, please report:
 | Pi 4 | | | | | |
 | Pi 5 | | | | | |
 
-With a problem, send the output of `midiweaver ports` and of `run --log-events`, the two TOML files, and `uname -r`.
+With a problem, send the output of `midiweaver ports` and of `run --log-events`, your TOML files, and `uname -r`.
