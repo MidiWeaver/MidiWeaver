@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::time::Duration;
 
 use midiweaver_core::config::{self, Config, Node, Route};
 use midiweaver_core::midi::Message;
@@ -116,7 +117,7 @@ proptest! {
 
     #[test]
     fn the_synth_plays_what_is_held(ops in prop::collection::vec(op(), 0..60)) {
-        let mut router = Router::new(&config()).unwrap();
+        let mut router = Router::new(&config());
         let mut keys = BTreeSet::new();
         let mut synth = BTreeSet::new();
         // Releasing every possible key at the end must silence the synth.
@@ -156,5 +157,74 @@ proptest! {
             prop_assert_eq!(&synth, &expected(&keys), "after {:?}", op);
         }
         prop_assert!(synth.is_empty());
+    }
+}
+
+/// The potentiometer and the switch of the GPIO example.
+#[derive(Clone, Copy, Debug)]
+enum Physical {
+    Turn(u16),
+    Flip(bool),
+    Wait(u64),
+}
+
+fn physical() -> impl Strategy<Value = Physical> {
+    prop_oneof![
+        4 => prop_oneof![0..=1023u16, Just(0), Just(1023)].prop_map(Physical::Turn),
+        4 => any::<bool>().prop_map(Physical::Flip),
+        1 => (0..30u64).prop_map(Physical::Wait),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 1000, failure_persistence: None, ..ProptestConfig::default() })]
+
+    #[test]
+    fn the_synth_follows_the_controls(ops in prop::collection::vec(physical(), 0..60)) {
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/02-gpio");
+        let mut router = Router::new(&config::load(&example).unwrap());
+        let pot = router.input("pot").unwrap();
+        let button = router.input("button").unwrap();
+        let mut now = Duration::ZERO;
+        let (mut raw, mut closed) = (None, false);
+        let (mut sent_cc, mut sounding) = (None, false);
+        let mut send = |_, message: &Message| match *message {
+            Message::ControlChange { value, .. } => {
+                assert!(value <= 127);
+                sent_cc = Some(value);
+            }
+            Message::NoteOn { .. } => sounding = true,
+            Message::NoteOff { .. } => sounding = false,
+            _ => panic!("unexpected {message:?}"),
+        };
+
+        for op in ops {
+            now += Duration::from_millis(1);
+            match op {
+                Physical::Turn(position) => {
+                    raw = Some(position);
+                    router.adc(pot, position, &mut send);
+                }
+                Physical::Flip(state) => {
+                    closed = state;
+                    router.switch(button, state, now, &mut send);
+                }
+                Physical::Wait(millis) => now += Duration::from_millis(millis),
+            }
+            router.poll(now, &mut send);
+        }
+        while let Some(deadline) = router.next_deadline() {
+            router.poll(deadline, &mut send);
+        }
+
+        prop_assert_eq!(sounding, closed);
+        // Within the deadband of where the pot is, and exact at both ends.
+        if let (Some(raw), Some(value)) = (raw, sent_cc) {
+            let target = (f64::from(raw) / 1023.0 * 127.0).round();
+            prop_assert!((target - f64::from(value)).abs() <= 1.0, "{raw} sent {value}");
+            if raw == 0 || raw == 1023 {
+                prop_assert_eq!(f64::from(value), target);
+            }
+        }
     }
 }

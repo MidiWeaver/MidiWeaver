@@ -7,4 +7,5 @@ pub mod midi;
 mod node;
 mod notes;
 pub mod router;
+mod switch;
 pub mod value;

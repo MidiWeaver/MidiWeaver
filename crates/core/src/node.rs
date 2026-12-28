@@ -1,85 +1,109 @@
-//! The nodes of a route, applied to one message at a time.
+//! The nodes of a route, applied to one signal at a time.
 
 use std::borrow::Cow;
 
-use crate::config::{self, MessageType};
+use crate::config::{MessageType, Node};
 use crate::midi::Message;
 
+/// What travels between two nodes.
 #[derive(Debug)]
-pub(crate) enum Node {
-    Filter {
-        message: Option<MessageType>,
-        channels: Option<Vec<u8>>,
-        cc: Option<Vec<u8>>,
-    },
-    SetChannel(u8),
-    Chord(Vec<i8>),
+pub(crate) enum Signal<'a> {
+    Midi(Cow<'a, Message>),
+    /// A potentiometer position, 0 to 1.
+    Number(f64),
+    OnOff(bool),
 }
 
-impl Node {
-    /// The name of the node if it cannot run yet.
-    pub fn new(node: &config::Node) -> Result<Self, &'static str> {
-        match node {
-            config::Node::Filter {
-                message,
-                channels,
-                cc,
-            } => Ok(Self::Filter {
-                message: *message,
-                channels: channels.clone(),
-                cc: cc.clone(),
-            }),
-            config::Node::SetChannel { channel } => Ok(Self::SetChannel(*channel)),
-            config::Node::Range { .. } => Err("range"),
-            config::Node::ToCc { .. } => Err("to_cc"),
-            config::Node::ToNote { .. } => Err("to_note"),
-            config::Node::Chord { intervals } => Ok(Self::Chord(intervals.clone())),
+impl Signal<'_> {
+    /// `None` for MIDI, which is not a single value.
+    const fn number(&self) -> Option<f64> {
+        match self {
+            Self::Midi(_) => None,
+            Self::Number(value) => Some(*value),
+            Self::OnOff(closed) => Some(if *closed { 1.0 } else { 0.0 }),
         }
     }
+}
 
-    /// Passes each resulting message to `next`. Does not allocate: only channel
-    /// messages are copied.
-    pub fn apply<'a>(&self, mut message: Cow<'a, Message>, next: &mut dyn FnMut(Cow<'a, Message>)) {
-        match self {
-            Self::Filter {
-                message: kind,
-                channels,
-                cc,
-            } => {
-                if keeps(*kind, channels.as_deref(), cc.as_deref(), &message) {
-                    next(message);
-                }
-            }
-            Self::SetChannel(new) => {
-                if message.channel().is_some_and(|old| old != *new)
-                    && let Some(channel) = message.to_mut().channel_mut()
+/// Passes each result of `node` to `next`; a signal the node does not accept
+/// passes unchanged. Does not allocate: only channel messages are copied.
+pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Signal<'a>)) {
+    match node {
+        Node::Filter {
+            message,
+            channels,
+            cc,
+        } => match signal {
+            Signal::Midi(midi) if !keeps(*message, channels.as_deref(), cc.as_deref(), &midi) => {}
+            _ => next(signal),
+        },
+        Node::SetChannel { channel: new } => match signal {
+            Signal::Midi(mut midi) => {
+                if midi.channel().is_some_and(|old| old != *new)
+                    && let Some(channel) = midi.to_mut().channel_mut()
                 {
                     *channel = *new;
                 }
-                next(message);
+                next(Signal::Midi(midi));
             }
-            Self::Chord(intervals) => match *message {
-                Message::NoteOn { note, .. } | Message::NoteOff { note, .. } => {
-                    for &interval in intervals {
-                        // Results outside 0..=127 are dropped.
-                        let Some(shifted) = note.checked_add_signed(interval) else {
-                            continue;
-                        };
-                        if shifted > 127 {
-                            continue;
-                        }
-                        let mut copy = message.clone().into_owned();
-                        if let Message::NoteOn { note, .. } | Message::NoteOff { note, .. } =
-                            &mut copy
-                        {
-                            *note = shifted;
-                        }
-                        next(Cow::Owned(copy));
+            _ => next(signal),
+        },
+        Node::Range { out: [low, high] } => match signal.number() {
+            Some(value) => next(Signal::Number(low + value * (high - low))),
+            None => next(signal),
+        },
+        Node::ToCc { cc, channel } => match signal.number() {
+            Some(value) => next(Signal::Midi(Cow::Owned(Message::ControlChange {
+                channel: *channel,
+                number: *cc,
+                value: (value * 127.0).round().clamp(0.0, 127.0) as u8,
+            }))),
+            None => next(signal),
+        },
+        Node::ToNote {
+            note,
+            channel,
+            velocity,
+        } => match signal {
+            Signal::OnOff(closed) => {
+                let (channel, note) = (*channel, *note);
+                next(Signal::Midi(Cow::Owned(if closed {
+                    Message::NoteOn {
+                        channel,
+                        note,
+                        velocity: *velocity,
                     }
-                }
-                _ => next(message),
-            },
+                } else {
+                    Message::NoteOff {
+                        channel,
+                        note,
+                        velocity: 0,
+                    }
+                })));
+            }
+            _ => next(signal),
+        },
+        Node::Chord { intervals } => match signal {
+            Signal::Midi(midi) => chord(intervals, midi, &mut |midi| next(Signal::Midi(midi))),
+            _ => next(signal),
+        },
+    }
+}
+
+fn chord<'a>(intervals: &[i8], message: Cow<'a, Message>, next: &mut dyn FnMut(Cow<'a, Message>)) {
+    let (Message::NoteOn { note, .. } | Message::NoteOff { note, .. }) = *message else {
+        return next(message);
+    };
+    for &interval in intervals {
+        // Results outside 0..=127 are dropped.
+        let Some(shifted) = note.checked_add_signed(interval).filter(|n| *n <= 127) else {
+            continue;
+        };
+        let mut copy = message.clone().into_owned();
+        if let Message::NoteOn { note, .. } | Message::NoteOff { note, .. } = &mut copy {
+            *note = shifted;
         }
+        next(Cow::Owned(copy));
     }
 }
 

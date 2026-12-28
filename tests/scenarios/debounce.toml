@@ -1,0 +1,18 @@
+# A change is sent at once; bounces within 10 ms are ignored.
+config = "examples/02-gpio"
+events = [
+  { at = "0ms", from = "button", switch = 1 },
+  { at = "2ms", from = "button", switch = 0 },
+  { at = "4ms", from = "button", switch = 1 },
+  # Released during the 10 ms window: sent when it ends.
+  { at = "100ms", from = "button", switch = 1 },
+  { at = "200ms", from = "button", switch = 0 },
+  { at = "300ms", from = "button", switch = 1 },
+  { at = "303ms", from = "button", switch = 0 },
+]
+expect = [
+  { at = "0ms", to = "synth", note_on = [10, 36, 100] },
+  { at = "200ms", to = "synth", note_off = [10, 36, 0] },
+  { at = "300ms", to = "synth", note_on = [10, 36, 100] },
+  { at = "310ms", to = "synth", note_off = [10, 36, 0] },
+]

@@ -10,20 +10,11 @@ fn example(name: &str) -> config::Config {
 }
 
 #[test]
-fn nodes_are_refused_for_now() {
-    let error = Router::new(&example("02-gpio")).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "route from `pot`: node `to_cc` is not implemented yet"
-    );
-}
-
-#[test]
 fn each_route_gets_the_message() {
     let mut config = example("00-passthrough");
     let route = config.patch.routes[0].clone();
     config.patch.routes.push(route);
-    let mut router = Router::new(&config).unwrap();
+    let mut router = Router::new(&config);
 
     let mut count = 0;
     let clock = Message::RealTime(RealTime::Clock);
@@ -36,7 +27,7 @@ fn each_route_gets_the_message() {
 fn through(through: Vec<Node>, message: &Message) -> Option<Message> {
     let mut config = example("00-passthrough");
     config.patch.routes[0].through = through;
-    let mut router = Router::new(&config).unwrap();
+    let mut router = Router::new(&config);
 
     let mut sent = None;
     let input = router.input("keyboard").unwrap();

@@ -1,0 +1,24 @@
+# The default deadband is 4 raw units; both ends stay reachable.
+config = "examples/02-gpio"
+events = [
+  # The first reading is always sent.
+  { at = "0ms", from = "pot", adc = 512 },
+  # Moved by 3: ignored, although the CC value would change.
+  { at = "1ms", from = "pot", adc = 509 },
+  { at = "2ms", from = "pot", adc = 508 },
+  { at = "3ms", from = "pot", adc = 7 },
+  # Moved by 3 only, but reaches the end.
+  { at = "4ms", from = "pot", adc = 4 },
+  # Noise at the end of the travel.
+  { at = "5ms", from = "pot", adc = 5 },
+  { at = "6ms", from = "pot", adc = 1018 },
+  { at = "7ms", from = "pot", adc = 1021 },
+]
+expect = [
+  { at = "0ms", to = "synth", cc = [1, 91, 64] },
+  { at = "2ms", to = "synth", cc = [1, 91, 63] },
+  { at = "3ms", to = "synth", cc = [1, 91, 1] },
+  { at = "4ms", to = "synth", cc = [1, 91, 0] },
+  { at = "6ms", to = "synth", cc = [1, 91, 126] },
+  { at = "7ms", to = "synth", cc = [1, 91, 127] },
+]

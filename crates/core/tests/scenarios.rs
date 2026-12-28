@@ -2,10 +2,11 @@
 
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 use midiweaver_core::config;
 use midiweaver_core::midi::{Message, RealTime};
-use midiweaver_core::router::Router;
+use midiweaver_core::router::{PortId, Router};
 use serde::Deserialize;
 use toml::{Table, Value};
 
@@ -22,6 +23,8 @@ type Sent = (u64, String, Message);
 
 enum Action {
     Receive(String, Message),
+    Adc(String, u16),
+    Switch(String, bool),
     Unplug(String),
     Panic,
 }
@@ -52,6 +55,21 @@ fn input_event(mut table: Table) -> (u64, Action) {
         let port = text(&mut table, "from");
         assert!(table.is_empty(), "unplug only takes `from`: {table:?}");
         return (at, Action::Unplug(port));
+    }
+    if let Some(value) = table.remove("adc") {
+        let raw = value.as_integer().and_then(|n| u16::try_from(n).ok());
+        let raw = raw.filter(|n| *n <= 1023).expect("adc is 0 to 1023");
+        let at = time(&mut table);
+        return (at, Action::Adc(text(&mut table, "from"), raw));
+    }
+    if let Some(value) = table.remove("switch") {
+        let closed = match value.as_integer() {
+            Some(0) => false,
+            Some(1) => true,
+            _ => panic!("switch is 0 or 1"),
+        };
+        let at = time(&mut table);
+        return (at, Action::Switch(text(&mut table, "from"), closed));
     }
     let (at, port, message) = event(table, "from");
     (at, Action::Receive(port, message))
@@ -131,28 +149,36 @@ fn message(key: &str, value: &Value) -> Message {
     }
 }
 
+/// The simulated clock: stops at every deadline up to `end`.
+fn poll_until(router: &mut Router, end: Duration, sent: &mut Vec<(u64, PortId, Message)>) {
+    while let Some(now) = router.next_deadline().filter(|deadline| *deadline <= end) {
+        let at = u64::try_from(now.as_millis()).unwrap();
+        router.poll(now, |to, message| sent.push((at, to, message.clone())));
+    }
+}
+
 fn run(name: &str) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let text = fs::read_to_string(root.join("tests/scenarios").join(name)).unwrap();
     let scenario: Scenario = toml::from_str(&text).unwrap();
-    let mut router = Router::new(&config::load(&root.join(&scenario.config)).unwrap()).unwrap();
+    let mut router = Router::new(&config::load(&root.join(&scenario.config)).unwrap());
 
     let mut sent = Vec::new();
     for table in scenario.events {
         let (at, action) = input_event(table);
+        let now = Duration::from_millis(at);
+        poll_until(&mut router, now, &mut sent);
         let send = |to, message: &Message| sent.push((at, to, message.clone()));
+        let port = |name: &str| router.input(name).expect("unknown input");
         match action {
-            Action::Receive(from, message) => {
-                let input = router.input(&from).expect("unknown input");
-                router.handle(input, &message, send);
-            }
-            Action::Unplug(from) => {
-                let input = router.input(&from).expect("unknown input");
-                router.unplug(input, send);
-            }
+            Action::Receive(from, message) => router.handle(port(&from), &message, send),
+            Action::Adc(from, raw) => router.adc(port(&from), raw, send),
+            Action::Switch(from, closed) => router.switch(port(&from), closed, now, send),
+            Action::Unplug(from) => router.unplug(port(&from), send),
             Action::Panic => router.panic(send),
         }
     }
+    poll_until(&mut router, Duration::MAX, &mut sent);
     let sent: Vec<Sent> = sent
         .into_iter()
         .map(|(at, to, message)| (at, router.output_name(to).to_owned(), message))
@@ -165,7 +191,6 @@ fn run(name: &str) {
     assert_eq!(sent, expected, "{name}");
 }
 
-// The other scenarios are added with the nodes they need.
 #[test]
 fn passthrough() {
     run("passthrough.toml");
@@ -189,4 +214,19 @@ fn panic() {
 #[test]
 fn unplug() {
     run("unplug.toml");
+}
+
+#[test]
+fn gpio() {
+    run("gpio.toml");
+}
+
+#[test]
+fn debounce() {
+    run("debounce.toml");
+}
+
+#[test]
+fn deadband() {
+    run("deadband.toml");
 }
