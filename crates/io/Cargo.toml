@@ -1,0 +1,12 @@
+[package]
+name = "midiweaver-io"
+description = "MidiWeaver MIDI, SPI and I2C drivers for Linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
