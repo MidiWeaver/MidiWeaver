@@ -63,7 +63,7 @@ As a result, `range`, `to_cc` and `to_note` on a MIDI source are load errors, an
 - Note on with velocity 0 is a note off. A generated note on has velocity 1 or more.
 - Notes are counted per (output, channel, note) by holder, a holder being one route and the key it received (channel and note): every note on is forwarded, a repeated one from the same holder counts once, and a note off is sent only when no holder is left. A note off nobody holds is therefore forwarded.
 - A note off follows the same transformations as its note on.
-- SysEx and real-time messages pass through routes without `filter`.
+- SysEx, system common and real-time messages pass through routes without `filter`. Incoming Active Sensing is never forwarded.
 - Panic: note off for all tracked notes, then CC 64 = 0 and CC 123 = 0 on every channel used since startup, for each output. It also runs when the engine stops.
 - A device missing at startup is not an error: warn, and connect it when it appears. An ambiguous match at startup is an error; on reconnection it is logged and that device stays disconnected.
 - Device unplugged: release the notes it started, and send CC 64 = 0 where it held the sustain pedal and no other input does. Reconnect automatically.
