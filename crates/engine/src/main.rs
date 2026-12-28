@@ -2,6 +2,7 @@
 
 mod devices;
 mod engine;
+mod pots;
 mod run;
 #[cfg(test)]
 mod test_support;
