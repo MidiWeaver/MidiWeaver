@@ -2,7 +2,7 @@
 
 Untested: nothing here has been built yet.
 
-- `midiweaver.kicad_sch`: how one potentiometer (MCP3008) and one switch (MCP23017) connect to the Pi, as in `examples/02-gpio`. KiCad 7 or later.
+- `midiweaver.kicad_sch`: how potentiometers (MCP3008) and switches (MCP23017) connect to the Pi. It draws the first and last of each (CH0 and CH7, GPA0 and GPB6); the others are wired the same way. `examples/02-gpio` uses the first ones. KiCad 7 or later.
 - `midiweaver.pdf`: the same drawing, to read without KiCad. Export it again after changing the schematic:
 
 ```sh
