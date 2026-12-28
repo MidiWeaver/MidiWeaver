@@ -23,11 +23,11 @@ An unknown key, node or input name is an error.
 
 ## hardware.toml
 `[inputs.<name>]` with `type`:
-- `midi`: `device`, a case-insensitive substring of the ALSA port name. Several matches: error.
+- `midi`: `device`, a case-insensitive part of the ALSA port name (without its `client:port` numbers). Optional `usb_id` ("vendor:product"), `usb_serial` and `usb_path`, which `midiweaver ports` prints; every key given must match. A port whose whole name equals `device` wins over partial matches. If several ports still match, it is an error that lists them.
 - `adc`: `chip = "mcp3008"`, `bus = "spi0.0"`, `channel` 0..7, optional `deadband` (raw units, default 4).
 - `switch`: `chip = "mcp23017"`, `bus = "i2c-1"`, `address` (default 0x20), `pin` GPA0..GPA6 or GPB0..GPB6, `interrupt` GPIO0..GPIO27 (the Pi GPIO wired to INTA, which also signals port B), optional `debounce_ms` (default 10). All switches of a chip share the same `interrupt`; two chips cannot. Active low with internal pull-up.
 
-`[outputs.<name>]`: `type = "midi"`, `device`.
+`[outputs.<name>]`: `type = "midi"`, `device`. Outputs identify their port with the same keys as `midi` inputs.
 
 Optional `panic = "<switch name>"` at top level.
 
@@ -65,6 +65,7 @@ As a result, `range`, `to_cc` and `to_note` on a MIDI source are load errors, an
 - A note off follows the same transformations as its note on.
 - SysEx and real-time messages pass through routes without `filter`.
 - Panic: note off for all tracked notes, then CC 64 = 0 and CC 123 = 0 on every channel used since startup, for each output. It also runs when the engine stops.
+- A device missing at startup is not an error: warn, and connect it when it appears. An ambiguous match at startup is an error; on reconnection it is logged and that device stays disconnected.
 - Device unplugged: release the notes it started, and send CC 64 = 0 where it held the sustain pedal and no other input does. Reconnect automatically.
 - Invalid configuration: refuse to start with a clear message.
 
@@ -77,4 +78,4 @@ Add property tests: no stuck note after all sources are released; all output val
 The four examples run on a real Pi with no stuck note, and latency has been measured.
 
 ## To confirm with the maintainer
-These details were proposed by Claude and not discussed: command names, device matching, deadband and debounce defaults, panic sequence, note counting on retrigger, `-or-later` license variant.
+These details were proposed by Claude and not discussed: command names, deadband and debounce defaults, panic sequence, note counting on retrigger, `-or-later` license variant.
