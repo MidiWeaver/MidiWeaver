@@ -12,13 +12,17 @@ pub(crate) enum Signal<'a> {
     /// A potentiometer position, 0 to 1.
     Number(f64),
     OnOff(bool),
+    /// -1 to 1.
+    Bipolar(f64),
+    /// Position of a selector, from 0.
+    Position(u8),
 }
 
 impl Signal<'_> {
-    /// `None` for MIDI, which is not a single value.
+    /// `None` for what is not a number from 0 to 1.
     const fn number(&self) -> Option<f64> {
         match self {
-            Self::Midi(_) => None,
+            Self::Midi(_) | Self::Bipolar(_) | Self::Position(_) => None,
             Self::Number(value) => Some(*value),
             Self::OnOff(closed) => Some(if *closed { 1.0 } else { 0.0 }),
         }
@@ -33,7 +37,11 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             message,
             channels,
             cc,
+            except_cc,
         } => match signal {
+            Signal::Midi(midi) if is_one_of(except_cc.as_deref(), &midi) => {}
+            // `except_cc` alone lets the rest through.
+            _ if message.is_none() && channels.is_none() && cc.is_none() => next(signal),
             Signal::Midi(midi) if !keeps(*message, channels.as_deref(), cc.as_deref(), &midi) => {}
             _ => next(signal),
         },
@@ -52,14 +60,27 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             Some(value) => next(Signal::Number(low + value * (high - low))),
             None => next(signal),
         },
-        Node::ToCc { cc, channel } => match signal.number() {
-            Some(value) => next(Signal::Midi(Cow::Owned(Message::ControlChange {
+        Node::ToCc { cc, channel } => {
+            let value = match signal {
+                Signal::Bipolar(value) => Some(bipolar_to_midi(value)),
+                _ => signal.number().map(to_midi),
+            };
+            next(match value {
+                Some(value) => Signal::Midi(Cow::Owned(Message::ControlChange {
+                    channel: *channel,
+                    number: *cc,
+                    value,
+                })),
+                None => signal,
+            });
+        }
+        Node::ToProgram { channel } => next(match signal {
+            Signal::Position(number) => Signal::Midi(Cow::Owned(Message::ProgramChange {
                 channel: *channel,
-                number: *cc,
-                value: to_midi(value),
-            }))),
-            None => next(signal),
-        },
+                number,
+            })),
+            _ => signal,
+        }),
         Node::ToNote {
             note,
             channel,
@@ -96,6 +117,22 @@ fn to_midi(value: f64) -> u8 {
     (value * 127.0).round().clamp(0.0, 127.0) as u8
 }
 
+pub(crate) fn from_midi(value: u8) -> f64 {
+    f64::from(value) / 127.0
+}
+
+/// -1 to 1 on the 7-bit scale, where 64 is neutral: there is one step less
+/// above it than below.
+fn bipolar_to_midi(value: f64) -> u8 {
+    let steps = if value < 0.0 { 64.0 } else { 63.0 };
+    (64.0 + value * steps).round().clamp(0.0, 127.0) as u8
+}
+
+pub(crate) fn bipolar_from_midi(value: u8) -> f64 {
+    let steps = if value < 64 { 64.0 } else { 63.0 };
+    (f64::from(value) - 64.0) / steps
+}
+
 fn chord<'a>(intervals: &[i8], message: Cow<'a, Message>, next: &mut dyn FnMut(Cow<'a, Message>)) {
     let (Message::NoteOn { note, .. } | Message::NoteOff { note, .. }) = *message else {
         return next(message);
@@ -111,6 +148,12 @@ fn chord<'a>(intervals: &[i8], message: Cow<'a, Message>, next: &mut dyn FnMut(C
         }
         next(Cow::Owned(copy));
     }
+}
+
+fn is_one_of(numbers: Option<&[u8]>, message: &Message) -> bool {
+    numbers.is_some_and(|numbers| {
+        matches!(message, Message::ControlChange { number, .. } if numbers.contains(number))
+    })
 }
 
 /// A filter keeps only channel messages that match all its parameters.
@@ -136,8 +179,20 @@ fn keeps(
             Message::PolyPressure { .. } | Message::ChannelPressure { .. }
         ),
     };
-    let cc_matches = cc.is_none_or(|numbers| {
-        matches!(message, Message::ControlChange { number, .. } if numbers.contains(number))
-    });
+    let cc_matches = cc.is_none() || is_one_of(cc, message);
     kind_matches && cc_matches && channels.is_none_or(|list| list.contains(&channel))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_midi_value_survives_the_conversion() {
+        for value in 0..=127 {
+            assert_eq!(to_midi(from_midi(value)), value);
+            assert_eq!(bipolar_to_midi(bipolar_from_midi(value)), value);
+        }
+        assert_eq!([0, 64, 127].map(bipolar_from_midi), [-1.0, 0.0, 1.0]);
+    }
 }

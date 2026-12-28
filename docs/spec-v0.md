@@ -3,12 +3,13 @@
 ## Scope
 A command-line engine reading `hardware.toml`, `setup.toml` and the patches it uses. No web UI, Lua, clock, `[controls]`, DIN or scene switching.
 
-Four use cases (see `examples/`):
+Five use cases (see `examples/`):
 
 0. Pass-through: one MIDI input to one output, unchanged and in order.
 1. Merge a keyboard and a CC controller into one MIDI channel.
 2. Generate MIDI events from potentiometers (MCP3008) and switches (MCP23017).
 3. One-finger chords.
+4. Use the knobs and buttons of a MIDI controller like wired ones.
 
 ## Delivery
 CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kept 30 days. It targets Raspberry Pi OS 64-bit, Bookworm or later. The package holds the binary and the examples.
@@ -25,7 +26,8 @@ An unknown key, node or input name is an error.
 ## hardware.toml
 `[inputs.<name>]` with `type`:
 - `midi`: `device`, a case-insensitive part of the ALSA port name (without its `client:port` numbers). Optional `usb_id` ("vendor:product"), `usb_serial` and `usb_path`, which `midiweaver ports` prints; every key given must match. A port whose whole name equals `device` wins over partial matches. If several ports still match, it is an error that lists them.
-- `adc`: `chip = "mcp3008"`, `bus = "spi0.0"`, `channel` 0..7, optional `deadband` (raw units, default 4).
+- `adc`: `chip = "mcp3008"`, `bus = "spi0.0"`, `channel` 0..7, optional `deadband` (raw units, default 4), optional `as`: `numeric` (default) or `selector`.
+- `cc`: one CC of a MIDI input. `source` (the name of a `midi` input), `channel`, `cc`, optional `as`: `numeric` (default), `bipolar`, `on_off` or `selector`. The CC also remains in the messages of its source.
 - `switch`: `chip = "mcp23017"`, `bus = "i2c-1"`, `address` (default 0x20), `pin` GPA0..GPA6 or GPB0..GPB6, `interrupt` GPIO0..GPIO27 (the Pi GPIO wired to INTA, which also signals port B), optional `debounce_ms` (default 10). All switches of a chip share the same `interrupt`; two chips cannot. Active low with internal pull-up.
 
 `[outputs.<name>]`: `type = "midi"`, `device`. Outputs identify their port with the same keys as `midi` inputs.
@@ -44,17 +46,17 @@ Routes can also belong to a scene, `[[scenes.<scene>.routes]]`; `start = "<scene
 ## patches/&lt;name&gt;.toml
 A patch name contains letters, digits, `-` and `_`. `thru`, `set_channel`, `to_cc` and `to_note` are built in, and a file with one of these names is an error. Only the patches that a route uses are read.
 
-- `[inputs]`: `<name> = "<type>"` or `{ type = "<type>", optional = true }`. Types: `midi`, `numeric` (accepts an adc or a switch, read as 0 or 1), `on_off` (a switch).
+- `[inputs]`: `<name> = "<type>"` or `{ type = "<type>", optional = true }`. Types: `midi`, `numeric` (also accepts `on_off`, read as 0 or 1), `bipolar`, `on_off` (such as a switch), and `selector`, which must have `positions`, 2..128.
 - `[outputs]`: the same, with the type `midi` only.
 - `[params]`: `<name> = { type = "<type>", default = <value> }`. Types: `numeric` 0..1, `channel` 1..16, `note` and `cc` 0..127, `intervals`, and `selector`, which has `options`, a list of values, and whose value is a position in it, from 0. `numeric` and `selector` must have a `default`; a route must give a value to parameters without one.
 - `[[flows]]`: `from` (an input of the patch), optional `through` (node list) and `to` (an output of the patch).
 
-In a node, `"$name"` stands for the value of a parameter of the type the key takes. It can replace `channel`, `note`, `cc`, `velocity` and `intervals`, and elements of `channels`, of the `cc` list and of `out`. Every option of a selector must fit.
+In a node, `"$name"` stands for the value of a parameter of the type the key takes. It can replace `channel`, `note`, `cc`, `velocity` and `intervals`, and elements of `channels`, of `except_cc`, of the `cc` list and of `out`. Every option of a selector must fit.
 
 Every input and output that is not optional must be connected. Flows with an unconnected end are ignored, but a route needs at least one flow. An input, output or parameter that no flow uses gives a warning.
 
 ## Value types
-Every value in a flow has a type: on/off (switch), numeric 0..1 (adc), numeric -1..1, selector 0..n, relative (encoder), trigger (no released state), note, other MIDI. In v0, no input or node uses numeric -1..1, selector, relative or trigger yet.
+Every value in a flow has a type: on/off (switch), numeric 0..1 (adc), numeric -1..1, selector 0..n, relative (encoder), trigger (no released state), note, other MIDI. In v0, no input or node uses relative or trigger yet.
 
 A node accepts some types and passes the others unchanged. It is a load error if a node can never receive a type it accepts, if a flow lets nothing through, or if a flow ends with something other than MIDI.
 
@@ -63,18 +65,21 @@ Only `filter` drops by choice.
 
 | Node | Parameters | Behaviour |
 |---|---|---|
-| `filter` | `type` (one of note, cc, pitchbend, program, aftertouch), `channels` list (default: all), `cc` list (default: all, needs `type = "cc"`); at least one | keeps channel messages that match every parameter; drops everything else, SysEx and real-time included |
+| `filter` | `type` (one of note, cc, pitchbend, program, aftertouch), `channels` list (default: all), `cc` list (default: all, needs `type = "cc"`), `except_cc` list (not with `cc` nor another `type`); at least one | keeps channel messages that match every parameter; drops everything else, SysEx and real-time included. `except_cc` drops these CCs; alone, it lets everything else through |
 | `set_channel` | `channel` 1..16 | changes channel messages only |
-| `range` | `out = [min, max]` within 0..1 | maps an adc or switch value to a numeric value; `min` may be larger than `max` |
-| `to_cc` | `cc`, `channel` | adc or switch value to Control Change |
-| `to_note` | `note`, `channel`, `velocity` 0..1 (default: MIDI velocity 100) | switch closed: note on; open: note off |
+| `range` | `out = [min, max]` within 0..1 | maps a numeric or on/off value to a numeric value; `min` may be larger than `max` |
+| `to_cc` | `cc`, `channel` | numeric, on/off or bipolar value (0 becomes 64) to Control Change |
+| `to_program` | `channel` | selector position to Program Change, position 0 being program 0 |
+| `to_note` | `note`, `channel`, `velocity` 0..1 (default: MIDI velocity 100) | on: note on; off: note off |
 | `chord` | `intervals`, e.g. `[0, 4, 7]`, without duplicates | one note on/off per interval; results outside 0..127 are dropped |
 
-As a result, `range`, `to_cc` and `to_note` on a MIDI source are load errors, and so is `to_note` after `range`.
+As a result, `range`, `to_cc`, `to_note` and `to_program` on a `midi` input are load errors, and so is `to_note` after `range`.
 
 ## Behaviour
 - Channels are written 1..16.
 - ADC value = raw / 1023. MIDI value = round(value * 127). A CC is sent only when its 7-bit value changes and the raw value moved by at least `deadband` since the last CC. The deadband is ignored when the new value is the one sent with the pot at either end (0 and 127 without `range`).
+- CC inputs: `numeric` = value / 127. `bipolar` goes from -1 to 1 with 64 at 0. `on_off` is on from 64, and reports changes only. `selector` divides the 128 values into equal zones, and reports changes only. A MIDI value converted and sent unchanged keeps its value.
+- An adc used as a selector divides its 1024 values into equal zones. It leaves a position once past the border by `deadband`; 0 and 1023 are exempt. More than 16 positions give a warning.
 - At startup each pot sends its position. Switches send nothing.
 - Debounce: a switch change is sent at once, further changes are ignored for `debounce_ms`, then the current state is sent if it differs.
 - A switch is closed = 1, open = 0 for `range` and `to_cc`.

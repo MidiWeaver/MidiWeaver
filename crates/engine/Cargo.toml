@@ -27,6 +27,8 @@ assets = [
     ["../../examples/02-gpio/*.toml", "usr/share/doc/midiweaver/examples/02-gpio/", "644"],
     ["../../examples/03-chord/*.toml", "usr/share/doc/midiweaver/examples/03-chord/", "644"],
     ["../../examples/03-chord/patches/*.toml", "usr/share/doc/midiweaver/examples/03-chord/patches/", "644"],
+    ["../../examples/04-controls/*.toml", "usr/share/doc/midiweaver/examples/04-controls/", "644"],
+    ["../../examples/04-controls/patches/*.toml", "usr/share/doc/midiweaver/examples/04-controls/patches/", "644"],
     ["../../examples/latency/*.toml", "usr/share/doc/midiweaver/examples/latency/", "644"],
 ]
 

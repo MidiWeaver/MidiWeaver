@@ -41,6 +41,7 @@ fn filter(message: Option<MessageType>, channels: Option<&[u8]>, cc: Option<&[u8
         message,
         channels: channels.map(<[u8]>::to_vec),
         cc: cc.map(<[u8]>::to_vec),
+        except_cc: None,
     }
 }
 
@@ -103,6 +104,22 @@ fn filter_keeps_what_matches_every_parameter() {
     assert!(kept(&filter(None, Some(&[1]), None)).is_empty());
     assert_eq!(kept(&filter(Some(Cc), Some(&[2]), Some(&[1, 74]))), [3]);
     assert!(kept(&filter(Some(Cc), None, Some(&[1]))).is_empty());
+}
+
+#[test]
+fn filter_can_drop_only_some_controllers() {
+    let except = |message, channels: Option<&[u8]>, numbers: &[u8]| Node::Filter {
+        message,
+        channels: channels.map(<[u8]>::to_vec),
+        cc: None,
+        except_cc: Some(numbers.to_vec()),
+    };
+    // Alone, it lets everything else through, SysEx and real-time included.
+    assert_eq!(kept(&except(None, None, &[74])), [0, 1, 2, 4, 5, 6, 7, 8]);
+    assert_eq!(kept(&except(None, None, &[1])).len(), 9);
+    assert_eq!(kept(&except(None, Some(&[2]), &[74])), [0, 1, 2, 4, 5, 6]);
+    assert_eq!(kept(&except(Some(MessageType::Cc), None, &[1])), [3]);
+    assert!(kept(&except(Some(MessageType::Cc), None, &[74])).is_empty());
 }
 
 #[test]

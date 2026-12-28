@@ -1,0 +1,14 @@
+# Selects one of the first 8 programs of a synthesizer.
+[inputs]
+sound = { type = "selector", positions = 8 }
+
+[outputs]
+out = "midi"
+
+[params]
+channel = { type = "channel", default = 1 }
+
+[[flows]]
+from = "sound"
+through = [{ node = "to_program", channel = "$channel" }]
+to = "out"

@@ -105,7 +105,7 @@ impl<B: Backend> Devices<B> {
                     wanted,
                     usb,
                 )),
-                Input::Adc { .. } | Input::Switch { .. } => None,
+                Input::Cc { .. } | Input::Adc { .. } | Input::Switch { .. } => None,
             });
         Self {
             backend,

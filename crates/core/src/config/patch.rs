@@ -31,23 +31,35 @@ pub(super) struct Patch {
 pub(super) struct Port {
     pub kind: PortType,
     pub optional: bool,
+    /// Only for a selector.
+    pub positions: Option<u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PortType {
     Midi,
     Numeric,
+    Bipolar,
     OnOff,
+    Selector,
 }
 
 impl PortType {
-    const ALL: [Self; 3] = [Self::Midi, Self::Numeric, Self::OnOff];
+    const ALL: [Self; 5] = [
+        Self::Midi,
+        Self::Numeric,
+        Self::Bipolar,
+        Self::OnOff,
+        Self::Selector,
+    ];
 
     pub const fn name(self) -> &'static str {
         match self {
             Self::Midi => "midi",
             Self::Numeric => "numeric",
+            Self::Bipolar => "bipolar",
             Self::OnOff => "on_off",
+            Self::Selector => "selector",
         }
     }
 
@@ -55,7 +67,9 @@ impl PortType {
         match self {
             Self::Midi => TypeSet::MIDI,
             Self::Numeric => TypeSet::of(&[ValueType::Unipolar]),
+            Self::Bipolar => TypeSet::of(&[ValueType::Bipolar]),
             Self::OnOff => TypeSet::of(&[ValueType::OnOff]),
+            Self::Selector => TypeSet::of(&[ValueType::Selector]),
         }
     }
 
@@ -188,10 +202,17 @@ fn port(
             false
         }),
     };
+    let positions = if kind == Some(&PortType::Selector) {
+        let positions = fields.required("positions");
+        Some(fields.integer("positions", positions, 2..=128)?)
+    } else {
+        None
+    };
     fields.finish();
     Some(Port {
         kind: *kind?,
         optional,
+        positions,
     })
 }
 
@@ -265,7 +286,7 @@ impl Patch {
             problems.add(
                 flow.to.span(),
                 format!(
-                    "output `{to}` expects MIDI but receives {types}: add `to_cc` or `to_note`"
+                    "output `{to}` expects MIDI but receives {types}: add `to_cc`, `to_note` or `to_program`"
                 ),
             );
         }

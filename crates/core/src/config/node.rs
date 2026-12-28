@@ -18,6 +18,8 @@ pub enum Node {
         channels: Option<Vec<u8>>,
         /// `None` keeps every controller.
         cc: Option<Vec<u8>>,
+        /// Controllers to drop. Alone, it lets every other message through.
+        except_cc: Option<Vec<u8>>,
     },
     SetChannel {
         channel: u8,
@@ -35,6 +37,9 @@ pub enum Node {
         channel: u8,
         /// 0 to 1.
         velocity: f64,
+    },
+    ToProgram {
+        channel: u8,
     },
     Chord {
         intervals: Vec<i8>,
@@ -55,9 +60,11 @@ impl Node {
     pub(super) const fn accepts(&self) -> TypeSet {
         match self {
             Self::Filter { .. } | Self::SetChannel { .. } => TypeSet::MIDI,
-            Self::Range { .. } | Self::ToCc { .. } => {
-                TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar])
+            Self::Range { .. } => TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar]),
+            Self::ToCc { .. } => {
+                TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar, ValueType::Bipolar])
             }
+            Self::ToProgram { .. } => TypeSet::of(&[ValueType::Selector]),
             Self::ToNote { .. } => TypeSet::of(&[ValueType::OnOff]),
             Self::Chord { .. } => TypeSet::of(&[ValueType::Note]),
         }
@@ -75,7 +82,7 @@ impl Node {
             },
             Self::SetChannel { .. } | Self::Chord { .. } => accepted,
             Self::Range { .. } => TypeSet::of(&[ValueType::Unipolar]),
-            Self::ToCc { .. } => TypeSet::of(&[ValueType::Midi]),
+            Self::ToCc { .. } | Self::ToProgram { .. } => TypeSet::of(&[ValueType::Midi]),
             Self::ToNote { .. } => TypeSet::of(&[ValueType::Note]),
         };
         passed.union(produced)
@@ -104,6 +111,7 @@ pub(super) fn parse(raw: Spanned<RawTable>, problems: &mut Problems) -> Option<(
                 .map(|(cc, channel)| Node::ToCc { cc, channel })
         }
         "to_note" => to_note(&mut fields),
+        "to_program" => channel(&mut fields).map(|channel| Node::ToProgram { channel }),
         "chord" => {
             let intervals = fields.required("intervals");
             fields
@@ -128,14 +136,16 @@ fn filter(fields: &mut Fields, span: std::ops::Range<usize>) -> Option<Node> {
     let raw_type = fields.optional("type");
     let raw_channels = fields.optional("channels");
     let raw_cc = fields.optional("cc");
-    if raw_type.is_none() && raw_channels.is_none() && raw_cc.is_none() {
-        fields.error(span, "needs `type`, `channels` or `cc`");
+    let raw_except = fields.optional("except_cc");
+    if raw_type.is_none() && raw_channels.is_none() && raw_cc.is_none() && raw_except.is_none() {
+        fields.error(span, "needs `type`, `channels`, `cc` or `except_cc`");
         return None;
     }
     let given = (
         raw_type.is_some(),
         raw_channels.is_some(),
         raw_cc.as_ref().map(Spanned::span),
+        raw_except.as_ref().map(Spanned::span),
     );
 
     let message = fields.string("type", raw_type).and_then(|text| {
@@ -157,6 +167,7 @@ fn filter(fields: &mut Fields, span: std::ops::Range<usize>) -> Option<Node> {
     });
     let channels = fields.integers("channels", raw_channels, 1..=16);
     let cc = fields.integers("cc", raw_cc, 0..=127);
+    let except_cc = fields.integers("except_cc", raw_except, 0..=127);
 
     if let Some(cc_span) = given.2.clone()
         && (!given.0 || message.is_some_and(|m| m != MessageType::Cc))
@@ -164,13 +175,22 @@ fn filter(fields: &mut Fields, span: std::ops::Range<usize>) -> Option<Node> {
         fields.error(cc_span, "`cc` needs `type = \"cc\"`");
         return None;
     }
+    if let Some(except_span) = given.3.clone()
+        && (given.2.is_some() || message.is_some_and(|m| m != MessageType::Cc))
+    {
+        let reason = "`except_cc` cannot be used with `cc` or with a `type` other than \"cc\"";
+        fields.error(except_span, reason);
+        return None;
+    }
     let valid = message.is_some() == given.0
         && channels.is_some() == given.1
-        && cc.is_some() == given.2.is_some();
+        && cc.is_some() == given.2.is_some()
+        && except_cc.is_some() == given.3.is_some();
     valid.then_some(Node::Filter {
         message,
         channels,
         cc,
+        except_cc,
     })
 }
 

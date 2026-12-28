@@ -105,6 +105,7 @@ fn reads_values_and_defaults() {
             },
             channel: 7,
             deadband: 4,
+            selector: false,
         }
     );
     let Input::Switch {
@@ -148,7 +149,7 @@ fn hardware_mistakes() {
         (
             "\"adc\"",
             "\"pot\"",
-            "5: input `pot`: unknown type `pot` (expected midi, adc or switch)",
+            "5: input `pot`: unknown type `pot` (expected midi, adc, switch or cc)",
         ),
         (
             "channel = 7",
@@ -179,6 +180,11 @@ fn hardware_mistakes() {
             "mcp3008",
             "mcp3208",
             "6: input `pot`: `chip` must be \"mcp3008\"",
+        ),
+        (
+            "channel = 7",
+            "channel = 7\nas = \"on_off\"",
+            "9: input `pot`: `as` must be numeric or selector",
         ),
         (
             "spi0.1",
@@ -220,6 +226,53 @@ fn hardware_mistakes() {
 }
 
 #[test]
+fn cc_inputs() {
+    for (i, (keys, expected)) in [
+        ("source = \"keys\"\nchannel = 1\ncc = 74", ""),
+        (
+            "source = \"keys\"\nchannel = 1\ncc = 74\nas = \"bipolar\"",
+            "",
+        ),
+        (
+            "source = \"kyes\"\nchannel = 1\ncc = 74",
+            "20: input `cutoff`: `source`: `kyes` is not an input",
+        ),
+        (
+            "source = \"pot\"\nchannel = 1\ncc = 74",
+            "20: input `cutoff`: `source`: `pot` is not a MIDI input",
+        ),
+        (
+            "source = \"cutoff\"\nchannel = 1\ncc = 74",
+            "20: input `cutoff`: `source`: `cutoff` is not a MIDI input",
+        ),
+        (
+            "source = \"keys\"\nchannel = 0\ncc = 74",
+            "21: input `cutoff`: `channel` must be an integer from 1 to 16",
+        ),
+        (
+            "source = \"keys\"\nchannel = 1",
+            "18: input `cutoff`: missing key `cc`",
+        ),
+        (
+            "source = \"keys\"\nchannel = 1\ncc = 74\nas = \"relative\"",
+            "23: input `cutoff`: `as` must be numeric or bipolar or on_off or selector",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let hardware = format!("{HARDWARE}[inputs.cutoff]\ntype = \"cc\"\n{keys}\n");
+        let found = errors(&format!("cc_{i}"), &hardware, ROUTE, "").join("\n");
+        let expected = if expected.is_empty() {
+            String::new()
+        } else {
+            format!("hardware.toml:{expected}")
+        };
+        assert_eq!(found, expected);
+    }
+}
+
+#[test]
 fn every_mistake_is_reported() {
     let hardware = HARDWARE
         .replace("channel = 7", "channel = 9")
@@ -232,7 +285,7 @@ fn every_mistake_is_reported() {
             "hardware.toml:8: input `pot`: `channel` must be an integer from 0 to 7",
             "hardware.toml:13: input `button`: `pin` must be GPA0 to GPA6 or GPB0 to GPB6",
             "setup.toml:2: unknown input `piano`",
-            "patches/test.toml:2: input `in`: unknown type `cv` (expected midi, numeric, on_off)",
+            "patches/test.toml:2: input `in`: unknown type `cv` (expected midi, numeric, bipolar, on_off, selector)",
             "patches/test.toml:4: output `out`: unknown type `numeric` (expected midi)",
         ]
     );
@@ -344,7 +397,17 @@ fn node_parameters() {
         (
             "midi",
             r#"{ node = "filter" }"#,
-            "`filter`: needs `type`, `channels` or `cc`",
+            "`filter`: needs `type`, `channels`, `cc` or `except_cc`",
+        ),
+        (
+            "midi",
+            r#"{ node = "filter", cc = [1], type = "cc", except_cc = [2] }"#,
+            "`filter`: `except_cc` cannot be used with `cc` or with a `type` other than \"cc\"",
+        ),
+        (
+            "midi",
+            r#"{ node = "filter", type = "note", except_cc = [2] }"#,
+            "`filter`: `except_cc` cannot be used with `cc` or with a `type` other than \"cc\"",
         ),
         (
             "midi",
@@ -415,7 +478,7 @@ fn value_types_must_fit() {
         (
             "midi",
             vec![TO_CC],
-            "7: node `to_cc` expects on/off or numeric 0..1 but receives note or other MIDI",
+            "7: node `to_cc` expects on/off or numeric 0..1 or numeric -1..1 but receives note or other MIDI",
         ),
         (
             "midi",
@@ -430,7 +493,7 @@ fn value_types_must_fit() {
         (
             "numeric",
             vec![RANGE],
-            "8: output `out` expects MIDI but receives numeric 0..1: add `to_cc` or `to_note`",
+            "8: output `out` expects MIDI but receives numeric 0..1: add `to_cc`, `to_note` or `to_program`",
         ),
     ]
     .into_iter()
