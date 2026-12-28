@@ -1,10 +1,12 @@
 //! The parameters of a patch: their types, and their use in nodes as `"$name"`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable, table};
+use super::node::{Setting, Slot};
+use super::patch::PortType;
 
 /// The type of a value that a node or a parameter takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,26 +64,30 @@ impl Kind {
         }
     }
 
-    /// What `key` of a node takes.
-    fn of(key: &str) -> Option<Self> {
-        Some(match key {
-            "channel" => Self::Channel,
-            "note" => Self::Note,
-            "cc" => Self::Cc,
-            "velocity" => Self::Numeric,
-            "intervals" => Self::Intervals,
-            _ => return None,
-        })
+    const fn of(slot: Slot) -> Self {
+        match slot {
+            Slot::Channel | Slot::Channels(_) => Self::Channel,
+            Slot::Note => Self::Note,
+            Slot::Cc | Slot::Ccs(_) | Slot::ExceptCcs(_) => Self::Cc,
+            Slot::Velocity | Slot::Out(_) => Self::Numeric,
+            Slot::Intervals => Self::Intervals,
+        }
     }
 
-    /// What the list `key` of a node contains.
-    fn of_items(key: &str) -> Option<Self> {
-        Some(match key {
-            "channels" => Self::Channel,
-            "cc" | "except_cc" => Self::Cc,
-            "out" => Self::Numeric,
-            _ => return None,
-        })
+    fn setting(self, value: &Value) -> Option<Setting> {
+        match self {
+            Self::Numeric => unit(value).map(Setting::Number),
+            Self::Channel | Self::Note | Self::Cc => {
+                let id = value.as_integer()?.try_into().ok()?;
+                Some(Setting::Id(id))
+            }
+            Self::Intervals => value
+                .as_array()?
+                .iter()
+                .map(|item| item.as_integer()?.try_into().ok())
+                .collect::<Option<_>>()
+                .map(Setting::Intervals),
+        }
     }
 }
 
@@ -119,9 +125,12 @@ impl Param {
         let kind = if name == "selector" {
             let options = fields.required("options")?;
             match options.get_ref().as_array() {
-                Some(list) if !list.is_empty() => Type::Selector(list.clone()),
+                Some(list) if (1..=128).contains(&list.len()) => Type::Selector(list.clone()),
                 _ => {
-                    fields.error(options.span(), "`options` must be a non-empty list");
+                    fields.error(
+                        options.span(),
+                        "`options` must be a list of 1 to 128 values",
+                    );
                     return None;
                 }
             }
@@ -146,15 +155,42 @@ impl Param {
                     fields.error(value.span(), format!("`default` must be {expected}"));
                 }
             }
-            // These types will be able to follow a control, whose position
-            // may be unknown at startup.
-            None if matches!(param.kind, Type::Plain(Kind::Numeric) | Type::Selector(_)) => {
+            // The position of the control may be unknown at startup.
+            None if param.follows().is_some() => {
                 fields.error(name_span, format!("type `{name}` needs a `default`"));
             }
             None => {}
         }
         fields.finish();
         Some(param)
+    }
+
+    /// The type of control that this parameter can follow, if any.
+    pub const fn follows(&self) -> Option<PortType> {
+        match self.kind {
+            Type::Plain(Kind::Numeric) => Some(PortType::Numeric),
+            Type::Selector(_) => Some(PortType::Selector),
+            Type::Plain(_) => None,
+        }
+    }
+
+    /// How many positions a selector has.
+    pub fn positions(&self) -> Option<u8> {
+        match &self.kind {
+            Type::Selector(options) => options.len().try_into().ok(),
+            Type::Plain(_) => None,
+        }
+    }
+
+    /// What each position of a selector puts in `slot`.
+    pub fn options(&self, slot: Slot) -> Option<Vec<Setting>> {
+        match &self.kind {
+            Type::Selector(options) => options
+                .iter()
+                .map(|option| Kind::of(slot).setting(option))
+                .collect(),
+            Type::Plain(_) => None,
+        }
     }
 
     /// What the value should have been, if it is wrong.
@@ -209,64 +245,78 @@ impl Param {
 pub(super) struct Scope<'a> {
     pub params: &'a BTreeMap<String, Param>,
     pub values: &'a BTreeMap<String, Value>,
-    /// Names that a node has used.
-    pub used: BTreeSet<String>,
 }
 
 impl Scope<'_> {
-    /// Replaces each `"$name"` in the table of a node. `None` if one is wrong.
-    pub fn resolve(&mut self, node: &mut RawTable, problems: &mut Problems) -> Option<()> {
+    /// Replaces each `"$name"` in the table of a node, and returns where each
+    /// parameter was. `None` if one is wrong.
+    pub fn resolve(
+        &self,
+        node: &mut RawTable,
+        problems: &mut Problems,
+    ) -> Option<Vec<(String, Slot)>> {
         let owner = node
             .iter()
             .find(|(key, _)| key.get_ref() == "node")
             .and_then(|(_, name)| name.get_ref().as_str())
             .map_or_else(|| "node".into(), |name| format!("node `{name}`"));
-        let mut valid = Some(());
+        let mut uses = Vec::new();
+        let mut valid = true;
         for (key, value) in node.iter_mut() {
             let span = value.span();
-            if let Err(reason) = self.resolve_value(key.get_ref(), value.get_mut()) {
+            if let Err(reason) = self.resolve_value(key.get_ref(), value.get_mut(), &mut uses) {
                 problems.add(span, format!("{owner}: {reason}"));
-                valid = None;
+                valid = false;
             }
         }
-        valid
+        valid.then_some(uses)
     }
 
-    fn resolve_value(&mut self, key: &str, value: &mut Value) -> Result<(), String> {
-        if let Some(name) = reference(value) {
-            *value = self.lookup(key, Kind::of(key), name)?;
-        } else if let Value::Array(items) = value {
-            let kind = Kind::of_items(key);
-            let mut replaced = false;
-            for item in items.iter_mut() {
-                if let Some(name) = reference(item) {
-                    *item = self.lookup(key, kind, name)?;
-                    replaced = true;
-                }
-            }
-            // Two parameters may have the same value: harmless in a filter.
-            if replaced && kind != Some(Kind::Numeric) {
-                let mut unique: Vec<Value> = Vec::new();
-                for item in items.drain(..) {
-                    if !unique.contains(&item) {
-                        unique.push(item);
-                    }
-                }
-                *items = unique;
+    fn resolve_value(
+        &self,
+        key: &str,
+        value: &mut Value,
+        uses: &mut Vec<(String, Slot)>,
+    ) -> Result<(), String> {
+        if reference(value).is_some() {
+            return self.replace(key, None, value, uses);
+        }
+        let Value::Array(items) = value else {
+            return Ok(());
+        };
+        // Before replacing: two parameters may have the same value, which is
+        // harmless in a filter.
+        if matches!(key, "channels" | "cc" | "except_cc")
+            && (1..items.len()).any(|i| items[..i].contains(&items[i]))
+        {
+            return Err(format!("`{key}` contains the same number twice"));
+        }
+        for (i, item) in items.iter_mut().enumerate() {
+            if reference(item).is_some() {
+                self.replace(key, Some(i), item, uses)?;
             }
         }
         Ok(())
     }
 
-    fn lookup(&mut self, key: &str, kind: Option<Kind>, name: &str) -> Result<Value, String> {
+    fn replace(
+        &self,
+        key: &str,
+        index: Option<usize>,
+        value: &mut Value,
+        uses: &mut Vec<(String, Slot)>,
+    ) -> Result<(), String> {
+        let name = reference(value).unwrap_or_default().to_owned();
         let param = self
             .params
-            .get(name)
+            .get(&name)
             .ok_or_else(|| format!("unknown parameter `${name}`"))?;
-        self.used.insert(name.into());
-        let kind = kind.ok_or_else(|| format!("`{key}` cannot take a parameter"))?;
-        self.values
-            .get(name)
+        let slot =
+            Slot::of(key, index).ok_or_else(|| format!("`{key}` cannot take a parameter"))?;
+        let kind = Kind::of(slot);
+        *value = self
+            .values
+            .get(&name)
             .and_then(|value| param.value(kind, value))
             .ok_or_else(|| {
                 format!(
@@ -274,7 +324,9 @@ impl Scope<'_> {
                     kind.name(),
                     param.type_name()
                 )
-            })
+            })?;
+        uses.push((name, slot));
+        Ok(())
     }
 }
 

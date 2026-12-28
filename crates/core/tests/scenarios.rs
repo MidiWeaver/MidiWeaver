@@ -235,3 +235,8 @@ fn deadband() {
 fn controls() {
     run("controls.toml");
 }
+
+#[test]
+fn live() {
+    run("live.toml");
+}

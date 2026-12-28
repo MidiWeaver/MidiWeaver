@@ -4,15 +4,15 @@
 use crate::midi::Message;
 use crate::router::PortId;
 
-const SUSTAIN: u8 = 64;
+pub(crate) const SUSTAIN: u8 = 64;
 const ALL_NOTES_OFF: u8 = 123;
 
-/// The key that started a note, as seen by one flow.
+/// The key or pedal that is held, as seen by one flow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Source {
     pub input: PortId,
     pub flow: usize,
-    /// Channel and note before the nodes.
+    /// Channel and note before the nodes; the note is 0 for a pedal.
     pub key: (u8, u8),
 }
 
@@ -28,8 +28,8 @@ struct Target {
 pub(crate) struct Tracker {
     /// In the order the notes started.
     notes: Vec<(Target, Source)>,
-    /// Pedals that are down: output, channel and the input holding them.
-    sustain: Vec<(PortId, u8, PortId)>,
+    /// Pedals that are down: output, channel and what holds them.
+    sustain: Vec<(PortId, u8, Source)>,
     /// For each output, one bit per channel that received a message.
     used: Vec<u16>,
 }
@@ -80,7 +80,7 @@ impl Tracker {
                 number: SUSTAIN,
                 value,
             } => {
-                let pedal = (output, channel, source.input);
+                let pedal = (output, channel, source);
                 self.sustain.retain(|held| *held != pedal);
                 if value >= 64 {
                     self.sustain.push(pedal);
@@ -93,23 +93,58 @@ impl Tracker {
 
     /// Releases what `input` holds and nothing else holds.
     pub fn release(&mut self, input: PortId, send: &mut dyn FnMut(PortId, &Message)) {
+        self.release_notes(|source| source.input == input, 0, send);
+        self.release_pedals(|source| source.input == input, send);
+    }
+
+    /// Releases the notes started by a key. `false` if there is none.
+    pub fn release_key(
+        &mut self,
+        key: Source,
+        velocity: u8,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) -> bool {
+        self.release_notes(|source| source == key, velocity, send)
+    }
+
+    /// Releases the pedals that `pedal` still holds.
+    pub fn release_pedal(&mut self, pedal: Source, send: &mut dyn FnMut(PortId, &Message)) {
+        self.release_pedals(|source| source == pedal, send);
+    }
+
+    /// `false` if no note matches.
+    fn release_notes(
+        &mut self,
+        matches: impl Fn(Source) -> bool,
+        velocity: u8,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) -> bool {
+        let mut found = false;
         let mut i = 0;
         while i < self.notes.len() {
             let (target, source) = self.notes[i];
-            if source.input != input {
+            if !matches(source) {
                 i += 1;
                 continue;
             }
+            found = true;
             self.notes.remove(i);
             if !self.notes.iter().any(|(held, _)| *held == target) {
-                send(target.output, &note_off(target));
+                send(target.output, &note_off(target, velocity));
             }
         }
+        found
+    }
 
+    fn release_pedals(
+        &mut self,
+        matches: impl Fn(Source) -> bool,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) {
         let mut i = 0;
         while i < self.sustain.len() {
-            let (output, channel, holder) = self.sustain[i];
-            if holder != input {
+            let (output, channel, source) = self.sustain[i];
+            if !matches(source) {
                 i += 1;
                 continue;
             }
@@ -128,7 +163,7 @@ impl Tracker {
     pub fn panic(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
         for (i, (target, _)) in self.notes.iter().enumerate() {
             if !self.notes[..i].iter().any(|(earlier, _)| earlier == target) {
-                send(target.output, &note_off(*target));
+                send(target.output, &note_off(*target, 0));
             }
         }
         self.notes.clear();
@@ -144,11 +179,11 @@ impl Tracker {
     }
 }
 
-const fn note_off(target: Target) -> Message {
+const fn note_off(target: Target, velocity: u8) -> Message {
     Message::NoteOff {
         channel: target.channel,
         note: target.note,
-        velocity: 0,
+        velocity,
     }
 }
 

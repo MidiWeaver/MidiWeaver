@@ -1,0 +1,20 @@
+[inputs.keyboard]
+type = "midi"
+device = "KeyStep"
+
+[inputs.controller]
+type = "midi"
+device = "nanoKONTROL"
+
+# To see the channel and CC numbers your controller sends:
+# aseqdump -p "name of the device" (it counts channels from 0)
+[inputs.chord_knob]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 16
+as = "selector"
+
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"

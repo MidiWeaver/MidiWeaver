@@ -3,13 +3,14 @@
 ## Scope
 A command-line engine reading `hardware.toml`, `setup.toml` and the patches it uses. No web UI, Lua, clock, `[controls]`, DIN or scene switching.
 
-Five use cases (see `examples/`):
+Six use cases (see `examples/`):
 
 0. Pass-through: one MIDI input to one output, unchanged and in order.
 1. Merge a keyboard and a CC controller into one MIDI channel.
 2. Generate MIDI events from potentiometers (MCP3008) and switches (MCP23017).
 3. One-finger chords.
 4. Use the knobs and buttons of a MIDI controller like wired ones.
+5. Change a setting while playing, such as the kind of chord.
 
 ## Delivery
 CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kept 30 days. It targets Raspberry Pi OS 64-bit, Bookworm or later. The package holds the binary and the examples.
@@ -39,7 +40,7 @@ Optional `panic = "<switch name>"` at top level.
 - `use`: the name of a patch, `thru` by default.
 - `inputs` and `outputs`: a table from each input or output of the patch to a name of `hardware.toml`, or to a list of names without duplicates.
 - `from` replaces `inputs` when the patch has a single input; `to` replaces `outputs` when it has a single output.
-- `params`: values for the parameters of the patch.
+- `params`: values for the parameters of the patch. For a `numeric` or `selector` parameter, the name of an input makes it follow that input, which must have this type (an `on_off` input also gives 0 or 1 to a `numeric` parameter).
 
 Routes can also belong to a scene, `[[scenes.<scene>.routes]]`; `start = "<scene>"` is then required. v0 accepts at most one scene. Routes outside scenes run first, then those of the scene, each group in file order; within a route, flows run in file order. Each flow receives its own copy of each event.
 
@@ -48,7 +49,7 @@ A patch name contains letters, digits, `-` and `_`. `thru`, `set_channel`, `to_c
 
 - `[inputs]`: `<name> = "<type>"` or `{ type = "<type>", optional = true }`. Types: `midi`, `numeric` (also accepts `on_off`, read as 0 or 1), `bipolar`, `on_off` (such as a switch), and `selector`, which must have `positions`, 2..128.
 - `[outputs]`: the same, with the type `midi` only.
-- `[params]`: `<name> = { type = "<type>", default = <value> }`. Types: `numeric` 0..1, `channel` 1..16, `note` and `cc` 0..127, `intervals`, and `selector`, which has `options`, a list of values, and whose value is a position in it, from 0. `numeric` and `selector` must have a `default`; a route must give a value to parameters without one.
+- `[params]`: `<name> = { type = "<type>", default = <value> }`. Types: `numeric` 0..1, `channel` 1..16, `note` and `cc` 0..127, `intervals`, and `selector`, which has `options`, a list of 1 to 128 values, and whose value is a position in it, from 0. `numeric` and `selector` must have a `default`; a route must give a value to parameters without one.
 - `[[flows]]`: `from` (an input of the patch), optional `through` (node list) and `to` (an output of the patch).
 
 In a node, `"$name"` stands for the value of a parameter of the type the key takes. It can replace `channel`, `note`, `cc`, `velocity` and `intervals`, and elements of `channels`, of `except_cc`, of the `cc` list and of `out`. Every option of a selector must fit.
@@ -80,13 +81,14 @@ As a result, `range`, `to_cc`, `to_note` and `to_program` on a `midi` input are 
 - ADC value = raw / 1023. MIDI value = round(value * 127). A CC is sent only when its 7-bit value changes and the raw value moved by at least `deadband` since the last CC. The deadband is ignored when the new value is the one sent with the pot at either end (0 and 127 without `range`).
 - CC inputs: `numeric` = value / 127. `bipolar` goes from -1 to 1 with 64 at 0. `on_off` is on from 64, and reports changes only. `selector` divides the 128 values into equal zones, and reports changes only. A MIDI value converted and sent unchanged keeps its value.
 - An adc used as a selector divides its 1024 values into equal zones. It leaves a position once past the border by `deadband`; 0 and 1023 are exempt. More than 16 positions give a warning.
-- At startup each pot sends its position. Switches send nothing.
+- At startup each pot sends its position. Switches send nothing, but parameters that follow them take their state.
 - Debounce: a switch change is sent at once, further changes are ignored for `debounce_ms`, then the current state is sent if it differs.
 - A switch is closed = 1, open = 0 for `range` and `to_cc`.
 - The `panic` switch triggers panic when it closes, then its flows run as usual.
 - Note on with velocity 0 is a note off. A generated note on has velocity 1 or more.
 - Notes are counted per (output, channel, note) by holder, a holder being one flow, one device and the key it received (channel and note): every note on is forwarded, a repeated one from the same holder counts once, and a note off is sent only when no holder is left. A note off nobody holds is therefore forwarded.
-- A note off follows the same transformations as its note on.
+- A note off, or a switch that opens, releases the notes that the same key or switch started, whatever changed since. If it started none, the note off goes through the nodes. A sustain pedal is likewise released on the channels where it was pressed.
+- A parameter that follows a control has its default value until the control is known. It is updated before the flows run for the same event, and sends nothing by itself.
 - SysEx, system common and real-time messages pass through flows without `filter`. Incoming Active Sensing is never forwarded.
 - Panic: note off for all tracked notes, then CC 64 = 0 and CC 123 = 0 on every channel used since startup, for each output. It also runs when the engine stops.
 - A device missing at startup is not an error: warn, and connect it when it appears. An ambiguous match at startup is an error; on reconnection it is logged and that device stays disconnected.

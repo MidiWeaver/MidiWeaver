@@ -56,7 +56,94 @@ pub enum MessageType {
     Aftertouch,
 }
 
+/// A place in a node that a parameter can fill. A number is a position in a
+/// list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    Channel,
+    Note,
+    Cc,
+    Velocity,
+    Intervals,
+    Out(usize),
+    Channels(usize),
+    Ccs(usize),
+    ExceptCcs(usize),
+}
+
+impl Slot {
+    /// `index` is the position in the list `key`, if it is one.
+    pub(super) fn of(key: &str, index: Option<usize>) -> Option<Self> {
+        Some(match (key, index) {
+            ("channel", None) => Self::Channel,
+            ("note", None) => Self::Note,
+            ("cc", None) => Self::Cc,
+            ("velocity", None) => Self::Velocity,
+            ("intervals", None) => Self::Intervals,
+            ("out", Some(i)) => Self::Out(i),
+            ("channels", Some(i)) => Self::Channels(i),
+            ("cc", Some(i)) => Self::Ccs(i),
+            ("except_cc", Some(i)) => Self::ExceptCcs(i),
+            _ => return None,
+        })
+    }
+}
+
+/// What a slot receives.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Setting {
+    /// A channel, a note or a controller number.
+    Id(u8),
+    /// 0 to 1.
+    Number(f64),
+    Intervals(Vec<i8>),
+}
+
 impl Node {
+    /// Changes one setting. A valid configuration only names slots that the
+    /// node has.
+    pub(crate) fn set(&mut self, slot: Slot, setting: &Setting) {
+        match (setting, slot, self) {
+            (
+                Setting::Id(id),
+                Slot::Channel,
+                Self::SetChannel { channel }
+                | Self::ToCc { channel, .. }
+                | Self::ToNote { channel, .. }
+                | Self::ToProgram { channel },
+            ) => *channel = *id,
+            (Setting::Id(id), Slot::Note, Self::ToNote { note, .. }) => *note = *id,
+            (Setting::Id(id), Slot::Cc, Self::ToCc { cc, .. }) => *cc = *id,
+            (
+                Setting::Id(id),
+                Slot::Channels(i),
+                Self::Filter {
+                    channels: Some(list),
+                    ..
+                },
+            )
+            | (Setting::Id(id), Slot::Ccs(i), Self::Filter { cc: Some(list), .. })
+            | (
+                Setting::Id(id),
+                Slot::ExceptCcs(i),
+                Self::Filter {
+                    except_cc: Some(list),
+                    ..
+                },
+            ) => list[i] = *id,
+            (Setting::Number(number), Slot::Velocity, Self::ToNote { velocity, .. }) => {
+                *velocity = *number;
+            }
+            (Setting::Number(number), Slot::Out(i), Self::Range { out }) => out[i] = *number,
+            (Setting::Intervals(new), Slot::Intervals, Self::Chord { intervals }) => {
+                // Keeps the allocation.
+                intervals.clear();
+                intervals.extend_from_slice(new);
+            }
+            _ => debug_assert!(false, "{slot:?} does not fit"),
+        }
+    }
+
     pub(super) const fn accepts(&self) -> TypeSet {
         match self {
             Self::Filter { .. } | Self::SetChannel { .. } => TypeSet::MIDI,
@@ -114,9 +201,16 @@ pub(super) fn parse(raw: Spanned<RawTable>, problems: &mut Problems) -> Option<(
         "to_program" => channel(&mut fields).map(|channel| Node::ToProgram { channel }),
         "chord" => {
             let intervals = fields.required("intervals");
-            fields
-                .integers("intervals", intervals, -127..=127)
-                .map(|intervals| Node::Chord { intervals })
+            let span = intervals.as_ref().map(Spanned::span);
+            let intervals: Option<Vec<i8>> = fields.integers("intervals", intervals, -127..=127);
+            if let Some(list) = &intervals
+                && let Some(span) = span
+                && (1..list.len()).any(|i| list[..i].contains(&list[i]))
+            {
+                fields.error(span, "`intervals` contains the same number twice");
+                return None;
+            }
+            intervals.map(|intervals| Node::Chord { intervals })
         }
         _ => {
             fields.error(name_span, "unknown node");

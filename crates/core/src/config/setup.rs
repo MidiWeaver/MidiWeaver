@@ -9,7 +9,7 @@ use toml::{Spanned, Value};
 use super::Library;
 use super::fields::{Problem, Problems, RawTable};
 use super::hardware::{Input, Names};
-use super::node::Node;
+use super::node::{Node, Setting, Slot};
 use super::patch::{Patch, Port, PortType};
 
 /// What the engine runs: each flow of each patch, between two devices.
@@ -25,7 +25,22 @@ pub struct Flow {
     /// How many positions the input has, if it is a selector.
     pub positions: Option<u8>,
     pub through: Vec<Node>,
+    /// The settings of `through` that follow a control.
+    pub live: Vec<Live>,
     pub to: String,
+}
+
+/// A setting that follows a control. Until the control moves, it keeps the
+/// value it has in the node.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Live {
+    /// Name of an input.
+    pub control: String,
+    /// Position of the node in the flow.
+    pub node: usize,
+    pub slot: Slot,
+    /// For a selector, what each position gives.
+    pub options: Option<Vec<Setting>>,
 }
 
 /// More positions than this are hard to aim at with a potentiometer, and too
@@ -167,7 +182,7 @@ fn route(
         raw.to,
         raw.outputs,
     );
-    let values = values(patch, &name, raw.params, &span, problems);
+    let (values, controls) = values(patch, &name, raw.params, names, &span, problems);
     if problems.errors.len() > before {
         return None;
     }
@@ -179,12 +194,25 @@ fn route(
         let Some((sources, destinations)) = ends else {
             continue;
         };
+        let live: Vec<Live> = flow
+            .uses
+            .iter()
+            .filter_map(|(param, node, slot)| {
+                Some(Live {
+                    control: controls.get(param)?.clone(),
+                    node: *node,
+                    slot: *slot,
+                    options: patch.params[param].options(*slot),
+                })
+            })
+            .collect();
         for to in destinations {
             for from in sources {
                 flows.push(Flow {
                     from: from.clone(),
                     positions: patch.inputs[flow.from].positions,
                     through: flow.through.clone(),
+                    live: live.clone(),
                     to: to.clone(),
                 });
             }
@@ -198,6 +226,7 @@ fn route(
 }
 
 /// What `hardware.toml` says of a name.
+#[derive(Clone, Copy)]
 enum Found {
     Unknown,
     /// `None` when its type is not known, because its definition is wrong.
@@ -334,65 +363,99 @@ impl Ends<'_> {
                 continue;
             }
             let Port {
-                kind: expected,
-                positions,
-                ..
+                kind, positions, ..
             } = self.ports[port];
-            let kind = match (self.side.find)(name) {
-                Found::Unknown => {
-                    problems.add(value.span(), format!("unknown {what} `{name}`"));
-                    None
-                }
-                Found::Known(kind) => kind,
-                Found::AdcSelector => {
-                    if let Some(positions) = positions.filter(|n| *n > ADC_POSITIONS) {
-                        let reason = format!(
-                            "{what} `{port}` of patch `{}` has {positions} positions: more than {ADC_POSITIONS} are hard to reach with the potentiometer `{name}`",
-                            self.patch
-                        );
-                        problems.warn(value.span(), reason);
-                    }
-                    Some(PortType::Selector)
-                }
-            };
-            match kind {
-                Some(kind) if !expected.accepts(kind) => {
-                    let reason = format!(
-                        "{what} `{port}` of patch `{}` expects {}, but `{name}` is {}",
-                        self.patch,
-                        expected.name(),
-                        kind.name()
-                    );
-                    problems.add(value.span(), reason);
-                }
-                _ => {}
-            }
+            let owner = format!("{what} `{port}` of patch `{}`", self.patch);
+            check_source(
+                &owner,
+                (kind, positions),
+                what,
+                (name, (self.side.find)(name)),
+                value.span(),
+                problems,
+            );
         }
         names
     }
 }
 
-/// A value for each parameter of the patch.
+/// Whether what `hardware.toml` says of `source` fits `owner`, an input, output
+/// or parameter that expects a type and a number of positions.
+fn check_source(
+    owner: &str,
+    (expected, positions): (PortType, Option<u8>),
+    what: &str,
+    (source, found): (&str, Found),
+    span: Range<usize>,
+    problems: &mut Problems,
+) {
+    let kind = match found {
+        Found::Unknown => {
+            problems.add(span, format!("unknown {what} `{source}`"));
+            return;
+        }
+        Found::Known(None) => return,
+        Found::Known(Some(kind)) => kind,
+        Found::AdcSelector => PortType::Selector,
+    };
+    if !expected.accepts(kind) {
+        let reason = format!(
+            "{owner} expects {}, but `{source}` is {}",
+            expected.name(),
+            kind.name()
+        );
+        problems.add(span, reason);
+    } else if let Found::AdcSelector = found
+        && let Some(positions) = positions.filter(|n| *n > ADC_POSITIONS)
+    {
+        let reason = format!(
+            "{owner} has {positions} positions: more than {ADC_POSITIONS} are hard to reach with the potentiometer `{source}`"
+        );
+        problems.warn(span, reason);
+    }
+}
+
+/// A value for each parameter of the patch, and the control that some of them
+/// follow.
 fn values(
     patch: &Patch,
     name: &str,
     given: RawTable,
+    names: Option<&Names>,
     route: &Range<usize>,
     problems: &mut Problems,
-) -> BTreeMap<String, Value> {
+) -> (BTreeMap<String, Value>, BTreeMap<String, String>) {
     let mut values = BTreeMap::new();
+    let mut controls = BTreeMap::new();
     for (key, value) in given {
         let Some(param) = patch.params.get(key.get_ref()) else {
             let reason = format!("patch `{name}` has no parameter `{}`", key.get_ref());
             problems.add(key.span(), reason);
             continue;
         };
-        if let Err(expected) = param.check(value.get_ref()) {
-            let reason = format!(
-                "parameter `{}` of patch `{name}` must be {expected}",
-                key.get_ref()
+        let owner = format!("parameter `{}` of patch `{name}`", key.get_ref());
+        // No parameter has text as its value, so this is the name of a control.
+        if let Some(control) = value.get_ref().as_str()
+            && let Some(kind) = param.follows()
+        {
+            check_source(
+                &owner,
+                (kind, param.positions()),
+                "input",
+                (control, find_input(names, control)),
+                value.span(),
+                problems,
             );
-            problems.add(value.span(), reason);
+            controls.insert(key.into_inner(), control.to_owned());
+            continue;
+        }
+        if let Err(expected) = param.check(value.get_ref()) {
+            let control = match param.follows() {
+                Some(_) => ", or the name of a control",
+                None if value.get_ref().is_str() => ": it cannot follow a control",
+                None => "",
+            };
+            problems.add(value.span(), format!("{owner} must be {expected}{control}"));
         }
         values.insert(key.into_inner(), value.into_inner());
     }
@@ -410,5 +473,5 @@ fn values(
             ),
         }
     }
-    values
+    (values, controls)
 }

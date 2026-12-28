@@ -6,10 +6,10 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
-use crate::config::{Config, Input, Node, Reads};
+use crate::config::{Config, Input, Node, Reads, Setting, Slot};
 use crate::midi::Message;
 use crate::node::{self, Signal};
-use crate::notes::{Source, Tracker};
+use crate::notes::{SUSTAIN, Source, Tracker};
 use crate::switch::Switch;
 
 /// Position of an input or output name in alphabetical order.
@@ -58,19 +58,38 @@ struct Flows {
 
 #[derive(Debug)]
 struct Flow {
-    /// The device, even when the flow starts from one of its CCs.
-    from: PortId,
-    /// The channel and number of that CC, and how to read it.
-    cc: Option<(u8, u8, Reads)>,
-    /// How many positions the input has, if it is a selector.
-    positions: Option<u8>,
+    origin: Origin,
+    /// With the current value of the live settings.
     through: Vec<Node>,
+    live: Vec<Live>,
     to: PortId,
     /// Values sent with the potentiometer at both ends, exempt from the
     /// deadband.
     ends: [Option<u8>; 2],
     /// Raw reading and value of the last CC sent for a potentiometer.
     last: Option<(u16, u8)>,
+}
+
+/// A setting that follows a control.
+#[derive(Debug)]
+struct Live {
+    origin: Origin,
+    /// Position of the node in the flow.
+    node: usize,
+    slot: Slot,
+    /// For a selector, what each position gives.
+    options: Option<Vec<Setting>>,
+}
+
+/// An input as a flow or a live setting reads it.
+#[derive(Debug)]
+struct Origin {
+    /// The device, even when this is one of its CCs.
+    device: PortId,
+    /// The channel and number of that CC, and how to read it.
+    cc: Option<(u8, u8, Reads)>,
+    /// How many positions there are, for a selector.
+    positions: Option<u8>,
     /// Last state of an on/off CC or position of a selector.
     state: Option<u8>,
 }
@@ -111,40 +130,52 @@ impl Router {
         let outputs: Vec<String> = config.hardware.outputs.keys().cloned().collect();
         let input_id = |name: &str| inputs.iter().position(|(n, _)| n == name).map(PortId);
 
-        let mut list = Vec::new();
-        for flow in &config.setup.flows {
-            // A valid configuration only names known ports.
-            let (device, cc) = match config.hardware.inputs.get(&flow.from) {
+        // A valid configuration only names known ports.
+        let find_origin = |name: &str, positions| {
+            let (device, cc) = match config.hardware.inputs.get(name) {
                 Some(Input::Cc {
                     source,
                     channel,
                     number,
                     reads,
-                }) => (source, Some((*channel, *number, *reads))),
-                _ => (&flow.from, None),
+                }) => (source.as_str(), Some((*channel, *number, *reads))),
+                _ => (name, None),
             };
-            let from = input_id(device);
+            Some(Origin {
+                device: input_id(device)?,
+                cc,
+                positions,
+                state: None,
+            })
+        };
+
+        let mut list = Vec::new();
+        for flow in &config.setup.flows {
+            let origin = find_origin(&flow.from, flow.positions);
             let to = outputs.iter().position(|n| *n == flow.to).map(PortId);
-            let Some((from, to)) = from.zip(to) else {
+            let Some((origin, to)) = origin.zip(to) else {
                 continue;
             };
-            let ends = [0.0, 1.0].map(|position| {
-                let mut value = None;
-                run(&flow.through, Signal::Number(position), &mut |message| {
-                    value = cc_value(message);
-                });
-                value
+            let live = flow.live.iter().filter_map(|live| {
+                let positions = live.options.as_ref().map(Vec::len);
+                Some(Live {
+                    origin: find_origin(&live.control, positions.and_then(|n| n.try_into().ok()))?,
+                    node: live.node,
+                    slot: live.slot,
+                    options: live.options.clone(),
+                })
             });
-            list.push(Flow {
-                from,
-                cc,
-                positions: flow.positions,
+            let mut flow = Flow {
+                origin,
+                live: live.collect(),
                 through: flow.through.clone(),
                 to,
-                ends,
+                ends: [None; 2],
                 last: None,
-                state: None,
-            });
+            };
+            flow.reserve();
+            flow.update_ends();
+            list.push(flow);
         }
         let panic = config.hardware.panic.as_deref().and_then(input_id);
         Self {
@@ -206,7 +237,8 @@ impl Router {
             Message::NoteOn { channel, note, .. } | Message::NoteOff { channel, note, .. } => {
                 (channel, note)
             }
-            _ => (0, 0),
+            // The channel tells apart the pedals of one device.
+            _ => (message.channel().unwrap_or(0), 0),
         };
         self.flows
             .dispatch(input, key, Event::Midi(message), &mut send);
@@ -224,10 +256,14 @@ impl Router {
         self.flows.dispatch(input, (0, 0), event, &mut send);
     }
 
-    /// The state of a switch at startup: nothing is sent.
+    /// The state of a switch at startup: nothing is sent, but the settings that
+    /// follow it take its state.
     pub fn init_switch(&mut self, input: PortId, closed: bool) {
         if let Some((_, Kind::Switch(switch))) = self.inputs.get_mut(input.0) {
             switch.reset(closed);
+            for flow in &mut self.flows.list {
+                flow.follow(input, Event::Switch(closed));
+            }
         }
     }
 
@@ -283,8 +319,8 @@ impl Router {
         self.flows.tracker.release(input, &mut send);
         // Its buttons may be in another state when it comes back.
         for flow in &mut self.flows.list {
-            if flow.from == input {
-                flow.state = None;
+            if flow.origin.device == input {
+                flow.origin.state = None;
             }
         }
     }
@@ -297,7 +333,55 @@ impl Router {
 }
 
 impl Flow {
-    /// What the nodes receive for an event of the device, if anything.
+    /// Updates the settings that follow `input`. Nothing is sent.
+    fn follow(&mut self, input: PortId, event: Event<'_>) {
+        let mut changed = false;
+        for live in &mut self.live {
+            if live.origin.device != input {
+                continue;
+            }
+            let Some(signal) = live.origin.signal(event) else {
+                continue;
+            };
+            let node = &mut self.through[live.node];
+            if let (Signal::Position(position), Some(options)) = (&signal, &live.options) {
+                node.set(live.slot, &options[usize::from(*position)]);
+            } else if let Some(number) = signal.number() {
+                node.set(live.slot, &Setting::Number(number));
+            }
+            changed = true;
+        }
+        if changed {
+            self.update_ends();
+        }
+    }
+
+    fn update_ends(&mut self) {
+        self.ends = [0.0, 1.0].map(|position| {
+            let mut value = None;
+            run(&self.through, Signal::Number(position), &mut |message| {
+                value = cc_value(message);
+            });
+            value
+        });
+    }
+
+    /// Makes room for the longest chord, so as not to allocate while playing.
+    fn reserve(&mut self) {
+        for live in &self.live {
+            if let Node::Chord { intervals } = &mut self.through[live.node] {
+                let lengths = live.options.iter().flatten().map(|option| match option {
+                    Setting::Intervals(intervals) => intervals.len(),
+                    _ => 0,
+                });
+                intervals.reserve(lengths.max().unwrap_or(0));
+            }
+        }
+    }
+}
+
+impl Origin {
+    /// What an event of the device gives, if anything.
     fn signal<'a>(&mut self, event: Event<'a>) -> Option<Signal<'a>> {
         match (event, self.cc) {
             (Event::Midi(message), None) => Some(Signal::Midi(Cow::Borrowed(message))),
@@ -373,16 +457,37 @@ impl Flows {
     ) {
         let tracker = &mut self.tracker;
         for (index, flow) in self.list.iter_mut().enumerate() {
-            if flow.from != input {
+            flow.follow(input, event);
+            if flow.origin.device != input {
                 continue;
             }
-            let Some(signal) = flow.signal(event) else {
+            let Some(signal) = flow.origin.signal(event) else {
                 continue;
             };
             let source = Source {
                 input,
                 flow: index,
                 key,
+            };
+            // The settings may have changed since the key was pressed, so its
+            // notes are released as they were played.
+            let released = match &signal {
+                Signal::Midi(message) => match **message {
+                    Message::NoteOff { velocity, .. } => Some(velocity),
+                    _ => None,
+                },
+                Signal::OnOff(false) => Some(0),
+                _ => None,
+            };
+            if let Some(velocity) = released
+                && tracker.release_key(source, velocity, send)
+            {
+                continue;
+            }
+            let mut pedal_up = match &signal {
+                Signal::Midi(message) => is_pedal_up(message),
+                Signal::OnOff(closed) => !closed,
+                _ => false,
             };
             let (to, ends, last) = (flow.to, flow.ends, &mut flow.last);
             run(&flow.through, signal, &mut |message| {
@@ -397,12 +502,21 @@ impl Flows {
                     }
                     *last = Some((raw, value));
                 }
+                pedal_up |= is_pedal_up(message);
                 if tracker.record(to, source, message) {
                     send(to, message);
                 }
             });
+            // For the same reason, on another channel.
+            if pedal_up {
+                tracker.release_pedal(source, send);
+            }
         }
     }
+}
+
+const fn is_pedal_up(message: &Message) -> bool {
+    matches!(message, Message::ControlChange { number: SUSTAIN, value, .. } if *value < 64)
 }
 
 const fn cc_value(message: &Message) -> Option<u8> {

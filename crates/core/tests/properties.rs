@@ -28,6 +28,7 @@ fn config() -> Config {
         from: from.into(),
         positions: None,
         through,
+        live: Vec::new(),
         to: "synth".into(),
     };
     let chord = |intervals: &[i8]| Node::Chord {

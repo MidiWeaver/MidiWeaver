@@ -29,6 +29,8 @@ assets = [
     ["../../examples/03-chord/patches/*.toml", "usr/share/doc/midiweaver/examples/03-chord/patches/", "644"],
     ["../../examples/04-controls/*.toml", "usr/share/doc/midiweaver/examples/04-controls/", "644"],
     ["../../examples/04-controls/patches/*.toml", "usr/share/doc/midiweaver/examples/04-controls/patches/", "644"],
+    ["../../examples/05-live/*.toml", "usr/share/doc/midiweaver/examples/05-live/", "644"],
+    ["../../examples/05-live/patches/*.toml", "usr/share/doc/midiweaver/examples/05-live/patches/", "644"],
     ["../../examples/latency/*.toml", "usr/share/doc/midiweaver/examples/latency/", "644"],
 ]
 

@@ -30,6 +30,7 @@ Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
 | `02-gpio` | turn the pot fully both ways; press and release the switch | CC 91 from 0 to 127; one note on channel 10 per press |
 | `03-chord` | play single keys, then overlapping chords | major chords; a shared note stops when its last key is released |
 | `04-controls` | set the CC numbers of your controller in `hardware.toml`; turn both knobs, press and release the button | CC 91 from 0 to 127; one note on channel 10 per press; programs 0 to 7 |
+| `05-live` | set the CC number in `hardware.toml`; hold a key, turn the knob, press another key, release both | the held chord does not change; the new key plays the new chord; nothing keeps sounding |
 
 ## 3. No stuck note
 With `03-chord`, hold keys while doing each of these. No note must keep sounding.
@@ -78,7 +79,7 @@ The pots and switches are not measured. Pots are read every 2 ms; switches react
 ## 5. Results
 For each model, please report:
 
-| Model | Examples 00 to 04 | Stuck note | Reference p99 / max | Engine p99 / max, idle | busy |
+| Model | Examples 00 to 05 | Stuck note | Reference p99 / max | Engine p99 / max, idle | busy |
 |---|---|---|---|---|---|
 | Pi 3 | | | | | |
 | Pi 3+ | | | | | |
