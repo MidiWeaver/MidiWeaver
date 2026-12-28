@@ -1,20 +1,30 @@
 //! The `midiweaver` binary.
 
+mod devices;
+mod engine;
+mod run;
+#[cfg(test)]
+mod test_support;
+
 use std::env;
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
 
 use midiweaver_core::config;
-use midiweaver_io::midi;
+use midiweaver_io::midi::{Alsa, Backend};
 
-const USAGE: &str = "usage: midiweaver check <dir>\n       midiweaver ports";
+const USAGE: &str = "usage: midiweaver check <dir>\n       midiweaver ports\n       midiweaver run <dir> [--log-events]";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
     match args.as_slice() {
         [command, dir] if command == "check" => check(Path::new(dir)),
         [command] if command == "ports" => ports(),
+        [command, dir] if command == "run" => run::run(Path::new(dir), false),
+        [command, dir, flag] if command == "run" && flag == "--log-events" => {
+            run::run(Path::new(dir), true)
+        }
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
@@ -38,22 +48,21 @@ fn check(dir: &Path) -> ExitCode {
 }
 
 fn ports() -> ExitCode {
-    match midi::ports() {
-        Ok(ports) => {
-            for (title, names) in [("Inputs", ports.inputs), ("Outputs", ports.outputs)] {
-                println!("{title}:");
-                if names.is_empty() {
-                    println!("  (none)");
-                }
-                for name in names {
-                    println!("  {name}");
-                }
-            }
-            ExitCode::SUCCESS
-        }
+    let mut alsa = match Alsa::new() {
+        Ok(alsa) => alsa,
         Err(error) => {
             eprintln!("{error}");
-            ExitCode::FAILURE
+            return ExitCode::FAILURE;
+        }
+    };
+    for (title, ports) in [("Inputs", alsa.inputs()), ("Outputs", alsa.outputs())] {
+        println!("{title}:");
+        if ports.is_empty() {
+            println!("  (none)");
+        }
+        for port in ports {
+            println!("  {}", port.name);
         }
     }
+    ExitCode::SUCCESS
 }

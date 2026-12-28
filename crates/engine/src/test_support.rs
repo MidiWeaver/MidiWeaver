@@ -1,0 +1,131 @@
+//! Fake MIDI devices.
+
+use std::any::Any;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+use midiweaver_core::config::{self, Config};
+use midiweaver_io::midi::{Backend, Port, Receiver, Sink};
+
+pub fn config(example: &str) -> Config {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    config::load(&examples.join(example)).unwrap()
+}
+
+#[derive(Clone, Default)]
+pub struct FakeSink(Arc<Mutex<(Vec<Vec<u8>>, bool)>>);
+
+impl FakeSink {
+    /// The messages sent since the last call.
+    pub fn take(&self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.0.lock().unwrap().0)
+    }
+
+    pub fn fail(&self, fail: bool) {
+        self.0.lock().unwrap().1 = fail;
+    }
+}
+
+impl Sink for FakeSink {
+    fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let mut state = self.0.lock().unwrap();
+        if state.1 {
+            return Err("broken".into());
+        }
+        state.0.push(bytes.to_vec());
+        Ok(())
+    }
+}
+
+type Open = Rc<RefCell<BTreeMap<String, Receiver>>>;
+
+#[derive(Default)]
+struct Plugged {
+    inputs: Vec<Port>,
+    outputs: Vec<(Port, FakeSink)>,
+}
+
+/// Cloning gives another handle on the same devices.
+#[derive(Clone, Default)]
+pub struct FakeBackend {
+    plugged: Rc<RefCell<Plugged>>,
+    open: Open,
+}
+
+struct OpenInput {
+    id: String,
+    open: Open,
+}
+
+impl Drop for OpenInput {
+    fn drop(&mut self) {
+        self.open.borrow_mut().remove(&self.id);
+    }
+}
+
+fn port(id: &str, name: &str) -> Port {
+    Port {
+        id: id.into(),
+        name: name.into(),
+    }
+}
+
+impl FakeBackend {
+    pub fn plug_input(&self, id: &str, name: &str) {
+        self.plugged.borrow_mut().inputs.push(port(id, name));
+    }
+
+    pub fn plug_output(&self, id: &str, name: &str) -> FakeSink {
+        let sink = FakeSink::default();
+        let output = (port(id, name), sink.clone());
+        self.plugged.borrow_mut().outputs.push(output);
+        sink
+    }
+
+    pub fn unplug(&self, id: &str) {
+        let mut plugged = self.plugged.borrow_mut();
+        plugged.inputs.retain(|port| port.id != id);
+        plugged.outputs.retain(|(port, _)| port.id != id);
+    }
+
+    pub fn is_open(&self, id: &str) -> bool {
+        self.open.borrow().contains_key(id)
+    }
+
+    pub fn receive(&self, id: &str, bytes: &[u8]) {
+        self.open.borrow_mut().get_mut(id).expect("not open")(bytes);
+    }
+}
+
+impl Backend for FakeBackend {
+    fn inputs(&mut self) -> Vec<Port> {
+        self.plugged.borrow().inputs.clone()
+    }
+
+    fn outputs(&mut self) -> Vec<Port> {
+        let plugged = self.plugged.borrow();
+        plugged
+            .outputs
+            .iter()
+            .map(|(port, _)| port.clone())
+            .collect()
+    }
+
+    fn open_input(&mut self, port: &Port, receive: Receiver) -> Result<Box<dyn Any>, String> {
+        self.open.borrow_mut().insert(port.id.clone(), receive);
+        Ok(Box::new(OpenInput {
+            id: port.id.clone(),
+            open: Rc::clone(&self.open),
+        }))
+    }
+
+    fn open_output(&mut self, port: &Port) -> Result<Box<dyn Sink>, String> {
+        let plugged = self.plugged.borrow();
+        let found = plugged.outputs.iter().find(|(p, _)| p.id == port.id);
+        let (_, sink) = found.ok_or("no such port")?;
+        Ok(Box::new(sink.clone()))
+    }
+}

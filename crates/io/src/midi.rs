@@ -1,18 +1,49 @@
 //! MIDI ports, through the ALSA sequencer.
+//!
+//! The engine only sees the [`Backend`] trait, so that tests can use fake
+//! devices.
 
+use std::any::Any;
 use std::fmt;
 
-use midir::{MidiIO, MidiInput, MidiOutput};
+use midir::{MidiIO, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 
 const CLIENT: &str = "midiweaver";
 
-/// The names of the ports present now.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Ports {
-    /// Ports that send MIDI to the engine.
-    pub inputs: Vec<String>,
-    /// Ports the engine can send MIDI to.
-    pub outputs: Vec<String>,
+/// A port present now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Port {
+    /// Unique among the ports, and may change when the device is replugged.
+    pub id: String,
+    /// What `device` is matched against.
+    pub name: String,
+}
+
+/// An open output port.
+pub trait Sink: Send {
+    /// Sends one complete message.
+    ///
+    /// # Errors
+    /// Fails if the device does not take it.
+    fn send(&mut self, bytes: &[u8]) -> Result<(), String>;
+}
+
+/// Called with each complete message that an input receives.
+pub type Receiver = Box<dyn FnMut(&[u8]) + Send>;
+
+pub trait Backend {
+    fn inputs(&mut self) -> Vec<Port>;
+    fn outputs(&mut self) -> Vec<Port>;
+
+    /// The port stays open until the returned value is dropped.
+    ///
+    /// # Errors
+    /// Fails if the port cannot be opened.
+    fn open_input(&mut self, port: &Port, receive: Receiver) -> Result<Box<dyn Any>, String>;
+
+    /// # Errors
+    /// Fails if the port cannot be opened.
+    fn open_output(&mut self, port: &Port) -> Result<Box<dyn Sink>, String>;
 }
 
 #[derive(Debug)]
@@ -31,26 +62,77 @@ impl fmt::Display for Unavailable {
 
 impl std::error::Error for Unavailable {}
 
-/// Lists the MIDI ports.
-///
-/// # Errors
-/// Fails if the ALSA sequencer cannot be opened.
-pub fn ports() -> Result<Ports, Unavailable> {
-    let input = MidiInput::new(CLIENT).map_err(Unavailable)?;
-    let output = MidiOutput::new(CLIENT).map_err(Unavailable)?;
-    Ok(Ports {
-        inputs: names(&input),
-        outputs: names(&output),
-    })
+pub struct Alsa {
+    input: MidiInput,
+    output: MidiOutput,
+}
+
+impl Alsa {
+    /// # Errors
+    /// Fails if the ALSA sequencer cannot be opened.
+    pub fn new() -> Result<Self, Unavailable> {
+        Ok(Self {
+            input: MidiInput::new(CLIENT).map_err(Unavailable)?,
+            output: MidiOutput::new(CLIENT).map_err(Unavailable)?,
+        })
+    }
+}
+
+impl Backend for Alsa {
+    fn inputs(&mut self) -> Vec<Port> {
+        list(&self.input)
+    }
+
+    fn outputs(&mut self) -> Vec<Port> {
+        list(&self.output)
+    }
+
+    fn open_input(&mut self, port: &Port, mut receive: Receiver) -> Result<Box<dyn Any>, String> {
+        let input = MidiInput::new(CLIENT).map_err(|error| error.to_string())?;
+        let found = find(&input, port)?;
+        let connection: MidiInputConnection<()> = input
+            .connect(&found, "in", move |_, bytes, ()| receive(bytes), ())
+            .map_err(|error| error.to_string())?;
+        Ok(Box::new(connection))
+    }
+
+    fn open_output(&mut self, port: &Port) -> Result<Box<dyn Sink>, String> {
+        let output = MidiOutput::new(CLIENT).map_err(|error| error.to_string())?;
+        let found = find(&output, port)?;
+        let connection = output
+            .connect(&found, "out")
+            .map_err(|error| error.to_string())?;
+        Ok(Box::new(AlsaSink(connection)))
+    }
+}
+
+struct AlsaSink(MidiOutputConnection);
+
+impl Sink for AlsaSink {
+    fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.0.send(bytes).map_err(|error| error.to_string())
+    }
 }
 
 /// A port unplugged while being listed has no name any more, and is skipped.
-fn names<T: MidiIO>(midi: &T) -> Vec<String> {
+/// The engine's own ports are left out.
+fn list<T: MidiIO>(midi: &T) -> Vec<Port> {
     midi.ports()
         .iter()
         .filter_map(|port| midi.port_name(port).ok())
-        .map(|name| stable_name(&name).to_owned())
+        .filter(|id| !id.starts_with("midiweaver:"))
+        .map(|id| Port {
+            name: stable_name(&id).to_owned(),
+            id,
+        })
         .collect()
+}
+
+fn find<T: MidiIO>(midi: &T, wanted: &Port) -> Result<T::Port, String> {
+    midi.ports()
+        .into_iter()
+        .find(|port| midi.port_name(port).is_ok_and(|id| id == wanted.id))
+        .ok_or_else(|| "the port disappeared".to_owned())
 }
 
 /// ALSA names end with `<client>:<port>` numbers that change from one boot or
