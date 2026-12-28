@@ -33,12 +33,22 @@ Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
 | `05-live` | set the CC number in `hardware.toml`; hold a key, turn the knob, press another key, release both | the held chord does not change; the new key plays the new chord; nothing keeps sounding |
 | `06-scenes` | set the CC numbers of two buttons in `hardware.toml`; hold a key, press the second button, press another key, release both; press the first button | single notes, then chords, then single notes again; the held note does not change; nothing keeps sounding |
 
+### Pots and switches
+With `02-gpio`, check the two default filters:
+
+- Leave the pot still for a minute, in several positions: no CC must be sent. If some are, raise `deadband`. Then turn it slowly: the CC must take every value or nearly.
+- Press the switch 50 times, at different speeds: there must be exactly 50 note ons. If there are more, raise `debounce_ms`.
+
 ## 3. No stuck note
 With `03-chord`, hold keys while doing each of these. No note must keep sounding.
 
 1. Unplug the keyboard, then plug it back: the notes stop, then the keyboard works again.
 2. From another terminal, `pkill -USR1 midiweaver` (panic).
 3. Stop the engine with Ctrl-C.
+
+Then play two chords that share a note, such as C and G, and release both: if the shared note keeps sounding or rings differently, report the model of the synth.
+
+With a drum machine or pads, check with `--log-events` that each note on is followed by a note off, or by a note on with velocity 0. If not, report the model.
 
 Also start the engine with a device unplugged, then plug it in: it must be connected within a second. After unplugging and replugging the synth, new notes must play.
 

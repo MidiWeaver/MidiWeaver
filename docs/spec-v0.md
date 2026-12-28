@@ -100,7 +100,7 @@ As a result, `range`, `to_cc`, `to_note` and `to_program` on a `midi` input are 
 - The flows of inactive scenes keep up with their controls without sending: their parameters are up to date, and once active they do not send the position of a pot, on/off CC or selector until it changes.
 - `run` prints the name of the scene at startup and at each change.
 - SysEx, system common and real-time messages pass through flows without `filter`. Incoming Active Sensing is never forwarded.
-- Panic: note off for all tracked notes, then CC 64 = 0 and CC 123 = 0 on every channel used since startup, for each output. It also runs when the engine stops.
+- Panic: note off for all tracked notes, then CC 64 = 0 and CC 123 = 0 on every channel used since startup, for each output. It also runs when the engine stops. It does not send CC 120 (All Sound Off), which would cut the end of the sounds. After a crash, the new engine does not know which channels the previous one used.
 - A device missing at startup is not an error: warn, and connect it when it appears. An ambiguous match at startup is an error; on reconnection it is logged and that device stays disconnected.
 - Device unplugged: release the notes it started, and send CC 64 = 0 where it held the sustain pedal and no other input does. Reconnect automatically.
 - Invalid configuration: refuse to start with a clear message.
@@ -113,5 +113,5 @@ Add property tests: no stuck note after all sources are released; all output val
 ## Done when
 The examples run on a real Pi with no stuck note, and latency has been measured.
 
-## To confirm with the maintainer
-These details were proposed by Claude and not discussed: command names, deadband and debounce defaults, panic sequence, note counting on retrigger, `-or-later` license variant.
+## To confirm on hardware
+The defaults of `deadband` (4) and `debounce_ms` (10), and the 16 positions above which a potentiometer used as a selector gives a warning. [pi-test.md](pi-test.md) says how to check the first two.
