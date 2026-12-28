@@ -23,4 +23,5 @@ To run a configuration, see [docs/midi-usb.md](docs/midi-usb.md#run). To try eve
 
 ## License
 
-Software: GPL-3.0-or-later (see `LICENSE`).
+- Hardware sources, in `hardware/`: CERN-OHL-S-2.0 (see [hardware/LICENSE](hardware/LICENSE)).
+- Everything else: GPL-3.0-or-later (see [LICENSE](LICENSE)).

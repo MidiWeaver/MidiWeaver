@@ -37,7 +37,7 @@ midiweaver run ~/merge --log-events
 ```
 
 - A device that is missing is connected when you plug it in. When one is unplugged, its notes are released.
-- Panic (silence everything): `pkill -USR1 midiweaver` from another terminal.
+- Panic (release everything): `pkill -USR1 midiweaver` from another terminal. It covers the channels used since the engine started: after a crash, it cannot stop older notes, so use the panic of the synth.
 - Stop with Ctrl-C: the notes are released first.
 - `--log-events` prints every message received and sent. Leave it out when measuring latency.
 - Potentiometers and switches: see [hardware.md](hardware.md).

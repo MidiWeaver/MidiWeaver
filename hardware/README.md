@@ -21,4 +21,7 @@ The drawings use a 40-pin header symbol named after the Pi 2 and 3: the pins use
 
 Step-by-step instructions are in [docs/hardware.md](../docs/hardware.md). There is no printed circuit board yet.
 
+## License
+Copyright the MidiWeaver contributors. The files of this folder are licensed under the CERN Open Hardware Licence Version 2 - Strongly Reciprocal ([CERN-OHL-S-2.0](LICENSE)). You may build, modify and sell what they describe, as long as you share your changes to the design under the same licence. Source location: https://github.com/MidiWeaver/MidiWeaver
+
 The component symbols come from the KiCad libraries (CC-BY-SA 4.0, with an exception for designs that use them).
