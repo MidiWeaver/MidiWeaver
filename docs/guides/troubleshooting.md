@@ -12,6 +12,11 @@ midiweaver run <folder> --log-events
 
 The first explains mistakes, with the file and the line. The second prints what is received and every MIDI message sent. [`midiweaver monitor`](../reference/commands.md#monitor) shows what your devices send, without any configuration.
 
+If MidiWeaver [starts with the Pi](start-with-the-pi.md), read its messages with `journalctl -u midiweaver@$USER`, and stop it before running it yourself.
+
+## Every note is sent twice
+Two MidiWeavers are running, probably the service and a `midiweaver run` in a terminal. `pgrep -a midiweaver` lists them. [Stop one of them](start-with-the-pi.md#every-day).
+
 ## A device is missing
 - `lsusb` does not show it: try another cable (some USB cables only charge) and another port.
 - `midiweaver ports` cannot access MIDI: add your user to the `audio` group with `sudo usermod -aG audio $USER`, then log in again.

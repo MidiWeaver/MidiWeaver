@@ -19,6 +19,7 @@ section = "sound"
 depends = "$auto"
 assets = [
     ["target/release/midiweaver", "usr/bin/", "755"],
+    ["../../packaging/midiweaver@.service", "usr/lib/systemd/system/", "644"],
     ["../../README.md", "usr/share/doc/midiweaver/", "644"],
     ["../../docs/*.md", "usr/share/doc/midiweaver/docs/", "644"],
     ["../../docs/guides/*.md", "usr/share/doc/midiweaver/docs/guides/", "644"],

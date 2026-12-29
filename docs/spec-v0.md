@@ -131,7 +131,8 @@ As a result, `range`, `curve`, the calculations and the `to_` nodes on a `midi` 
 - A device missing at startup is not an error: warn, and connect it when it appears. An ambiguous match at startup is an error; on reconnection it is logged and that device stays disconnected.
 - The last control that moved the pitch bend or the channel aftertouch of a channel holds it until it is back to 0. When this control returns to 0, 0 is also sent wherever it still holds one: in the previous scene, or on the channel used before a parameter changed. Other CCs keep their last value.
 - Device unplugged: release the notes it started, send 0 for the pitch bends and channel aftertouch it holds, and send CC 64 = 0 where it held the sustain pedal and no other input does. Reconnect automatically.
-- Invalid configuration: refuse to start with a clear message.
+- Invalid configuration: refuse to start with a clear message and exit status 78. Any other failure gives 1.
+- The package installs the systemd service `midiweaver@<user>`, off by default. It runs `~/midiweaver` as this user from the start of the Pi, and again 2 seconds after a failure, except status 78.
 
 ## Testing
 `core` is tested with scenario files and a simulated clock (`tests/scenarios/`). Event keys: `note_on = [channel, note, velocity]`, `note_off = [channel, note, velocity]`, `poly_pressure = [channel, note, value]`, `cc = [channel, number, value]`, `program = [channel, number]`, `channel_pressure = [channel, value]`, `pitch_bend = [channel, -8192..8191]`, `sysex = [bytes]`, `realtime = "clock"|"start"|"continue"|"stop"`, `adc = raw`, `switch = 0|1`. Two events are not messages: `panic = true`, and `unplug = true` with `from`. The output list must match exactly, in order.

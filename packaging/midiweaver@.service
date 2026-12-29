@@ -1,0 +1,25 @@
+# Runs the configuration of ~/midiweaver when the Pi starts, as the user whose
+# name follows the @: sudo systemctl enable --now midiweaver@<user>
+
+[Unit]
+Description=MidiWeaver, with the configuration of %i
+Documentation=file:///usr/share/doc/midiweaver/docs/guides/start-with-the-pi.md
+After=sound.target
+# Never gives up: a concert may depend on it.
+StartLimitIntervalSec=0
+
+[Service]
+User=%i
+# The home folder of this user.
+WorkingDirectory=~
+ExecStart=/usr/bin/midiweaver run midiweaver
+Restart=on-failure
+RestartSec=2
+# The configuration has errors: starting again would not help.
+RestartPreventExitStatus=78
+# It releases the notes when it is asked to stop.
+TimeoutStopSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
