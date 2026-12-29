@@ -3,6 +3,7 @@
 mod devices;
 mod engine;
 mod latency;
+mod monitor;
 mod pots;
 mod run;
 mod switches;
@@ -14,10 +15,15 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
 
-use midiweaver_core::config::{self, Config};
+use midiweaver_core::config::{self, Config, ConfigError};
 use midiweaver_io::midi::{Alsa, Backend};
 
-const USAGE: &str = "usage: midiweaver check <dir>\n       midiweaver ports\n       midiweaver run <dir> [--log-events]\n       midiweaver latency <send to> <receive from>";
+const USAGE: &str = "\
+usage: midiweaver check <dir>
+       midiweaver ports
+       midiweaver monitor [<dir>]
+       midiweaver run <dir> [--log-events]
+       midiweaver latency <send to> <receive from>";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
@@ -28,6 +34,8 @@ fn main() -> ExitCode {
         [command, dir, flag] if command == "run" && flag == "--log-events" => {
             run::run(Path::new(dir), true)
         }
+        [command] if command == "monitor" => monitor::everything(),
+        [command, dir] if command == "monitor" => monitor::folder(Path::new(dir)),
         [command, to, from] if command == "latency" => {
             latency::latency(&to.to_string_lossy(), &from.to_string_lossy())
         }
@@ -46,9 +54,24 @@ fn check(dir: &Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Prints the warnings or the errors.
 fn load(dir: &Path) -> Option<Config> {
-    match config::load(dir) {
+    report(config::load(dir))
+}
+
+/// Prints the error of a command.
+fn exit(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Prints the warnings or the errors of a configuration.
+fn report(loaded: Result<Config, Vec<ConfigError>>) -> Option<Config> {
+    match loaded {
         Ok(config) => {
             for warning in &config.warnings {
                 eprintln!("warning: {warning}");
