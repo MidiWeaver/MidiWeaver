@@ -1,7 +1,7 @@
 # v0 specification
 
 ## Scope
-A command-line engine reading `hardware.toml`, `setup.toml` and the patches it uses. No web UI, Lua, clock or DIN.
+A command-line engine reading `hardware.toml`, `setup.toml` and the patches it uses. No web UI, Lua, clock or DIN input.
 
 Seven use cases (see `examples/`):
 
@@ -33,7 +33,9 @@ An unknown key, node or input name is an error.
 - `pitchbend`, `aftertouch` (channel pressure) and `program`: another message of a MIDI input, with the same `source`, `channel` and `as` ([hardware.toml](reference/hardware-toml.md#type--pitchbend-aftertouch-or-program)). A program is the position itself.
 - `switch`: `chip = "mcp23017"`, `bus = "i2c-1"`, `address` (default 0x20), `pin` GPA0..GPA6 or GPB0..GPB6, `interrupt` GPIO0..GPIO27 (the Pi GPIO wired to INTA, which also signals port B), optional `debounce_ms` (default 10). All switches of a chip share the same `interrupt`; two chips cannot. Active low with internal pull-up.
 
-`[outputs.<name>]`: `type = "midi"`, `device`. Outputs identify their port with the same keys as `midi` inputs.
+`[outputs.<name>]` with `type`:
+- `midi`: `device` and the same optional keys as `midi` inputs.
+- `midi_din`: a DIN socket wired to a serial port at 31250 baud. Optional `port`, the name of the port in `/dev` (default `ttyAMA0`). Two outputs cannot use the same one.
 
 Optional `panic = "<switch name>"` at top level.
 

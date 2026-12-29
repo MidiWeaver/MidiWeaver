@@ -39,6 +39,15 @@ With `02-gpio`, check the two default filters:
 - Leave the pot still for a minute, in several positions: no CC must be sent. If some are, raise `deadband`. Then turn it slowly: the CC must take every value or nearly.
 - Press the switch 50 times, at different speeds: there must be exactly 50 note ons. If there are more, raise `debounce_ms`.
 
+### DIN output
+With the [socket](hardware/midi-din-out.md) wired, replace the output of `00-passthrough` and `03-chord` by `type = "midi_din"`, as in [Send to Ableton Live](guides/ableton-live.md).
+
+- Play: the notes must arrive, with none wrong or missing.
+- Move the pitch bend quickly for a few seconds while playing: nothing must keep sounding.
+- Hold a chord and stop the engine with Ctrl-C: the notes must stop.
+
+Report the model of the Pi and what the socket was connected to.
+
 ## 3. No stuck note
 With `03-chord`, hold keys while doing each of these. No note must keep sounding.
 
