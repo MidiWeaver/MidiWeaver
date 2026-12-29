@@ -26,6 +26,7 @@ enum Action {
     Adc(String, u16),
     Switch(String, bool),
     Unplug(String),
+    Connect(String),
     Panic,
 }
 
@@ -55,6 +56,13 @@ fn input_event(mut table: Table) -> (u64, Action) {
         let port = text(&mut table, "from");
         assert!(table.is_empty(), "unplug only takes `from`: {table:?}");
         return (at, Action::Unplug(port));
+    }
+    if table.contains_key("connect") {
+        let at = time(&mut table);
+        assert_eq!(table.remove("connect"), Some(Value::Boolean(true)));
+        let port = text(&mut table, "to");
+        assert!(table.is_empty(), "connect only takes `to`: {table:?}");
+        return (at, Action::Connect(port));
     }
     if let Some(value) = table.remove("adc") {
         let raw = value.as_integer().and_then(|n| u16::try_from(n).ok());
@@ -175,6 +183,9 @@ fn run(name: &str) {
             Action::Adc(from, raw) => router.adc(port(&from), raw, send),
             Action::Switch(from, closed) => router.switch(port(&from), closed, now, send),
             Action::Unplug(from) => router.unplug(port(&from), send),
+            Action::Connect(to) => {
+                router.connected(router.output(&to).expect("unknown output"), send);
+            }
             Action::Panic => router.panic(send),
         }
     }
@@ -244,4 +255,9 @@ fn live() {
 #[test]
 fn scenes() {
     run("scenes.toml");
+}
+
+#[test]
+fn settings() {
+    run("settings.toml");
 }

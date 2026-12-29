@@ -249,7 +249,7 @@ fn interpolate(points: &[f64], out: &[f64], value: f64) -> f64 {
 }
 
 /// 0 to 1 on the 7-bit scale of MIDI.
-fn to_midi(value: f64) -> u8 {
+pub(crate) fn to_midi(value: f64) -> u8 {
     (value * 127.0).round().clamp(0.0, 127.0) as u8
 }
 
@@ -259,7 +259,7 @@ pub(crate) fn from_midi(value: u8) -> f64 {
 
 /// -1 to 1 on the 7-bit scale, where 64 is neutral: there is one step less
 /// above it than below.
-fn bipolar_to_midi(value: f64) -> u8 {
+pub(crate) fn bipolar_to_midi(value: f64) -> u8 {
     let steps = if value < 0.0 { 64.0 } else { 63.0 };
     (64.0 + value * steps).round().clamp(0.0, 127.0) as u8
 }

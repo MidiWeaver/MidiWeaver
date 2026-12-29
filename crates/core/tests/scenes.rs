@@ -473,3 +473,39 @@ proptest! {
         prop_assert!(synth.is_empty() && pedals.is_empty());
     }
 }
+
+/// The event that changes the scene may also play: its notes come after the
+/// settings. A panic then resets the channel that only they used.
+#[test]
+fn settings_come_before_the_flows() {
+    let setup = r#"
+start = "a"
+controls.scene = { from = "knob", scenes = ["a", "b"] }
+[[routes]]
+from = "desk"
+to = "synth"
+[[scenes.a.routes]]
+from = "keys"
+to = "synth"
+[[scenes.b.send]]
+to = "synth"
+channel = 5
+program = 9
+"#;
+    let mut router = router("settings", setup);
+    let change = cc(1, 3, 127);
+    let program = Message::ProgramChange {
+        channel: 5,
+        number: 9,
+    };
+    assert_eq!(
+        handle(&mut router, "desk", &change),
+        [program, change.clone()]
+    );
+    let mut sent = Vec::new();
+    router.panic(|_, message| sent.push(message.clone()));
+    assert_eq!(
+        sent,
+        [cc(1, 64, 0), cc(1, 123, 0), cc(5, 64, 0), cc(5, 123, 0)]
+    );
+}

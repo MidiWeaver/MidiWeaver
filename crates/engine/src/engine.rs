@@ -135,6 +135,8 @@ impl Engine {
                     sink: Some(sink),
                     failed: false,
                 };
+                let (router, send) = self.split();
+                router.connected(id, send);
                 return true;
             }
             Event::OutputDisconnected(id) => {
@@ -214,6 +216,22 @@ mod tests {
             ]
         );
         assert!(logged.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_output_receives_its_settings_each_time_it_is_connected() {
+        let router = Router::new(&config("10-settings"));
+        let output = router.output("synth").unwrap();
+        let (log, _logged) = sync_channel(64);
+        let mut engine = Engine::new(router, 1, log, false);
+        let sink = FakeSink::default();
+        for _ in 0..2 {
+            engine.handle(Event::OutputConnected(output, Box::new(sink.clone())), NOW);
+            let sent = sink.take();
+            assert_eq!(sent[0], [0xB0, 7, 102]);
+            assert_eq!(sent[1], [0xC0, 4]);
+            engine.handle(Event::OutputDisconnected(output), NOW);
+        }
     }
 
     #[test]

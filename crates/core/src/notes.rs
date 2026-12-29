@@ -82,15 +82,22 @@ impl Tracker {
         }
     }
 
-    /// Records a message about to be sent. `false` means it must not be sent.
-    pub fn record(&mut self, output: PortId, source: Source, message: &Message) -> bool {
+    /// Records a channel message that no control holds.
+    pub fn mark(&mut self, output: PortId, message: &Message) {
         if let Some(channel) = message.channel() {
             self.used[output.index()] |= 1 << (channel - 1);
-            if let Some((spring, value)) = Spring::of(message) {
-                let channel = output.index() * 16 + usize::from(channel - 1);
-                let place = channel * Spring::ALL.len() + spring as usize;
-                self.bent[place] = (value != 0).then_some(source);
-            }
+        }
+    }
+
+    /// Records a message about to be sent. `false` means it must not be sent.
+    pub fn record(&mut self, output: PortId, source: Source, message: &Message) -> bool {
+        self.mark(output, message);
+        if let Some(channel) = message.channel()
+            && let Some((spring, value)) = Spring::of(message)
+        {
+            let channel = output.index() * 16 + usize::from(channel - 1);
+            let place = channel * Spring::ALL.len() + spring as usize;
+            self.bent[place] = (value != 0).then_some(source);
         }
         match *message {
             Message::NoteOn { channel, note, .. } => {

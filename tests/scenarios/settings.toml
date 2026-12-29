@@ -1,0 +1,36 @@
+# The settings of a scene are sent when it starts, before its first note, and
+# when the output is connected. Selecting the active scene sends them again.
+config = "examples/10-settings"
+events = [
+  { at = "0ms", to = "synth", connect = true },
+  { at = "10ms", from = "keyboard", note_on = [1, 60, 90] },
+  { at = "20ms", from = "controller", cc = [1, 33, 127] },
+  { at = "30ms", from = "controller", cc = [1, 33, 0] },
+  { at = "40ms", from = "keyboard", note_off = [1, 60, 0] },
+  { at = "50ms", from = "controller", cc = [1, 33, 127] },
+  { at = "60ms", to = "synth", connect = true },
+]
+expect = [
+  { at = "0ms", to = "synth", cc = [1, 7, 102] },
+  { at = "0ms", to = "synth", program = [1, 4] },
+  { at = "0ms", to = "synth", cc = [1, 10, 64] },
+  { at = "0ms", to = "synth", cc = [1, 91, 25] },
+  { at = "10ms", to = "synth", note_on = [1, 60, 90] },
+  { at = "20ms", to = "synth", cc = [1, 0, 0] },
+  { at = "20ms", to = "synth", cc = [1, 32, 2] },
+  { at = "20ms", to = "synth", program = [1, 48] },
+  { at = "20ms", to = "synth", cc = [1, 10, 32] },
+  { at = "20ms", to = "synth", cc = [1, 91, 76] },
+  { at = "40ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "50ms", to = "synth", cc = [1, 0, 0] },
+  { at = "50ms", to = "synth", cc = [1, 32, 2] },
+  { at = "50ms", to = "synth", program = [1, 48] },
+  { at = "50ms", to = "synth", cc = [1, 10, 32] },
+  { at = "50ms", to = "synth", cc = [1, 91, 76] },
+  { at = "60ms", to = "synth", cc = [1, 7, 102] },
+  { at = "60ms", to = "synth", cc = [1, 0, 0] },
+  { at = "60ms", to = "synth", cc = [1, 32, 2] },
+  { at = "60ms", to = "synth", program = [1, 48] },
+  { at = "60ms", to = "synth", cc = [1, 10, 32] },
+  { at = "60ms", to = "synth", cc = [1, 91, 76] },
+]
