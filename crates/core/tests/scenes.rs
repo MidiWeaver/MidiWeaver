@@ -289,7 +289,7 @@ fn mistakes() {
         ("{ a = \"oen\" }", "unknown input `oen`"),
         (
             "{ a = \"knob\" }",
-            "control `scene`, scene `a`, expects on_off, but `knob` is selector",
+            "control `scene`, scene `a`, expects on_off, but `knob` is selector: `as` in hardware.toml changes it",
         ),
         (
             "{ from = \"knob\" }",
@@ -313,7 +313,7 @@ fn mistakes() {
         ),
         (
             "{ from = \"level\", scenes = [\"a\", \"b\"] }",
-            "control `scene` expects selector, but `level` is numeric",
+            "control `scene` expects selector, but `level` is numeric: `as` in hardware.toml changes it",
         ),
     ]
     .into_iter()

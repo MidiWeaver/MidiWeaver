@@ -216,7 +216,7 @@ fn mistakes() {
         ),
         (
             "chord = \"level\"",
-            "5: parameter `chord` of patch `play` expects selector, but `level` is numeric",
+            "5: parameter `chord` of patch `play` expects selector, but `level` is numeric: `as` in hardware.toml changes it",
         ),
         (
             "chord = \"desk\"",

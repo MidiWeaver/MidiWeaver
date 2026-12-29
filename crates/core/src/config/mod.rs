@@ -1,5 +1,6 @@
 //! Loading and validation of `hardware.toml`, `setup.toml` and the patches.
 
+mod controllers;
 mod fields;
 mod hardware;
 mod node;

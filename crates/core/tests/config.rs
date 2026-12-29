@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use midiweaver_core::config::{self, Bank, Input, SpiBus, SwitchChip};
+use midiweaver_core::config::{self, Bank, Input, Reads, SpiBus, SwitchChip};
 
 const HARDWARE: &str = r#"[inputs.keys]
 type = "midi"
@@ -223,6 +223,33 @@ fn hardware_mistakes() {
         let found = errors(&format!("hardware_{i}"), &hardware, ROUTE, "");
         assert_eq!(found, [format!("hardware.toml:{expected}")]);
     }
+}
+
+#[test]
+fn a_cc_has_a_default_type() {
+    let read = |cc: u8, forced: &str| {
+        let hardware = format!(
+            "{HARDWARE}[inputs.cutoff]\ntype = \"cc\"\nsource = \"keys\"\nchannel = 1\ncc = {cc}\n{forced}"
+        );
+        let name = format!("cc_type_{cc}_{}", forced.len());
+        match config::load(&write(&name, &hardware, ROUTE, "")) {
+            Ok(config) => match config.hardware.inputs["cutoff"] {
+                Input::Cc { reads, .. } => Ok(reads),
+                _ => panic!("not a CC"),
+            },
+            Err(errors) => Err(errors[0].reason.clone()),
+        }
+    };
+    assert_eq!(read(74, ""), Ok(Reads::Numeric));
+    assert_eq!(read(10, ""), Ok(Reads::Bipolar));
+    assert_eq!(read(64, ""), Ok(Reads::OnOff));
+    assert_eq!(read(0, ""), Ok(Reads::Selector));
+    assert_eq!(read(64, "as = \"numeric\"\n"), Ok(Reads::Numeric));
+    assert_eq!(
+        read(123, ""),
+        Err("input `cutoff`: CC 123 (All Notes Off) is not the position of a control: say how to read it with `as`".into())
+    );
+    assert_eq!(read(123, "as = \"on_off\"\n"), Ok(Reads::OnOff));
 }
 
 #[test]
