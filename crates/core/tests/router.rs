@@ -10,20 +10,6 @@ fn example(name: &str) -> config::Config {
     config::load(&root.join(name)).unwrap()
 }
 
-#[test]
-fn each_flow_gets_the_message() {
-    let mut config = example("00-passthrough");
-    let flow = config.setup.flows[0].clone();
-    config.setup.flows.push(flow);
-    let mut router = Router::new(&config);
-
-    let mut count = 0;
-    let clock = Message::RealTime(RealTime::Clock);
-    let input = router.input("keyboard").unwrap();
-    router.handle(input, &clock, |_, _| count += 1);
-    assert_eq!(count, 2);
-}
-
 /// What comes out of the pass-through flow once `through` is added to it.
 fn through(through: Vec<Node>, message: &Message) -> Option<Message> {
     let mut config = example("00-passthrough");
@@ -211,4 +197,45 @@ fn to_note_converts_the_velocity() {
         };
         assert_eq!(sent, [note_on], "{velocity}");
     }
+}
+
+/// Two flows between the same devices would double the speed of a clock.
+#[test]
+fn each_flow_sends_its_copy_except_without_a_channel() {
+    let mut config = example("00-passthrough");
+    let output = config.hardware.outputs.values().next().unwrap().clone();
+    config.hardware.outputs.insert("other".into(), output);
+    let flow = config.setup.flows[0].clone();
+    let to_other = config::Flow {
+        to: "other".into(),
+        ..flow.clone()
+    };
+    config.setup.flows = vec![flow.clone(), to_other, flow.clone(), flow.clone()];
+    let mut router = Router::new(&config);
+    let input = router.input(&flow.from).unwrap();
+    let other = router.output("other").unwrap();
+    let mut play = |message: &Message| {
+        let mut sent = [0, 0];
+        router.handle(input, message, |to, received| {
+            assert_eq!(received, message);
+            sent[usize::from(to == other)] += 1;
+        });
+        sent
+    };
+
+    for message in [
+        Message::RealTime(RealTime::Clock),
+        Message::RealTime(RealTime::Clock),
+        Message::RealTime(RealTime::Start),
+        Message::SysEx(vec![0xf0, 1, 0xf7]),
+    ] {
+        assert_eq!(play(&message), [1, 1], "{message:?}");
+    }
+    // The other messages may be different in each flow.
+    let cc = Message::ControlChange {
+        channel: 1,
+        number: 1,
+        value: 1,
+    };
+    assert_eq!(play(&cc), [3, 1]);
 }
