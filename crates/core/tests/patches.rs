@@ -400,7 +400,7 @@ fn patch_mistakes() {
         (
             "type = \"channel\"",
             "type = \"velocity\"",
-            "12: parameter `bass`: unknown type `velocity` (expected unipolar, bipolar, selector, channel, note, cc, semitones or intervals)",
+            "12: parameter `bass`: unknown type `velocity` (expected unipolar, bipolar, selector, channel, note, cc, semitones, intervals or bank)",
         ),
         (
             "[0, 3, 7]]",

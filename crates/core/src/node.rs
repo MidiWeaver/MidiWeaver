@@ -132,13 +132,24 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             })),
             None => signal,
         }),
-        Node::ToProgram { channel } => next(match signal {
-            Signal::Position(number) => Signal::Midi(Cow::Owned(Message::ProgramChange {
-                channel: *channel,
+        Node::ToProgram { channel, bank, .. } => {
+            let Signal::Position(number) = signal else {
+                return next(signal);
+            };
+            let channel = *channel;
+            // A synthesizer changes its bank when it receives the program.
+            for (controller, value) in bank.iter().flat_map(|bank| bank_parts(*bank)) {
+                next(Signal::Midi(Cow::Owned(Message::ControlChange {
+                    channel,
+                    number: controller,
+                    value,
+                })));
+            }
+            next(Signal::Midi(Cow::Owned(Message::ProgramChange {
+                channel,
                 number,
-            })),
-            _ => signal,
-        }),
+            })));
+        }
         Node::ToNote {
             note,
             channel,
@@ -267,6 +278,12 @@ pub(crate) fn bipolar_to_midi(value: f64) -> u8 {
 pub(crate) fn bipolar_from_midi(value: u8) -> f64 {
     let steps = if value < 64 { 64.0 } else { 63.0 };
     (f64::from(value) - 64.0) / steps
+}
+
+/// The number of a bank as two controllers of 7 bits, in the order they are
+/// sent.
+const fn bank_parts(bank: u16) -> [(u8, u8); 2] {
+    [(0, (bank >> 7 & 0x7F) as u8), (32, (bank & 0x7F) as u8)]
 }
 
 /// -1 to 1 for a pitch bend, whose neutral value is 0.

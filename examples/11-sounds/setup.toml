@@ -1,0 +1,14 @@
+# Each button chooses a sound: a bank and a program. Programs count from 0.
+# The banks are the positions of `options` in the patch.
+[selectors]
+sound_program = { button_a = 12, button_b = 48, button_c = 12 }
+sound_bank = { button_a = 0, button_b = 0, button_c = 1 }
+
+[[routes]]
+from = "keyboard"
+to = "synth"
+
+[[routes]]
+use = "sounds"
+inputs = { program = "sound_program", bank = "sound_bank" }
+to = "synth"

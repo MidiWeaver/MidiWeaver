@@ -491,15 +491,14 @@ fn route(
             })
         });
         let nodes = flow.through.iter().enumerate();
-        let operands =
-            nodes.flat_map(|(node, n)| n.with().iter().enumerate().map(move |o| (node, o)));
+        let operands = nodes.flat_map(|(node, n)| n.with().enumerate().map(move |o| (node, n, o)));
         // An optional input that is not connected stays unknown.
-        let operands = operands.filter_map(|(node, (i, operand))| {
+        let operands = operands.filter_map(|(node, n, (i, input))| {
             Some(Live {
-                control: inputs.get(&operand.input)?.first()?.clone(),
+                control: inputs.get(input)?.first()?.clone(),
                 node,
                 slot: Slot::With(i),
-                options: None,
+                options: n.options(),
             })
         });
         let live: Vec<Live> = params.chain(operands).collect();
@@ -534,11 +533,10 @@ fn single_controls(
 ) {
     let combined: BTreeSet<&str> = instances
         .iter()
-        .filter(|flow| flow.through.iter().any(|node| !node.with().is_empty()))
+        .filter(|flow| flow.through.iter().any(Node::is_combined))
         .flat_map(|flow| {
             let with = flow.through.iter().flat_map(Node::with);
-            with.map(|operand| operand.input.as_str())
-                .chain([flow.from])
+            with.chain([flow.from])
         })
         .collect();
     for name in combined {

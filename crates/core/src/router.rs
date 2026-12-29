@@ -123,11 +123,19 @@ struct Pressed {
     values: Vec<Option<i16>>,
 }
 
+/// What a control gives, without anything borrowed from the event.
+#[derive(Clone, Copy, Debug)]
+enum Value {
+    Number(f64),
+    Bipolar(f64),
+    Position(u8),
+}
+
 /// A flow that combines several inputs runs again when any of them moves.
 #[derive(Debug, Default)]
 struct Combined {
-    /// The last value from the input of the flow, and whether it is bipolar.
-    first: Option<(f64, bool)>,
+    /// The last value from the input of the flow.
+    first: Option<Value>,
     /// The last message sent, or that would have been sent if the scene were
     /// active.
     last: Option<Message>,
@@ -254,7 +262,7 @@ impl Router {
                 combined: flow
                     .through
                     .iter()
-                    .any(|node| matches!(node, Node::Combine { .. }))
+                    .any(Node::is_combined)
                     .then(Combined::default),
                 pressed: Pressed::default(),
             };
@@ -572,8 +580,9 @@ impl Flow {
             return false;
         }
         combined.first = match self.origin.signal(event) {
-            Some(Signal::Bipolar(value)) => Some((value, true)),
-            Some(signal) => signal.number().map(|value| (value, false)),
+            Some(Signal::Bipolar(value)) => Some(Value::Bipolar(value)),
+            Some(Signal::Position(position)) => Some(Value::Position(position)),
+            Some(signal) => signal.number().map(Value::Number),
             None => return false,
         };
         true
@@ -582,8 +591,13 @@ impl Flow {
     /// Runs a flow that combines several inputs, with their current values.
     fn calculate(&self, send: &mut dyn FnMut(&Message)) {
         let first = self.combined.as_ref().and_then(|combined| combined.first);
-        if let Some((value, bipolar)) = first {
-            return run(&self.through, Signal::numeric(value, bipolar), send);
+        if let Some(first) = first {
+            let signal = match first {
+                Value::Number(value) => Signal::Number(value),
+                Value::Bipolar(value) => Signal::Bipolar(value),
+                Value::Position(position) => Signal::Position(position),
+            };
+            return run(&self.through, signal, send);
         }
         // The nodes before the first calculation have nothing to work on.
         for (i, node) in self.through.iter().enumerate() {
@@ -609,7 +623,9 @@ impl Flow {
         }
     }
 
-    /// Sends the result of the calculation if it has changed.
+    /// Sends the result of the calculation if it has changed. What positions
+    /// give is always sent: they only move when they change, and a bank has no
+    /// effect without its program.
     fn send_combined(
         &mut self,
         index: usize,
@@ -617,31 +633,34 @@ impl Flow {
         tracker: &mut Tracker,
         send: &mut dyn FnMut(PortId, &Message),
     ) {
-        let mut result = None;
-        // One value gives one message, and only controls are combined.
-        self.calculate(&mut |message| result = Some(message.clone()));
-        let (Some(combined), Some(message)) = (&mut self.combined, result) else {
-            return;
-        };
-        if combined.last.as_ref() == Some(&message) {
-            return;
-        }
+        let last = self.combined.as_mut().and_then(|c| c.last.take());
+        let positions = self.origin.positions.is_some();
+        let to = self.to;
         // Whichever input moves, the flow holds the pedal in the same way.
         let source = Source {
             input: self.origin.device,
             flow: index,
             key: self.origin.key(),
         };
-        if active && tracker.record(self.to, source, &message) {
-            send(self.to, &message);
+        let mut new = None;
+        self.calculate(&mut |message| {
+            if !positions && last.as_ref() == Some(message) {
+                return;
+            }
+            if active && tracker.record(to, source, message) {
+                send(to, message);
+            }
+            if is_pedal_up(message) {
+                tracker.release_pedal(source, send);
+            }
+            if let Some((spring, 0)) = Spring::of(message) {
+                tracker.release_spring(spring, source, send);
+            }
+            new = Some(message.clone());
+        });
+        if let Some(combined) = &mut self.combined {
+            combined.last = new.or(last);
         }
-        if is_pedal_up(&message) {
-            tracker.release_pedal(source, send);
-        }
-        if let Some((spring, 0)) = Spring::of(&message) {
-            tracker.release_spring(spring, source, send);
-        }
-        combined.last = Some(message);
     }
 
     /// Only for a potentiometer that is not combined with other inputs.
@@ -734,6 +753,10 @@ impl Origin {
         let Event::Raw { raw, deadband } = event else {
             return true;
         };
+        // A position has its own margin.
+        if self.positions.is_some() {
+            return true;
+        }
         let moved = self.raw.is_none_or(|last| {
             raw != last && (raw.abs_diff(last) >= deadband || raw == 0 || raw == ADC_MAX)
         });
@@ -909,12 +932,16 @@ impl Flows {
         let key_elsewhere = tracker.holds_note(elsewhere);
         let pedal_elsewhere = tracker.holds_pedal(elsewhere);
         for (index, flow) in self.list.iter_mut().enumerate() {
-            let moved = flow.follow(input, event);
+            let mut moved = flow.follow(input, event);
             for (selector, event) in pressed(&self.selectors) {
-                flow.follow(selector, event);
+                moved |= flow.follow(selector, event);
             }
             if flow.combined.is_some() {
-                if flow.receive(input, event) || moved {
+                moved |= flow.receive(input, event);
+                for (selector, event) in pressed(&self.selectors) {
+                    moved |= flow.receive(selector, event);
+                }
+                if moved {
                     let active = active(flow.scene);
                     flow.send_combined(index, active, tracker, send);
                 }
@@ -976,6 +1003,8 @@ impl Flows {
             // The reading and deadband of what is finer than most messages:
             // values that give the same one again are not sent.
             let fine = match event {
+                // It has just changed, and may give several messages.
+                _ if flow.origin.positions.is_some() => None,
                 Event::Raw { raw, deadband } => Some((raw, deadband)),
                 Event::Midi(Message::PitchBend { .. }) if flow.origin.control.is_some() => {
                     Some((0, 0))

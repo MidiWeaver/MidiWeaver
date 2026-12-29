@@ -1,0 +1,17 @@
+# Chooses a sound of the synthesizer. The bank and the program are sent
+# together as soon as one of them changes.
+[inputs]
+program = { type = "selector", positions = 128 }
+bank = { type = "selector", positions = 2 }
+
+[outputs]
+out = "midi"
+
+[params]
+channel = { type = "channel", default = 1 }
+
+# Replace the banks with those of your synthesizer's manual: MSB, then LSB.
+[[flows]]
+from = "program"
+through = [{ node = "to_program", channel = "$channel", bank = { from = "bank", options = [[0, 0], [0, 1]] } }]
+to = "out"

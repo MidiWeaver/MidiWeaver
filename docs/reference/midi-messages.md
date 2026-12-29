@@ -70,7 +70,7 @@ as = "unipolar"      # here, a fader
 
 | CC | Name | MIDI values | Default type | Notes |
 |---|---|---|---|---|
-| 0 | Bank Select | 0..127 | `selector` | coarse part of the bank number, used with CC 32 and before a Program Change |
+| 0 | Bank Select | 0..127 | `selector` | coarse part of the bank number, used with CC 32 and before a Program Change: see [`to_program`](../nodes/to_program.md#banks) |
 | 1 | Modulation Wheel | 0..127 | `unipolar` | |
 | 2 | Breath Controller | 0..127 | `unipolar` | |
 | 3 | undefined | 0..127 | `unipolar` | |

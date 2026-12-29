@@ -291,8 +291,8 @@ impl Patch {
                 );
                 problems.warn(span.clone(), reason);
             }
-            used_inputs.extend(node.with().iter().map(|operand| operand.input.clone()));
-            if let Err(reason) = node.connect(types.unwrap_or_default(), |name| self.kind(name)) {
+            used_inputs.extend(node.with().map(str::to_owned));
+            if let Err(reason) = node.connect(types.unwrap_or_default(), |name| self.input(name)) {
                 problems.add(span, format!("node `{name}`: {reason}"));
                 types = None;
                 continue;
@@ -327,8 +327,8 @@ impl Patch {
         }
     }
 
-    fn kind(&self, input: &str) -> Option<PortType> {
-        self.inputs.get(input).map(|port| port.kind)
+    fn input(&self, name: &str) -> Option<Port> {
+        self.inputs.get(name).copied()
     }
 
     /// The flows with `values`, which holds a valid value for each parameter.
@@ -350,7 +350,7 @@ impl Patch {
                 let position = through.len();
                 uses.extend(found.into_iter().map(|(name, slot)| (name, position, slot)));
                 let mut node = node::parse(raw, problems)?.1;
-                node.connect(types, |name| self.kind(name)).ok()?;
+                node.connect(types, |name| self.input(name)).ok()?;
                 types = node.output(types);
                 through.push(node);
             }
