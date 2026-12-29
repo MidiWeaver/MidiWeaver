@@ -491,7 +491,7 @@ fn scene_mistakes() {
 #[test]
 fn node_parameters() {
     for (i, (from, through, expected)) in [
-        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, transpose, split, range, curve, sum, diff, avg, mul, min, max, to_cc, to_note, to_program)"),
+        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, transpose, split, velocity, range, curve, sum, diff, avg, mul, min, max, to_cc, to_note, to_program)"),
         (
             "midi",
             r#"{ node = "chord", intervals = [0], cc = 1 }"#,
@@ -516,6 +516,31 @@ fn node_parameters() {
             "midi",
             r#"{ node = "split", first = 60, below = 48 }"#,
             "`split`: `first` (60) must be lower than `below` (48)",
+        ),
+        (
+            "midi",
+            r#"{ node = "velocity" }"#,
+            "`velocity`: missing key `out`",
+        ),
+        (
+            "midi",
+            r#"{ node = "velocity", out = [0, 0.5, 1] }"#,
+            "`velocity`: `out` must have as many numbers as `in`: 2, not 3",
+        ),
+        (
+            "midi",
+            r#"{ node = "velocity", in = [-1, 1], out = [0, 1] }"#,
+            "`velocity`: `in` must be a list of 2 to 16 numbers from 0 to 1",
+        ),
+        (
+            "midi",
+            r#"{ node = "velocity", in = [0.1, 1], out = [0, 1] }"#,
+            "`velocity`: `in` must start with 0 and end with 1",
+        ),
+        (
+            "unipolar",
+            r#"{ node = "velocity", out = [0, 1] }"#,
+            "`velocity` expects note but receives unipolar 0..1",
         ),
         (
             "midi",

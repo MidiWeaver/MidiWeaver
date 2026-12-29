@@ -87,6 +87,7 @@ Only `filter` drops by choice.
 | `to_program` | `channel` | selector position to Program Change, position 0 being program 0 |
 | `to_note` | `note`, `channel`, `velocity` 0..1 (default: MIDI velocity 100) | on: note on; off: note off |
 | `chord` | `intervals`, e.g. `[0, 4, 7]`, without duplicates | one note on/off per interval; results outside 0..127 are dropped |
+| `velocity` | `out`, optional `in` (default `[0, 1]`), as for `curve`, but `in` goes from 0 to 1 | maps the velocity of note ons through points; the result is 1 to 127. Note offs are unchanged |
 | `transpose` | `semitones` -127..127 | moves notes and polyphonic aftertouch; results outside 0..127 are dropped |
 | `split` | `first` and `below`, 0..127, at least one | drops notes and polyphonic aftertouch lower than `first`, or not lower than `below`. `first` not lower than `below` is an error, unless a control sets one of them or `first` is 0 |
 
@@ -94,7 +95,7 @@ As a result, `range`, `curve`, the calculations, `to_cc`, `to_note` and `to_prog
 
 ## Behaviour
 - Channels are written 1..16.
-- Between nodes, a value may go beyond its usual range; it is limited when it becomes MIDI. In the `out` of `range` and `curve`, a number beyond 10 gives a warning.
+- Between nodes, a value may go beyond its usual range; it is limited when it becomes MIDI. In the `out` of `range`, `curve` and `velocity`, a number beyond 10 gives a warning.
 - ADC value = raw / 1023. MIDI value = round(value * 127). A CC is sent only when its 7-bit value changes and the raw value moved by at least `deadband` since the last CC. The deadband is ignored when the new value is the one sent with the pot at either end (0 and 127 without `range`).
 - A flow with a calculation (`sum` to `max`) runs again each time one of its inputs moves, with the last value of the others. An input whose value is not known yet is left out; `diff` gives nothing until the value it receives is known. Nodes before the first calculation apply to the value of `from` only. A CC is sent only when it differs from the last one sent by the flow. A pot counts as moved once its raw value has moved by at least `deadband`, or reaches either end. Each input of such a flow is connected to one control; several is an error.
 - CC inputs: `unipolar` = value / 127. `bipolar` goes from -1 to 1 with 64 at 0. `on_off` is on from 64, and reports changes only. `selector` divides the 128 values into equal zones, and reports changes only. A MIDI value converted and sent unchanged keeps its value.
@@ -103,7 +104,7 @@ As a result, `range`, `curve`, the calculations, `to_cc`, `to_note` and `to_prog
 - Debounce: a switch change is sent at once, further changes are ignored for `debounce_ms`, then the current state is sent if it differs.
 - A switch is closed = 1, open = 0 for `range` and `to_cc`.
 - The `panic` switch triggers panic when it closes, then its flows run as usual.
-- Note on with velocity 0 is a note off. A generated note on has velocity 1 or more.
+- Note on with velocity 0 is a note off. A note on made or changed by a node has velocity 1 or more.
 - Notes are counted per (output, channel, note) by holder, a holder being one flow, one device and the key it received (channel and note): every note on is forwarded, a repeated one from the same holder counts once, and the note stops only when no holder is left. It then gets as many note offs as it had note ons, 16 at most, because a synthesizer may have started a voice for each. A note off nobody holds is forwarded once.
 - A note off, or a switch that opens, releases the notes that the same key or switch started, whatever changed since. If it started none, the note off goes through the nodes. A sustain pedal is likewise released on the channels where it was pressed. The polyphonic aftertouch of a held key, and its note off in the flows where it started nothing, use the settings of `split`, `transpose` and `set_channel` that applied when the key was pressed.
 - A parameter that follows a control has its default value until the control is known. It is updated before the flows run for the same event, and sends nothing by itself.

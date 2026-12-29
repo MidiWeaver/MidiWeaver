@@ -54,6 +54,19 @@ through = [{ node = "transpose", semitones = "$octave" }, { node = "transpose", 
 to = "out"
 "#;
 
+const FORCE: &str = r#"
+[inputs]
+keys = "midi"
+[outputs]
+out = "midi"
+[params]
+top = { type = "unipolar", default = 1 }
+[[flows]]
+from = "keys"
+through = [{ node = "velocity", out = [0, "$top"] }]
+to = "out"
+"#;
+
 /// The bass goes to channel 2 to 4, as chosen by `part`.
 const SPLIT: &str = r#"
 [inputs]
@@ -123,6 +136,7 @@ fn write(name: &str, setup: &str) -> PathBuf {
         ("play", PLAY),
         ("shift", SHIFT),
         ("split", SPLIT),
+        ("force", FORCE),
         ("hit", HIT),
         ("fade", FADE),
         ("width", WIDTH),
@@ -427,6 +441,19 @@ fn a_held_key_keeps_its_transposition() {
     assert_eq!(play("keys", note_off(1, 60, 0)), [note_off(1, 62, 0)]);
     assert_eq!(play("keys", note_off(1, 64, 0)), [note_off(1, 78, 0)]);
     assert_eq!(play("keys", pressure(60, 40)), [pressure(74, 40)]);
+}
+
+#[test]
+fn a_knob_sets_how_hard_the_next_notes_are_played() {
+    let mut router = router("force", &route("force", "keys", "top = \"level\""));
+    let mut play = |from, message| handle(&mut router, from, &message);
+
+    assert_eq!(play("keys", note_on(1, 60, 100)), [note_on(1, 60, 100)]);
+    assert_eq!(play("desk", cc(1, 3, 0)), []);
+    assert_eq!(play("keys", note_on(1, 62, 100)), [note_on(1, 62, 1)]);
+    // The velocity of the release is not changed.
+    assert_eq!(play("keys", note_off(1, 60, 70)), [note_off(1, 60, 70)]);
+    assert_eq!(play("keys", note_off(1, 62, 70)), [note_off(1, 62, 70)]);
 }
 
 #[test]

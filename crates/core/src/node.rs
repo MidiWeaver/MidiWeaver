@@ -167,6 +167,19 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
                 next(signal);
             }
         }
+        Node::Velocity { points, out } => match signal {
+            Signal::Midi(mut midi) => {
+                if let Message::NoteOn { velocity, .. } = *midi {
+                    let new = to_midi(interpolate(points, out, from_midi(velocity)));
+                    if let Message::NoteOn { velocity, .. } = midi.to_mut() {
+                        // 0 would mean note off.
+                        *velocity = new.max(1);
+                    }
+                }
+                next(Signal::Midi(midi));
+            }
+            _ => next(signal),
+        },
         Node::Transpose { semitones } => match signal {
             Signal::Midi(mut midi) => {
                 if let Message::NoteOn { note, .. }
