@@ -45,7 +45,8 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
    - `midiweaver mcp`: an MCP server, so that an assistant can guide a test or write a configuration. It is a thin layer over the commands and `check`. It runs over SSH and opens no network port. It is never part of the real-time path, and is not meant to run during a concert.
 1. **Stage.**
    - Sending settings when a scene starts, such as a program for the synthesizer. Done.
-   - Keeping the active scene across reboots.
+   - Keeping the active scene across reboots. Done.
+   - Starting by itself when the Pi starts, with a system service.
    - Pot "pickup" mode, so that a value does not jump.
    - Relative encoders.
 2. **DIN input**, with its schematic and guide. The output is already in v0.

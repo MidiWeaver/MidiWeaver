@@ -82,7 +82,7 @@ midiweaver send "USB MIDI" note 1 60 100
 - It refuses to start if the configuration has errors.
 - A device that is missing is connected when you plug it in. When one is unplugged, its notes, its sustain pedal, its pitch bend and its aftertouch are released.
 - `--log-events`, after the folder, prints what is received, from MIDI devices, potentiometers and switches, and every MIDI message sent. Of a MIDI clock, only the start is shown. Leave it out when measuring latency.
-- `--for 10`, after the folder, stops after 10 seconds, as Ctrl-C does.
+- `--for 10`, after the folder, stops after 10 seconds, as Ctrl-C does. `resume` in `setup.toml` is then ignored.
 - **Panic**, which releases every note: `pkill -USR1 midiweaver` from another terminal.
 - Ctrl-C releases the notes, then stops.
 

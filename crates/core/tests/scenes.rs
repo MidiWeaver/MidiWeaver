@@ -330,6 +330,27 @@ fn mistakes() {
 }
 
 #[test]
+fn resume_is_off_by_default() {
+    let load = |name, keys: &str| {
+        let setup = format!("start = \"a\"\n{keys}controls.scene = {{ b = \"two\" }}\n{SCENES}");
+        config::load(&write(name, &setup)).unwrap()
+    };
+    assert!(!load("no_resume", "").setup.resume);
+    assert!(!load("resume_false", "resume = false\n").setup.resume);
+    let config = load("resume", "resume = true\n");
+    assert!(config.setup.resume && config.warnings.is_empty());
+
+    let route = "resume = true\n[[routes]]\nfrom = \"keys\"\nto = \"synth\"\n";
+    let config = config::load(&write("resume_nothing", route)).unwrap();
+    assert_eq!(config.warnings.len(), 1);
+    assert_eq!(config.warnings[0].line, Some(1));
+    assert_eq!(
+        config.warnings[0].reason,
+        "`resume` has no effect: there is no scene"
+    );
+}
+
+#[test]
 fn warnings() {
     let warnings = |name, controls: &str| {
         let setup = format!("start = \"a\"\n{controls}{SCENES}");

@@ -78,7 +78,7 @@ pub fn folder(dir: &Path, limit: Option<Duration>) -> ExitCode {
     // Nothing is sent.
     config.hardware.outputs.clear();
     let mut monitor = Monitor::new(&config);
-    crate::exit(drive(&config, limit, move |_, switches, events| {
+    let consume = move |_, switches, events| {
         // Printing can be slow, and the bounces must be timed.
         let (lines, printed) = mpsc::sync_channel::<String>(1024);
         let printer = thread::spawn(move || printed.iter().for_each(|line| println!("{line}")));
@@ -99,7 +99,8 @@ pub fn folder(dir: &Path, limit: Option<Duration>) -> ExitCode {
         for line in monitor.summary(clock.elapsed()) {
             println!("{line}");
         }
-    }))
+    };
+    crate::exit(drive(&config, limit, consume, || {}))
 }
 
 struct Monitor {

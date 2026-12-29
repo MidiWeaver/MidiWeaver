@@ -91,6 +91,23 @@ scene = { from = "scene_knob", scenes = ["verse", "chorus", "verse", "bridge"] }
 
 A knob wired to the Pi is read at startup, so its position decides the first scene rather than `start`.
 
+## Start again after a power cut
+By default, MidiWeaver always starts with the scene `start`. To go back to the last active scene instead, add `resume` at the top of `setup.toml`:
+
+```toml
+start = "verse"
+resume = true
+```
+
+`start` is then used the first time, or if the last scene no longer exists. The settings of the scene are sent as usual.
+
+- The scene is kept in `state.toml`, next to `setup.toml`. Delete this file to begin with `start` again.
+- It is written within a second of the change. If the power fails before, the previous scene comes back.
+- **Only the scene is kept.** A parameter that follows a MIDI controller has its default value until the control moves. The potentiometers wired to the Pi are read at startup.
+- A knob wired to the Pi that chooses the scene still decides: its position counts more than the last scene.
+- `midiweaver run --for` neither reads nor writes `state.toml`, so that a test always starts in the same way.
+- If the folder is read-only, a message says so and everything else works.
+
 ## What happens at the change
 
 | | |

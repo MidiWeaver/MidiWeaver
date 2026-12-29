@@ -103,6 +103,22 @@ pub fn load_hardware(dir: &Path) -> Result<Config, Vec<ConfigError>> {
     }
 }
 
+/// The scene named by the text of `state.toml`, which the engine writes when
+/// `resume` is on.
+///
+/// # Errors
+/// Says what is wrong in the text.
+pub fn saved_scene(text: &str) -> Result<String, String> {
+    #[derive(serde::Deserialize)]
+    struct State {
+        scene: String,
+    }
+    let state: Result<State, _> = toml::from_str(text);
+    state
+        .map(|state| state.scene)
+        .map_err(|error| error.message().to_owned())
+}
+
 #[derive(Default)]
 struct Report {
     errors: Vec<ConfigError>,
