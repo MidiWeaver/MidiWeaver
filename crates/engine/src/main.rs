@@ -15,6 +15,7 @@ use std::env;
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use midiweaver_core::config::{self, Config, ConfigError};
 use midiweaver_io::midi::{Alsa, Backend};
@@ -22,22 +23,28 @@ use midiweaver_io::midi::{Alsa, Backend};
 const USAGE: &str = "\
 usage: midiweaver check <dir>
        midiweaver ports
-       midiweaver monitor [<dir>]
+       midiweaver monitor [<dir>] [--for <seconds>]
        midiweaver send <to> <message> <numbers>
-       midiweaver run <dir> [--log-events]
+       midiweaver run <dir> [--log-events] [--for <seconds>]
        midiweaver latency <send to> <receive from>";
 
 fn main() -> ExitCode {
-    let args: Vec<OsString> = env::args_os().skip(1).collect();
+    let mut args: Vec<OsString> = env::args_os().skip(1).collect();
+    let options = match args.first() {
+        Some(command) if command == "run" || command == "monitor" => Options::take(&mut args),
+        _ => Some(Options::default()),
+    };
+    let Some(Options { log_events, limit }) = options else {
+        return usage();
+    };
     match args.as_slice() {
         [command, dir] if command == "check" => check(Path::new(dir)),
         [command] if command == "ports" => ports(),
-        [command, dir] if command == "run" => run::run(Path::new(dir), false),
-        [command, dir, flag] if command == "run" && flag == "--log-events" => {
-            run::run(Path::new(dir), true)
+        [command, dir] if command == "run" => run::run(Path::new(dir), log_events, limit),
+        [command] if command == "monitor" && !log_events => monitor::everything(limit),
+        [command, dir] if command == "monitor" && !log_events => {
+            monitor::folder(Path::new(dir), limit)
         }
-        [command] if command == "monitor" => monitor::everything(),
-        [command, dir] if command == "monitor" => monitor::folder(Path::new(dir)),
         [command, to, message @ ..] if command == "send" => {
             let text = |word: &OsString| word.to_string_lossy().into_owned();
             send::send(&text(to), &message.iter().map(text).collect::<Vec<_>>())
@@ -45,10 +52,43 @@ fn main() -> ExitCode {
         [command, to, from] if command == "latency" => {
             latency::latency(&to.to_string_lossy(), &from.to_string_lossy())
         }
-        _ => {
-            eprintln!("{USAGE}");
-            ExitCode::from(2)
+        _ => usage(),
+    }
+}
+
+fn usage() -> ExitCode {
+    eprintln!("{USAGE}");
+    ExitCode::from(2)
+}
+
+/// What can follow the arguments of `run` and `monitor`.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Options {
+    log_events: bool,
+    /// When to stop without waiting for Ctrl-C.
+    limit: Option<Duration>,
+}
+
+impl Options {
+    /// Takes the options out of `args`. `None` if they are wrong.
+    fn take(args: &mut Vec<OsString>) -> Option<Self> {
+        let mut options = Self::default();
+        let mut others = Vec::new();
+        let mut words = args.drain(..);
+        while let Some(word) = words.next() {
+            match word.to_str() {
+                Some("--log-events") => options.log_events = true,
+                Some("--for") => {
+                    let seconds: u32 = words.next()?.to_str()?.parse().ok()?;
+                    options.limit = Some(Duration::from_secs(seconds.into()));
+                }
+                Some(other) if other.starts_with("--") => return None,
+                _ => others.push(word),
+            }
         }
+        drop(words);
+        *args = others;
+        Some(options)
     }
 }
 
@@ -119,4 +159,34 @@ fn ports() -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_are_taken_out_of_the_arguments() {
+        let take = |text: &str| {
+            let mut args = text.split(' ').map(OsString::from).collect();
+            let options = Options::take(&mut args)?;
+            Some((args.join(" ".as_ref()), options))
+        };
+        let options = |log_events, seconds: Option<u64>| Options {
+            log_events,
+            limit: seconds.map(Duration::from_secs),
+        };
+        assert_eq!(take("run a"), Some(("run a".into(), options(false, None))));
+        for text in ["run a --log-events --for 5", "run --for 5 --log-events a"] {
+            assert_eq!(take(text), Some(("run a".into(), options(true, Some(5)))));
+        }
+        for text in [
+            "run a --for",
+            "run a --for x",
+            "run a --for -1",
+            "run a --x",
+        ] {
+            assert_eq!(take(text), None, "{text}");
+        }
+    }
 }

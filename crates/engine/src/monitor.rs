@@ -4,7 +4,7 @@ use std::any::Any;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -16,7 +16,7 @@ use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 
 use crate::engine::Event;
-use crate::run::{SCAN, drive};
+use crate::run::{drive, wait};
 
 const ADC_MAX: u16 = 1023;
 /// A potentiometer is taken to be at rest this long before the end.
@@ -70,15 +70,15 @@ pub const fn state(closed: bool) -> &'static str {
     if closed { "on" } else { "off" }
 }
 
-/// Watches the inputs of `hardware.toml` until Ctrl-C.
-pub fn folder(dir: &Path) -> ExitCode {
+/// Watches the inputs of `hardware.toml` until Ctrl-C, or for `limit`.
+pub fn folder(dir: &Path, limit: Option<Duration>) -> ExitCode {
     let Some(mut config) = crate::report(midiweaver_core::config::load_hardware(dir)) else {
         return ExitCode::FAILURE;
     };
     // Nothing is sent.
     config.hardware.outputs.clear();
     let mut monitor = Monitor::new(&config);
-    crate::exit(drive(&config, move |_, switches, events| {
+    crate::exit(drive(&config, limit, move |_, switches, events| {
         // Printing can be slow, and the bounces must be timed.
         let (lines, printed) = mpsc::sync_channel::<String>(1024);
         let printer = thread::spawn(move || printed.iter().for_each(|line| println!("{line}")));
@@ -292,12 +292,12 @@ fn definition(source: Option<&str>, channel: u8, control: ControlMessage) -> Str
 
 /// A MIDI clock would hide everything else: only its start is shown.
 #[derive(Default)]
-struct Clock {
+pub struct Clock {
     last: Option<Duration>,
 }
 
 impl Clock {
-    fn shows(&mut self, message: &Message, now: Duration) -> bool {
+    pub fn shows(&mut self, message: &Message, now: Duration) -> bool {
         if *message != Message::RealTime(RealTime::Clock) {
             return true;
         }
@@ -402,12 +402,12 @@ impl Contact {
     }
 }
 
-/// Listens to every MIDI device until Ctrl-C.
-pub fn everything() -> ExitCode {
-    crate::exit(listen())
+/// Listens to every MIDI device until Ctrl-C, or for `limit`.
+pub fn everything(limit: Option<Duration>) -> ExitCode {
+    crate::exit(listen(limit))
 }
 
-fn listen() -> Result<(), String> {
+fn listen(limit: Option<Duration>) -> Result<(), String> {
     let alsa = Alsa::new().map_err(|error| error.to_string())?;
     let mut signals = Signals::new([SIGINT, SIGTERM])
         .map_err(|error| format!("cannot handle signals: {error}"))?;
@@ -425,7 +425,8 @@ fn listen() -> Result<(), String> {
         eprintln!("no MIDI device sends anything here: waiting for one");
     }
     notices.iter().for_each(|notice| eprintln!("{notice}"));
-    while stopped.recv_timeout(SCAN) == Err(RecvTimeoutError::Timeout) {
+    let end = limit.map(|limit| Instant::now() + limit);
+    while wait(&stopped, end) {
         for notice in listener.scan() {
             eprintln!("{notice}");
         }

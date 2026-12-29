@@ -20,7 +20,7 @@ CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kep
 
 ## Command line
 - `midiweaver check <dir>`: validate the configuration, report file, line and reason. Warnings do not make it invalid; `run` prints them too.
-- `midiweaver run <dir>`: run. `--log-events` prints events outside the real-time path.
+- `midiweaver run <dir>`: run. `--log-events` prints events outside the real-time path. `--for <seconds>`, also for `monitor`, stops after that time.
 - `midiweaver ports`: list MIDI ports.
 - `midiweaver monitor [<dir>]`: print what every MIDI device sends, or what the inputs of `hardware.toml` receive, without routing. With a folder, it ends with the noise of the potentiometers and the bounces of the switches.
 - `midiweaver send <to> <message> <numbers>`: send one message; a note is released after half a second.
