@@ -6,10 +6,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use midiweaver_core::config::UsbKeys;
 use midiweaver_io::midi::{Alsa, Backend, Port};
 
-use crate::devices::matching;
+use crate::devices::find;
 
 const PROBES: usize = 1000;
 const INTERVAL: Duration = Duration::from_millis(5);
@@ -20,8 +19,8 @@ pub fn latency(send_to: &str, receive_from: &str) -> ExitCode {
     let times = Alsa::new()
         .map_err(|error| error.to_string())
         .and_then(|mut alsa| {
-            let to = find(alsa.outputs(), send_to)?;
-            let from = find(alsa.inputs(), receive_from)?;
+            let to = find(&alsa.outputs(), send_to)?;
+            let from = find(&alsa.inputs(), receive_from)?;
             println!("sending to `{}`, receiving from `{}`", to.name, from.name);
             measure(&mut alsa, &to, &from, PROBES, INTERVAL, TIMEOUT)
         });
@@ -38,14 +37,6 @@ pub fn latency(send_to: &str, receive_from: &str) -> ExitCode {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
-    }
-}
-
-fn find(ports: Vec<Port>, name: &str) -> Result<Port, String> {
-    match matching(&ports, name, &UsbKeys::default()).as_slice() {
-        [port] => Ok((*port).clone()),
-        [] => Err(format!("no port matches `{name}`: see `midiweaver ports`")),
-        _ => Err(format!("several ports match `{name}`")),
     }
 }
 

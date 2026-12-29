@@ -20,6 +20,8 @@ midiweaver ports
 
 *Inputs* send MIDI to MidiWeaver, such as a keyboard. *Outputs* receive it, such as a synthesizer. If a device is missing, see [Solve a problem](guides/troubleshooting.md#a-device-is-missing).
 
+To see what a keyboard or a controller sends, run `midiweaver monitor` and play. Stop it with Ctrl-C.
+
 ## 3. Copy an example
 
 ```sh

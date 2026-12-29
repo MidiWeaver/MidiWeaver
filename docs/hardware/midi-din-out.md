@@ -58,6 +58,8 @@ type = "midi_din"
 3. Run `midiweaver run <folder> --log-events`. It must print ``output synth: connected to `/dev/ttyAMA0` ``.
 4. Play: each `out synth` line must be heard.
 
+Without a keyboard, stop `run` and use `midiweaver send ttyAMA0 note 1 60 100`: one note must be heard.
+
 If the lines are printed but nothing is heard, see [Solve a problem](../guides/troubleshooting.md#a-din-output-is-silent).
 
 ## Good to know

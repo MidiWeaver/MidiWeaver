@@ -7,7 +7,7 @@ type = "midi"
 device = "nanoKONTROL"
 
 # To see the channel and CC numbers your controller sends:
-# aseqdump -p "name of the device" (it counts channels from 0)
+# midiweaver monitor
 [inputs.button_a]
 type = "cc"
 source = "controller"
