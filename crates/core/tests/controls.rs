@@ -1,4 +1,4 @@
-//! CCs and potentiometers used as named controls.
+//! MIDI messages and potentiometers used as named controls.
 
 use std::fs;
 use std::path::Path;
@@ -14,6 +14,12 @@ knob = { type = "cc", source = "desk", channel = 1, cc = 16 }
 pan = { type = "cc", source = "desk", channel = 1, cc = 17, as = "bipolar" }
 pad = { type = "cc", source = "desk", channel = 1, cc = 18, as = "on_off" }
 sound = { type = "cc", source = "desk", channel = 1, cc = 19, as = "selector" }
+wheel = { type = "pitchbend", source = "desk", channel = 1 }
+lever = { type = "pitchbend", source = "desk", channel = 1, as = "numeric" }
+thirds = { type = "pitchbend", source = "desk", channel = 1, as = "selector" }
+pressure = { type = "aftertouch", source = "desk", channel = 1 }
+squeeze = { type = "aftertouch", source = "desk", channel = 1, as = "on_off" }
+bank = { type = "program", source = "desk", channel = 1 }
 pot = { type = "adc", chip = "mcp3008", bus = "spi0.0", channel = 0, as = "selector" }
 [outputs]
 synth = { type = "midi", device = "b" }
@@ -184,4 +190,156 @@ fn a_named_cc_still_reaches_the_routes_of_its_device() {
         route("knob", "use = \"to_cc\"\nparams = { cc = 91, channel = 1 }") + &route("desk", "");
     let mut router = Router::new(&load("both", &setup, ""));
     assert_eq!(play(&mut router, 16, &[5]), [cc(91, 5), cc(16, 5)]);
+}
+
+/// What the synth receives when the desk sends each message.
+fn send(router: &mut Router, messages: &[Message]) -> Vec<Message> {
+    let desk = router.input("desk").unwrap();
+    let mut sent = Vec::new();
+    for message in messages {
+        router.handle(desk, message, |_, message| sent.push(message.clone()));
+    }
+    sent
+}
+
+fn bends(values: &[i16]) -> Vec<Message> {
+    let bend = |&value| Message::PitchBend { channel: 1, value };
+    values.iter().map(bend).collect()
+}
+
+fn pressures(values: &[u8]) -> Vec<Message> {
+    let pressure = |&value| Message::ChannelPressure { channel: 1, value };
+    values.iter().map(pressure).collect()
+}
+
+const PAN: &str = "[inputs]\nin = \"bipolar\"\n[outputs]\nout = \"midi\"\n[[flows]]\nfrom = \"in\"\nthrough = [{ node = \"to_cc\", cc = 10, channel = 1 }]\nto = \"out\"\n";
+
+#[test]
+fn a_pitch_bend_keeps_its_centre() {
+    let mut router = Router::new(&load("bend", &route("wheel", "use = \"test\""), PAN));
+    let sent = send(&mut router, &bends(&[-8192, 0, 8191, 0]));
+    assert_eq!(sent, [0, 64, 127, 64].map(|value| cc(10, value)));
+    let other = Message::PitchBend {
+        channel: 2,
+        value: 5000,
+    };
+    assert!(send(&mut router, &[other]).is_empty());
+}
+
+#[test]
+fn a_pitch_bend_does_not_repeat_the_same_cc() {
+    let mut router = Router::new(&load("fine", &route("wheel", "use = \"test\""), PAN));
+    let sweep: Vec<i16> = (-8192..=8191).collect();
+    let expected: Vec<Message> = (0..=127).map(|value| cc(10, value)).collect();
+    assert_eq!(send(&mut router, &bends(&sweep)), expected);
+}
+
+#[test]
+fn a_pitch_bend_can_be_a_number_or_a_selector() {
+    let setup = route(
+        "lever",
+        "use = \"to_cc\"\nparams = { cc = 91, channel = 1 }",
+    );
+    let mut router = Router::new(&load("bend_number", &setup, ""));
+    let sent = send(&mut router, &bends(&[-8192, 0, 8191]));
+    assert_eq!(sent, [0, 64, 127].map(|value| cc(91, value)));
+
+    let setup = route("thirds", "use = \"test\"");
+    let mut router = Router::new(&load("bend_selector", &setup, &programs(3)));
+    let sent = send(&mut router, &bends(&[-8192, -8000, 0, 100, 8191]));
+    assert_eq!(sent, [0, 1, 2].map(program));
+}
+
+#[test]
+fn an_aftertouch_is_the_pressure_of_the_channel() {
+    let setup = route(
+        "pressure",
+        "use = \"to_cc\"\nparams = { cc = 74, channel = 1 }",
+    );
+    let mut router = Router::new(&load("pressure", &setup, ""));
+    let sent = send(&mut router, &pressures(&[0, 64, 127]));
+    assert_eq!(sent, [0, 64, 127].map(|value| cc(74, value)));
+    let key = Message::PolyPressure {
+        channel: 1,
+        note: 60,
+        value: 90,
+    };
+    assert!(send(&mut router, &[key]).is_empty());
+
+    let setup = route(
+        "squeeze",
+        "use = \"to_note\"\nparams = { note = 36, channel = 1 }",
+    );
+    let mut router = Router::new(&load("squeeze", &setup, ""));
+    let sent = send(&mut router, &pressures(&[64, 100, 20, 0]));
+    assert!(
+        matches!(
+            sent[..],
+            [
+                Message::NoteOn { note: 36, .. },
+                Message::NoteOff { note: 36, .. }
+            ]
+        ),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn a_program_is_a_position() {
+    // Not a zone: with 4 positions, program 1 is position 1, and 4 is nothing.
+    let config = load("program", &route("bank", "use = \"test\""), &programs(4));
+    let mut router = Router::new(&config);
+    let sent = send(&mut router, &[0, 1, 1, 4, 127, 1, 3].map(program));
+    assert_eq!(sent, [0, 1, 3].map(program));
+}
+
+#[test]
+fn a_program_chooses_the_scene() {
+    let scenes =
+        "start = \"a\"\n[controls]\nscene = { from = \"bank\", scenes = [\"a\", \"b\"] }\n";
+    let routes = ["a", "b"].map(|scene| {
+        route(
+            "knob",
+            &format!(
+                "use = \"to_cc\"\nparams = {{ cc = {}, channel = 1 }}",
+                if scene == "a" { 20 } else { 21 }
+            ),
+        )
+        .replace("[[routes]]", &format!("[[scenes.{scene}.routes]]"))
+    });
+    let setup = format!("{scenes}{}", routes.concat());
+    let mut router = Router::new(&load("program_scene", &setup, ""));
+    let messages = [
+        cc(16, 1),
+        program(1),
+        cc(16, 2),
+        program(9),
+        cc(16, 3),
+        program(0),
+        cc(16, 4),
+    ];
+    assert_eq!(
+        send(&mut router, &messages),
+        [cc(20, 1), cc(21, 2), cc(21, 3), cc(20, 4)]
+    );
+}
+
+#[test]
+fn as_is_suggested_only_if_it_helps() {
+    let error = |name: &str, from: &str| {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("controls_{name}"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("hardware.toml"), HARDWARE).unwrap();
+        let setup = route(from, "use = \"to_cc\"\nparams = { cc = 1, channel = 1 }");
+        fs::write(dir.join("setup.toml"), setup).unwrap();
+        config::load(&dir).unwrap_err()[0].reason.clone()
+    };
+    assert_eq!(
+        error("as_wheel", "wheel"),
+        "input `in` of patch `to_cc` expects numeric, but `wheel` is bipolar: `as` in hardware.toml changes it"
+    );
+    assert_eq!(
+        error("as_program", "bank"),
+        "input `in` of patch `to_cc` expects numeric, but `bank` is selector"
+    );
 }

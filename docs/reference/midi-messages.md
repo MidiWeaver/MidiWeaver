@@ -9,12 +9,12 @@ What each MIDI value becomes in MidiWeaver. Quantities are normalised: they go f
 | `numeric` | 0.0..1.0 | value / 127 |
 | `bipolar` | -1.0..1.0 | 0 gives -1, 64 gives 0, 127 gives 1 |
 | `on_off` | off or on | on from 64 |
-| `selector` | position 0..n-1 | n equal zones, as many as the patch asks for; with 128 positions, the exact value |
+| `selector` | position 0..n-1 | n equal zones, as many as the patch asks for; with 128 positions, the exact value. A program is already a position: see [below](#channel-messages) |
 
 A value that no node changes comes out as it went in.
 
 ## Channel messages
-In the status byte, `n` is the channel. Only a CC can be named as a control for now. The other messages travel whole through the routes, and the type is what their value will be read as once they can be named too.
+In the status byte, `n` is the channel. A CC, a channel pressure, a pitch bend and a program change can be named as controls in [`hardware.toml`](hardware-toml.md#type--pitchbend-aftertouch-or-program). Their type below is the default. Notes and polyphonic pressure cannot, because they depend on the key played: they travel whole through the routes.
 
 | Message | Status | Parameter | MIDI range | Type | Range in MidiWeaver | Notes |
 |---|---|---|---|---|---|---|
@@ -27,7 +27,7 @@ In the status byte, `n` is the channel. Only a CC can be named as a control for 
 | | | pressure | 0..127 | `numeric` | 0.0..1.0 | one value per key |
 | Control Change | `Bn` | number | 0..127 | `cc` | 0..127 | |
 | | | value | 0..127 | see [below](#control-changes) | | |
-| Program Change | `Cn` | program | 0..127 | `selector` | position 0..127 | many devices display 1..128 |
+| Program Change | `Cn` | program | 0..127 | `selector` | position 0..127 | the position is the program itself, not a zone; many devices display 1..128 |
 | Channel Pressure | `Dn` | pressure | 0..127 | `numeric` | 0.0..1.0 | also called aftertouch, one value for all keys |
 | Pitch Bend | `En` | position | -8192..8191 | `bipolar` | -1.0..1.0 | 14 bits; sent as 0..16383, 8192 being the centre |
 

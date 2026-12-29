@@ -17,7 +17,9 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 
 use fields::{Problem, Problems};
-pub use hardware::{Bank, Hardware, Input, Output, Reads, SpiBus, SwitchChip, SwitchPin, UsbKeys};
+pub use hardware::{
+    Bank, ControlMessage, Hardware, Input, Output, Reads, SpiBus, SwitchChip, SwitchPin, UsbKeys,
+};
 pub use node::{MessageType, Node, Setting, Slot};
 use patch::{Patch, SYSTEM};
 pub use setup::{Flow, Live, Setup, Trigger};

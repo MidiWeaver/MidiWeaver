@@ -133,6 +133,12 @@ pub(crate) fn bipolar_from_midi(value: u8) -> f64 {
     (f64::from(value) - 64.0) / steps
 }
 
+/// -1 to 1 for a pitch bend, whose neutral value is 0.
+pub(crate) fn bipolar_from_bend(value: i16) -> f64 {
+    let steps = if value < 0 { 8192.0 } else { 8191.0 };
+    f64::from(value) / steps
+}
+
 fn chord<'a>(intervals: &[i8], message: Cow<'a, Message>, next: &mut dyn FnMut(Cow<'a, Message>)) {
     let (Message::NoteOn { note, .. } | Message::NoteOff { note, .. }) = *message else {
         return next(message);

@@ -38,7 +38,7 @@ channel = 1
 cc = 74
 ```
 
-Its number gives it a [default type](../reference/midi-messages.md#control-changes); if it does not suit your knob, add `as`. To find the number, see [Which CC does my knob send?](../guides/troubleshooting.md#which-cc-does-my-knob-send) All the keys are in [hardware.toml](../reference/hardware-toml.md).
+Its number gives it a [default type](../reference/midi-messages.md#control-changes); if it does not suit your knob, add `as`. To find the number, see [Which CC does my knob send?](../guides/troubleshooting.md#which-cc-does-my-knob-send) The pitch wheel, the aftertouch and program changes can be controls too. All the keys are in [hardware.toml](../reference/hardware-toml.md).
 
 ### Devices with the same name
 Under each port of a USB device, `midiweaver ports` prints lines such as these (values made up):

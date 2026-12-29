@@ -31,12 +31,12 @@ Consequences for the engine:
 
 Steps, each in its own pull request, the format changes needing the maintainer's agreement first:
 1. Done. The new format: `setup.toml`, contracts with fixed parameters, system patches, lists.
-2. Done. CCs as inputs.
+2. Done. CCs as inputs, then pitch bend, aftertouch and program changes.
 3. Done. Live parameters.
 4. Done. Several scenes, with `[controls]` to switch them.
 
 ## After v0
-- **Changing scenes** from a Program Change or the web UI.
+- **Changing scenes** from the web UI.
 - **Sending settings when a scene starts**, such as a program for the synthesizer.
 - **Intermediate points**: naming a point in a patch so that several flows share the nodes before it. Copying those nodes gives the same result today. It will not with nodes that have memory or randomness, and the engine will then need to run them only once. Existing patches will stay valid.
 - **Durations and tempo**, which have no natural maximum and so do not fit in 0..1. To be settled with the first node that needs one.

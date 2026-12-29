@@ -68,6 +68,30 @@ One CC of a MIDI device, used as a control.
 - The CC also stays in the messages of its device: if the whole device is routed too, the CC still passes there. To leave it out, use [`filter`](../nodes/filter.md) with `except_cc`.
 - `relative`, for encoders, will come later: brands encode it in different ways.
 
+### type = "pitchbend", "aftertouch" or "program"
+Another message of a MIDI device, used as a control.
+
+```toml
+[inputs.wheel]
+type = "pitchbend"
+source = "keyboard"
+channel = 1
+```
+
+| `type` | Message | `as` accepts |
+|---|---|---|
+| `pitchbend` | Pitch Bend | `bipolar` (default), `numeric`, `selector` |
+| `aftertouch` | Channel Pressure | `numeric` (default), `on_off`, `selector` |
+| `program` | Program Change | `selector` |
+
+`source` and `channel` are required, as for a CC.
+
+- `pitchbend` has 14 bits. Values that would give the same CC twice in a row are not sent.
+- `aftertouch` is the pressure of the whole channel. The pressure of each key (polyphonic) cannot be a control.
+- `program` gives its own number as the position: program 2 is position 2, counting from 0. A program beyond the last position does nothing.
+- `on_off` and `selector` report changes only.
+- The message also stays in the messages of its device.
+
 ### type = "adc"
 A potentiometer. See [MCP3008](../hardware/mcp3008.md).
 
