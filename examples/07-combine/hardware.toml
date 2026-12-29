@@ -1,0 +1,26 @@
+[inputs.keyboard]
+type = "midi"
+device = "KeyStep"
+
+[inputs.controller]
+type = "midi"
+device = "nanoKONTROL"
+
+# To see the channel and CC numbers your devices send:
+# aseqdump -p "name of the device" (it counts channels from 0)
+[inputs.fader]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 16
+
+# An expression pedal, or the modulation wheel (cc = 1).
+[inputs.pedal]
+type = "cc"
+source = "keyboard"
+channel = 1
+cc = 11
+
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"

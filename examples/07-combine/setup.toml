@@ -1,0 +1,5 @@
+# The fader sets the volume, and the pedal takes a part of it.
+[[routes]]
+use = "volume"
+inputs = { fader = "fader", pedal = "pedal" }
+to = "synth"

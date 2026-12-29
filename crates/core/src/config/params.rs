@@ -80,7 +80,7 @@ impl Kind {
             Slot::Note => Self::Note,
             Slot::Cc | Slot::Ccs(_) | Slot::ExceptCcs(_) => Self::Cc,
             Slot::Velocity => Self::Unipolar,
-            Slot::Out(_) => Self::Number,
+            Slot::Out(_) | Slot::With(_) => Self::Number,
             Slot::Intervals => Self::Intervals,
         }
     }

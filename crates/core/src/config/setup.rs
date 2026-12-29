@@ -1,6 +1,6 @@
 //! `setup.toml`: the routes, which connect the hardware through patches.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use serde::Deserialize;
@@ -10,7 +10,7 @@ use super::Library;
 use super::fields::{Fields, Problem, Problems, RawTable};
 use super::hardware::{Input, Names, Reads};
 use super::node::{Node, Setting, Slot};
-use super::patch::{Patch, Port, PortType};
+use super::patch::{Instance, Patch, Port, PortType};
 
 /// What the engine runs: each flow of each patch, between two devices.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,7 +43,8 @@ pub struct Flow {
     /// How many positions the input has, if it is a selector.
     pub positions: Option<u8>,
     pub through: Vec<Node>,
-    /// The settings of `through` that follow a control.
+    /// The settings of `through` that follow a control, and the other inputs
+    /// that its nodes combine.
     pub live: Vec<Live>,
     pub to: String,
 }
@@ -345,25 +346,36 @@ fn route(
         return None;
     }
 
+    let instances = patch.instantiate(&values, problems);
+    single_controls(&instances, &inputs, &name, &span, problems);
     let mut flows = Vec::new();
-    for flow in patch.instantiate(&values, problems) {
+    for flow in instances {
         // An optional port may be left unconnected.
         let ends = inputs.get(flow.from).zip(outputs.get(flow.to));
         let Some((sources, destinations)) = ends else {
             continue;
         };
-        let live: Vec<Live> = flow
-            .uses
-            .iter()
-            .filter_map(|(param, node, slot)| {
-                Some(Live {
-                    control: controls.get(param)?.clone(),
-                    node: *node,
-                    slot: *slot,
-                    options: patch.params[param].options(*slot),
-                })
+        let params = flow.uses.iter().filter_map(|(param, node, slot)| {
+            Some(Live {
+                control: controls.get(param)?.clone(),
+                node: *node,
+                slot: *slot,
+                options: patch.params[param].options(*slot),
             })
-            .collect();
+        });
+        let nodes = flow.through.iter().enumerate();
+        let operands =
+            nodes.flat_map(|(node, n)| n.with().iter().enumerate().map(move |o| (node, o)));
+        // An optional input that is not connected stays unknown.
+        let operands = operands.filter_map(|(node, (i, operand))| {
+            Some(Live {
+                control: inputs.get(&operand.input)?.first()?.clone(),
+                node,
+                slot: Slot::With(i),
+                options: None,
+            })
+        });
+        let live: Vec<Live> = params.chain(operands).collect();
         for to in destinations {
             for from in sources {
                 flows.push(Flow {
@@ -382,6 +394,34 @@ fn route(
         problems.add(span, reason);
     }
     Some(flows)
+}
+
+/// Values that are calculated together need one value for each input, so each
+/// follows a single control.
+fn single_controls(
+    instances: &[Instance],
+    inputs: &BTreeMap<String, Vec<String>>,
+    patch: &str,
+    route: &Range<usize>,
+    problems: &mut Problems,
+) {
+    let combined: BTreeSet<&str> = instances
+        .iter()
+        .filter(|flow| flow.through.iter().any(|node| !node.with().is_empty()))
+        .flat_map(|flow| {
+            let with = flow.through.iter().flat_map(Node::with);
+            with.map(|operand| operand.input.as_str())
+                .chain([flow.from])
+        })
+        .collect();
+    for name in combined {
+        if inputs.get(name).is_some_and(|controls| controls.len() > 1) {
+            let reason = format!(
+                "input `{name}` of patch `{patch}` is combined with others: it can only be connected to one control"
+            );
+            problems.add(route.clone(), reason);
+        }
+    }
 }
 
 /// What `hardware.toml` says of a name.

@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use crate::config::{CurveType, MessageType, Node};
+use crate::config::{CurveType, MessageType, Node, Operand, Operation};
 use crate::midi::Message;
 
 /// What travels between two nodes.
@@ -20,6 +20,14 @@ pub(crate) enum Signal<'a> {
 }
 
 impl Signal<'_> {
+    pub const fn numeric(value: f64, bipolar: bool) -> Self {
+        if bipolar {
+            Self::Bipolar(value)
+        } else {
+            Self::Number(value)
+        }
+    }
+
     /// `None` for what is not a number from 0 to 1.
     pub const fn number(&self) -> Option<f64> {
         match self {
@@ -80,6 +88,22 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
                 _ => Signal::Number(result),
             });
         }
+        Node::Combine {
+            operation,
+            with,
+            bipolar,
+        } => {
+            let value = match &signal {
+                Signal::Bipolar(value) => Some(*value),
+                _ => signal.number(),
+            };
+            next(
+                match value.and_then(|value| combine(*operation, Some(value), with)) {
+                    Some(result) => Signal::numeric(result, *bipolar),
+                    None => signal,
+                },
+            );
+        }
         Node::ToCc { cc, channel } => {
             let value = match signal {
                 Signal::Bipolar(value) => Some(bipolar_to_midi(value)),
@@ -130,6 +154,28 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             _ => next(signal),
         },
     }
+}
+
+/// Leaves out what is not known yet. `None` if there is nothing to give.
+pub(crate) fn combine(operation: Operation, first: Option<f64>, with: &[Operand]) -> Option<f64> {
+    // Nothing to subtract from.
+    if operation == Operation::Diff && first.is_none() {
+        return None;
+    }
+    let known = || first.into_iter().chain(with.iter().filter_map(|o| o.value));
+    let result = known().reduce(|a, b| match operation {
+        Operation::Sum | Operation::Avg => a + b,
+        Operation::Diff => a - b,
+        Operation::Mul => a * b,
+        Operation::Min => a.min(b),
+        Operation::Max => a.max(b),
+    })?;
+    Some(match operation {
+        // Few enough for an exact count.
+        #[allow(clippy::cast_precision_loss)]
+        Operation::Avg => result / known().count() as f64,
+        _ => result,
+    })
 }
 
 /// Straight lines between the points, which have as many results and are in

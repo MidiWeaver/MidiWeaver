@@ -9,11 +9,19 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`chord`](chord.md) | plays several notes for each note | notes | notes |
 | [`range`](range.md) | narrows, stretches or reverses a movement | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` for a `bipolar` |
 | [`curve`](curve.md) | follows points: other response, neutral zone, change of type | `unipolar`, `on_off`, `bipolar` | the type received, or `as` |
+| [`sum`](sum.md) | adds other inputs | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` if one of the values is |
+| [`diff`](diff.md) | subtracts other inputs | the same | the same |
+| [`avg`](avg.md) | makes the average with other inputs | the same | the same |
+| [`mul`](mul.md) | multiplies by other inputs | the same | the same |
+| [`min`](min.md) | keeps the smallest value | the same | the same |
+| [`max`](max.md) | keeps the largest value | the same | the same |
 | [`to_cc`](to_cc.md) | makes a CC | `unipolar`, `on_off`, `bipolar` | `midi` |
 | [`to_note`](to_note.md) | makes a note | `on_off` | `midi` |
 | [`to_program`](to_program.md) | makes a program change | `selector` | `midi` |
 
 A flow must end with MIDI: a control goes through one of the `to_` nodes.
+
+`sum` to `max` calculate with several inputs of the patch: see [Combine several controls](../guides/combine-controls.md).
 
 ## Settings and parameters
 Every setting can be written as a value. Most also accept `"$name"`, the value of a parameter of the patch:

@@ -238,19 +238,19 @@ impl Patch {
         };
         let [mut inputs, mut outputs, mut params] = [const { BTreeSet::new() }; 3];
         for flow in &self.flows {
-            self.check_flow(flow, &scope, &mut params, problems);
+            self.check_flow(flow, &scope, (&mut inputs, &mut params), problems);
             inputs.insert(flow.from.get_ref().clone());
             outputs.insert(flow.to.get_ref().clone());
         }
         [inputs, outputs, params]
     }
 
-    /// Adds the names of the parameters to `used`.
+    /// Adds to `used` the names of the inputs and parameters that the nodes use.
     fn check_flow(
         &self,
         flow: &RawFlow,
         scope: &Scope,
-        used: &mut BTreeSet<String>,
+        (used_inputs, used): (&mut BTreeSet<String>, &mut BTreeSet<String>),
         problems: &mut Problems,
     ) {
         let (from, to) = (flow.from.get_ref(), flow.to.get_ref());
@@ -274,7 +274,7 @@ impl Patch {
                 used.extend(uses.into_iter().map(|(name, _)| name));
                 node::parse(raw, problems).map(|(name, node)| (name, node, large))
             });
-            let Some((name, node, large)) = node else {
+            let Some((name, mut node, large)) = node else {
                 // The types after a wrong node are unknown.
                 types = None;
                 continue;
@@ -284,6 +284,12 @@ impl Patch {
                     "node `{name}`: `out` has a number beyond 10: the usual values go up to 1, not 127"
                 );
                 problems.warn(span.clone(), reason);
+            }
+            used_inputs.extend(node.with().iter().map(|operand| operand.input.clone()));
+            if let Err(reason) = node.connect(types.unwrap_or_default(), |name| self.kind(name)) {
+                problems.add(span, format!("node `{name}`: {reason}"));
+                types = None;
+                continue;
             }
             let Some(input) = types else { continue };
             let output = node.output(input);
@@ -315,6 +321,10 @@ impl Patch {
         }
     }
 
+    fn kind(&self, input: &str) -> Option<PortType> {
+        self.inputs.get(input).map(|port| port.kind)
+    }
+
     /// The flows with `values`, which holds a valid value for each parameter.
     pub fn instantiate<'a>(
         &'a self,
@@ -327,12 +337,16 @@ impl Patch {
         };
         let mut instance = |flow: &'a RawFlow| {
             let (mut through, mut uses) = (Vec::new(), Vec::new());
+            let mut types = self.inputs[flow.from.get_ref()].kind.carries();
             for raw in &flow.through {
                 let mut raw = raw.clone();
                 let found = scope.resolve(raw.get_mut(), problems)?;
                 let position = through.len();
                 uses.extend(found.into_iter().map(|(name, slot)| (name, position, slot)));
-                through.push(node::parse(raw, problems)?.1);
+                let mut node = node::parse(raw, problems)?.1;
+                node.connect(types, |name| self.kind(name)).ok()?;
+                types = node.output(types);
+                through.push(node);
             }
             Some(Instance {
                 from: flow.from.get_ref(),

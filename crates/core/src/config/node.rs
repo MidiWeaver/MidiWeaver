@@ -6,9 +6,13 @@ use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable};
 use super::params::{number, signed_unit, unit};
+use super::patch::PortType;
 use crate::value::{TypeSet, ValueType};
 
 const BIPOLAR: TypeSet = TypeSet::of(&[ValueType::Bipolar]);
+
+/// What the nodes that calculate take. A switch is read as 0 or 1.
+const NUMERIC: TypeSet = TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar, ValueType::Bipolar]);
 
 /// MIDI velocity 100.
 const DEFAULT_VELOCITY: f64 = 100.0 / 127.0;
@@ -18,6 +22,27 @@ const DEFAULT_VELOCITY: f64 = 100.0 / 127.0;
 pub enum CurveType {
     Unipolar,
     Bipolar,
+}
+
+/// How several controls make one value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operation {
+    Sum,
+    /// The first minus all the others.
+    Diff,
+    Avg,
+    Mul,
+    Min,
+    Max,
+}
+
+/// An input of the patch that a node reads besides the value it receives.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Operand {
+    pub input: String,
+    /// `None` until its control moves: a MIDI controller does not tell its
+    /// position at startup.
+    pub value: Option<f64>,
 }
 
 /// Channels are 1 to 16, as in the files.
@@ -48,6 +73,13 @@ pub enum Node {
         out: Vec<f64>,
         /// `None` keeps the type received.
         gives: Option<CurveType>,
+    },
+    /// Calculates with the value received and other inputs.
+    Combine {
+        operation: Operation,
+        with: Vec<Operand>,
+        /// Whether one of the values is bipolar, and so the result.
+        bipolar: bool,
     },
     ToCc {
         cc: u8,
@@ -90,6 +122,8 @@ pub enum Slot {
     Channels(usize),
     Ccs(usize),
     ExceptCcs(usize),
+    /// An input of the patch, never a parameter.
+    With(usize),
 }
 
 impl Slot {
@@ -157,6 +191,9 @@ impl Node {
             }
             (Setting::Number(number), Slot::Out(i), Self::Range { out }) => out[i] = *number,
             (Setting::Number(number), Slot::Out(i), Self::Curve { out, .. }) => out[i] = *number,
+            (Setting::Number(number), Slot::With(i), Self::Combine { with, .. }) => {
+                with[i].value = Some(*number);
+            }
             (Setting::Intervals(new), Slot::Intervals, Self::Chord { intervals }) => {
                 // Keeps the allocation.
                 intervals.clear();
@@ -169,8 +206,8 @@ impl Node {
     pub(super) const fn accepts(&self) -> TypeSet {
         match self {
             Self::Filter { .. } | Self::SetChannel { .. } => TypeSet::MIDI,
-            Self::Range { .. } | Self::Curve { .. } | Self::ToCc { .. } => {
-                TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar, ValueType::Bipolar])
+            Self::Range { .. } | Self::Curve { .. } | Self::Combine { .. } | Self::ToCc { .. } => {
+                NUMERIC
             }
             Self::ToProgram { .. } => TypeSet::of(&[ValueType::Selector]),
             Self::ToNote { .. } => TypeSet::of(&[ValueType::OnOff]),
@@ -196,8 +233,9 @@ impl Node {
             Self::Curve {
                 gives: Some(CurveType::Bipolar),
                 ..
-            } => BIPOLAR,
-            Self::Range { .. } | Self::Curve { gives: None, .. } => {
+            }
+            | Self::Combine { bipolar: true, .. } => BIPOLAR,
+            Self::Range { .. } | Self::Curve { gives: None, .. } | Self::Combine { .. } => {
                 let kept = accepted.intersection(BIPOLAR);
                 if accepted.difference(BIPOLAR).is_empty() {
                     kept
@@ -216,7 +254,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 8] = [
+const NODES: [(&str, Read); 14] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -226,6 +264,12 @@ const NODES: [(&str, Read); 8] = [
         range(fields).map(|out| Node::Range { out })
     }),
     ("curve", |fields, _| curve(fields)),
+    ("sum", |fields, _| combine(fields, Operation::Sum)),
+    ("diff", |fields, _| combine(fields, Operation::Diff)),
+    ("avg", |fields, _| combine(fields, Operation::Avg)),
+    ("mul", |fields, _| combine(fields, Operation::Mul)),
+    ("min", |fields, _| combine(fields, Operation::Min)),
+    ("max", |fields, _| combine(fields, Operation::Max)),
     ("to_cc", |fields, _| to_cc(fields)),
     ("to_note", |fields, _| to_note(fields)),
     ("to_program", |fields, _| {
@@ -241,6 +285,41 @@ impl Node {
             Self::Curve { out, .. } => out,
             _ => &[],
         }
+    }
+
+    /// The other inputs it reads.
+    pub(super) fn with(&self) -> &[Operand] {
+        match self {
+            Self::Combine { with, .. } => with,
+            _ => &[],
+        }
+    }
+
+    /// Checks the inputs named by `with`, whose types `kind` gives, and finds
+    /// the type of the result for a node that receives `input`.
+    pub(super) fn connect(
+        &mut self,
+        input: TypeSet,
+        kind: impl Fn(&str) -> Option<PortType>,
+    ) -> Result<(), String> {
+        let Self::Combine { with, bipolar, .. } = self else {
+            return Ok(());
+        };
+        *bipolar = !input.intersection(BIPOLAR).is_empty();
+        for Operand { input: name, .. } in with {
+            match kind(name) {
+                None => return Err(format!("`with`: unknown input `{name}`")),
+                Some(PortType::Bipolar) => *bipolar = true,
+                Some(PortType::Unipolar | PortType::OnOff) => {}
+                Some(other) => {
+                    return Err(format!(
+                        "`with`: input `{name}` is {} (expected unipolar, bipolar or on_off)",
+                        other.name()
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Whether the points of `curve` cover the travel of the type received.
@@ -435,6 +514,35 @@ fn curve(fields: &mut Fields) -> Option<Node> {
         points,
         out,
         gives: gives?,
+    })
+}
+
+/// `with` names one or several inputs, which [`Node::connect`] checks.
+fn combine(fields: &mut Fields, operation: Operation) -> Option<Node> {
+    let value = fields.required("with")?;
+    let names: Option<Vec<&str>> = match value.get_ref() {
+        Value::String(name) => Some(vec![name]),
+        Value::Array(items) if !items.is_empty() => items.iter().map(Value::as_str).collect(),
+        _ => None,
+    };
+    let Some(names) = names else {
+        let reason = "`with` must be the name of an input or a list of names";
+        fields.error(value.span(), reason);
+        return None;
+    };
+    if let Some(i) = (1..names.len()).find(|i| names[..*i].contains(&names[*i])) {
+        let reason = format!("`with` contains `{}` twice", names[i]);
+        fields.error(value.span(), reason);
+        return None;
+    }
+    let operand = |name: &&str| Operand {
+        input: (*name).to_owned(),
+        value: None,
+    };
+    Some(Node::Combine {
+        operation,
+        with: names.iter().map(operand).collect(),
+        bipolar: false,
     })
 }
 

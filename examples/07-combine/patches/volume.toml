@@ -1,0 +1,15 @@
+# Two controls make one value: moving either of them sends the new volume.
+[inputs]
+fader = "unipolar"
+pedal = "unipolar"
+
+[outputs]
+out = "midi"
+
+[[flows]]
+from = "fader"
+through = [
+  { node = "mul", with = "pedal" },
+  { node = "to_cc", cc = 7, channel = 1 },
+]
+to = "out"
