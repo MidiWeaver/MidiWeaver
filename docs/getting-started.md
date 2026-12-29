@@ -82,3 +82,4 @@ to = "synth"
 | `04-controls` | the knobs and buttons of a MIDI controller |
 | `05-live` | a knob that changes the chord |
 | `06-scenes` | buttons that change the scene |
+| `07-combine` | a pedal that takes a part of the volume set by a fader |

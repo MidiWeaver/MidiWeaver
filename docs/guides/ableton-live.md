@@ -48,6 +48,7 @@ To control a knob of Live with a CC: click *MIDI*, at the top right, click the k
 | `02-gpio` | map CC 91 of the potentiometer to a knob; the switch plays a note |
 | `03-chord` | record one key: the clip holds the three notes of the chord |
 | `05-live` | record while turning the knob: the kind of chord changes |
+| `07-combine` | map CC 7 to the volume of a track: the fader and the pedal both act on it |
 
 The channel can be chosen under *MIDI From*: if your patches send on several channels, give each its own track.
 

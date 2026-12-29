@@ -3,7 +3,7 @@
 ## Scope
 A command-line engine reading `hardware.toml`, `setup.toml` and the patches it uses. No web UI, Lua, clock or DIN input.
 
-Seven use cases (see `examples/`):
+Eight use cases (see `examples/`):
 
 0. Pass-through: one MIDI input to one output, unchanged and in order.
 1. Merge a keyboard and a CC controller into one MIDI channel.
@@ -12,6 +12,7 @@ Seven use cases (see `examples/`):
 4. Use the knobs and buttons of a MIDI controller like wired ones.
 5. Change a setting while playing, such as the kind of chord.
 6. Change scenes with buttons or a knob.
+7. Calculate one value from several controls.
 
 ## Delivery
 CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kept 30 days. It targets Raspberry Pi OS 64-bit, Bookworm or later. The package holds the binary and the examples.
@@ -80,20 +81,22 @@ Only `filter` drops by choice.
 | `set_channel` | `channel` 1..16 | changes channel messages only |
 | `range` | `out = [min, max]`, usually within 0..1, or -1..1 for a bipolar value | maps a unipolar or on/off value to a unipolar value, and a bipolar value to a bipolar one, whose centre stays 0; `min` may be larger than `max` |
 | `curve` | `in` and `out`, lists of 2 to 16 numbers, optional `as` | maps a unipolar, on/off or bipolar value through points joined by straight lines. `in` goes from 0 (-1 for a bipolar value) to 1, strictly increasing. The type is kept, unless `as` is `unipolar` or `bipolar` |
+| `sum`, `diff`, `avg`, `mul`, `min`, `max` | `with`: an input of the patch, or a list without duplicates | calculates with the value received and these inputs, which must be unipolar, bipolar or on/off. The result is bipolar if one of them is, otherwise unipolar |
 | `to_cc` | `cc`, `channel` | unipolar, on/off or bipolar value (0 becomes 64) to Control Change |
 | `to_program` | `channel` | selector position to Program Change, position 0 being program 0 |
 | `to_note` | `note`, `channel`, `velocity` 0..1 (default: MIDI velocity 100) | on: note on; off: note off |
 | `chord` | `intervals`, e.g. `[0, 4, 7]`, without duplicates | one note on/off per interval; results outside 0..127 are dropped |
 
-As a result, `range`, `curve`, `to_cc`, `to_note` and `to_program` on a `midi` input are load errors, and so is `to_note` after `range`.
+As a result, `range`, `curve`, the calculations, `to_cc`, `to_note` and `to_program` on a `midi` input are load errors, and so is `to_note` after `range`.
 
 ## Behaviour
 - Channels are written 1..16.
 - Between nodes, a value may go beyond its usual range; it is limited when it becomes MIDI. In the `out` of `range` and `curve`, a number beyond 10 gives a warning.
 - ADC value = raw / 1023. MIDI value = round(value * 127). A CC is sent only when its 7-bit value changes and the raw value moved by at least `deadband` since the last CC. The deadband is ignored when the new value is the one sent with the pot at either end (0 and 127 without `range`).
+- A flow with a calculation (`sum` to `max`) runs again each time one of its inputs moves, with the last value of the others. An input whose value is not known yet is left out; `diff` gives nothing until the value it receives is known. Nodes before the first calculation apply to the value of `from` only. A CC is sent only when it differs from the last one sent by the flow. A pot counts as moved once its raw value has moved by at least `deadband`, or reaches either end. Each input of such a flow is connected to one control; several is an error.
 - CC inputs: `unipolar` = value / 127. `bipolar` goes from -1 to 1 with 64 at 0. `on_off` is on from 64, and reports changes only. `selector` divides the 128 values into equal zones, and reports changes only. A MIDI value converted and sent unchanged keeps its value.
 - An adc used as a selector divides its 1024 values into equal zones. It leaves a position once past the border by `deadband`; 0 and 1023 are exempt. More than 16 positions give a warning.
-- At startup each pot sends its position. Switches send nothing, but parameters that follow them take their state. A switch closed at startup does not select its scene.
+- At startup each pot sends its position. Switches send nothing, but parameters that follow them, and calculations, take their state. A switch closed at startup does not select its scene.
 - Debounce: a switch change is sent at once, further changes are ignored for `debounce_ms`, then the current state is sent if it differs.
 - A switch is closed = 1, open = 0 for `range` and `to_cc`.
 - The `panic` switch triggers panic when it closes, then its flows run as usual.
