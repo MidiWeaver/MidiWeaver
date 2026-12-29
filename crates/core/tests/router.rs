@@ -161,6 +161,49 @@ fn transpose_moves_everything_that_names_a_note() {
 }
 
 #[test]
+fn split_keeps_the_keys_of_a_zone() {
+    let split = |first, below| vec![Node::Split { first, below }];
+    let messages = |note| {
+        [
+            Message::NoteOn {
+                channel: 2,
+                note,
+                velocity: 90,
+            },
+            Message::NoteOff {
+                channel: 2,
+                note,
+                velocity: 5,
+            },
+            Message::PolyPressure {
+                channel: 2,
+                note,
+                value: 70,
+            },
+        ]
+    };
+    for (first, below) in [(0, 60), (60, 128), (48, 72)] {
+        for note in 0..=127 {
+            for message in messages(note) {
+                let kept = (first..below).contains(&note);
+                assert_eq!(
+                    through(split(first, below), &message),
+                    kept.then_some(message)
+                );
+            }
+        }
+    }
+    for message in samples(1) {
+        if !matches!(
+            message,
+            Message::NoteOn { .. } | Message::NoteOff { .. } | Message::PolyPressure { .. }
+        ) {
+            assert_eq!(through(split(127, 128), &message), Some(message));
+        }
+    }
+}
+
+#[test]
 fn nodes_apply_in_order() {
     let nodes = |channel| {
         vec![

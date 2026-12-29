@@ -32,4 +32,4 @@ For this alone, the [system patch](../reference/system-patches.md) `set_channel`
 
 ## Good to know
 - Messages without a channel, such as SysEx and clock, are not changed.
-- If the channel follows a control, a held key is released on the channel where it was played.
+- If the channel follows a control, a held key is released on the channel where it was played, and its polyphonic aftertouch goes there too.

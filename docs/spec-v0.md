@@ -3,7 +3,7 @@
 ## Scope
 A command-line engine reading `hardware.toml`, `setup.toml` and the patches it uses. No web UI, Lua, clock or DIN input.
 
-Eight use cases (see `examples/`):
+Nine use cases (see `examples/`):
 
 0. Pass-through: one MIDI input to one output, unchanged and in order.
 1. Merge a keyboard and a CC controller into one MIDI channel.
@@ -13,6 +13,7 @@ Eight use cases (see `examples/`):
 5. Change a setting while playing, such as the kind of chord.
 6. Change scenes with buttons or a knob.
 7. Calculate one value from several controls.
+8. Split a keyboard into zones.
 
 ## Delivery
 CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kept 30 days. It targets Raspberry Pi OS 64-bit, Bookworm or later. The package holds the binary and the examples.
@@ -63,7 +64,7 @@ A patch name contains letters, digits, `-` and `_`. `thru`, `set_channel`, `to_c
 - `[params]`: `<name> = { type = "<type>", default = <value> }`. Types: `unipolar` 0..1, `bipolar` -1..1, `channel` 1..16, `note` and `cc` 0..127, `semitones` -127..127, `intervals`, and `selector`, which has `options`, a list of 1 to 128 values, and whose value is a position in it, from 0. `unipolar`, `bipolar` and `selector` must have a `default`; a route must give a value to parameters without one.
 - `[[flows]]`: `from` (an input of the patch), optional `through` (node list) and `to` (an output of the patch).
 
-In a node, `"$name"` stands for the value of a parameter of the type the key takes. It can replace `channel`, `note`, `cc`, `velocity`, `semitones` and `intervals`, and elements of `channels`, of `except_cc`, of the `cc` list and of `out`. Every option of a selector must fit.
+In a node, `"$name"` stands for the value of a parameter of the type the key takes. It can replace `channel`, `note`, `first`, `below`, `cc`, `velocity`, `semitones` and `intervals`, and elements of `channels`, of `except_cc`, of the `cc` list and of `out`. Every option of a selector must fit.
 
 Every input and output that is not optional must be connected. Flows with an unconnected end are ignored, but a route needs at least one flow. An input, output or parameter that no flow uses gives a warning.
 
@@ -87,6 +88,7 @@ Only `filter` drops by choice.
 | `to_note` | `note`, `channel`, `velocity` 0..1 (default: MIDI velocity 100) | on: note on; off: note off |
 | `chord` | `intervals`, e.g. `[0, 4, 7]`, without duplicates | one note on/off per interval; results outside 0..127 are dropped |
 | `transpose` | `semitones` -127..127 | moves notes and polyphonic aftertouch; results outside 0..127 are dropped |
+| `split` | `first` and `below`, 0..127, at least one | drops notes and polyphonic aftertouch lower than `first`, or not lower than `below`. `first` not lower than `below` is an error, unless a control sets one of them or `first` is 0 |
 
 As a result, `range`, `curve`, the calculations, `to_cc`, `to_note` and `to_program` on a `midi` input are load errors, and so is `to_note` after `range`.
 
@@ -103,7 +105,7 @@ As a result, `range`, `curve`, the calculations, `to_cc`, `to_note` and `to_prog
 - The `panic` switch triggers panic when it closes, then its flows run as usual.
 - Note on with velocity 0 is a note off. A generated note on has velocity 1 or more.
 - Notes are counted per (output, channel, note) by holder, a holder being one flow, one device and the key it received (channel and note): every note on is forwarded, a repeated one from the same holder counts once, and the note stops only when no holder is left. It then gets as many note offs as it had note ons, 16 at most, because a synthesizer may have started a voice for each. A note off nobody holds is forwarded once.
-- A note off, or a switch that opens, releases the notes that the same key or switch started, whatever changed since. If it started none, the note off goes through the nodes. A sustain pedal is likewise released on the channels where it was pressed. When a `transpose` follows a control, the polyphonic aftertouch of a held key goes to the note that this key started.
+- A note off, or a switch that opens, releases the notes that the same key or switch started, whatever changed since. If it started none, the note off goes through the nodes. A sustain pedal is likewise released on the channels where it was pressed. The polyphonic aftertouch of a held key, and its note off in the flows where it started nothing, use the settings of `split`, `transpose` and `set_channel` that applied when the key was pressed.
 - A parameter that follows a control has its default value until the control is known. It is updated before the flows run for the same event, and sends nothing by itself.
 - The scene changes before the flows run for the same event, and sends nothing by itself. A key, switch or sustain pedal held during the change is released through the old scene, and this release is not sent through the new one. Other messages go to the active scene only.
 - The flows of inactive scenes keep up with their controls without sending: their parameters are up to date, and once active they do not send the position of a pot, on/off CC or selector until it changes.

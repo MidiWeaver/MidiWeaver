@@ -271,8 +271,14 @@ impl Patch {
                     .filter(|(_, slot)| matches!(slot, Slot::Out(_)))
                     .flat_map(|(name, _)| self.params[name].numbers())
                     .any(is_large);
+                // The values of the parameters are checked in the routes.
+                let constant = uses.is_empty();
                 used.extend(uses.into_iter().map(|(name, _)| name));
-                node::parse(raw, problems).map(|(name, node)| (name, node, large))
+                let (name, node) = node::parse(raw, problems)?;
+                if constant && let Err(reason) = node.check_zone() {
+                    problems.add(span.clone(), format!("node `{name}`: {reason}"));
+                }
+                Some((name, node, large))
             });
             let Some((name, mut node, large)) = node else {
                 // The types after a wrong node are unknown.

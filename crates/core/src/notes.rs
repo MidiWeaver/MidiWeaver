@@ -106,15 +106,6 @@ impl Tracker {
         self.notes.iter().any(|(_, source)| matches(*source))
     }
 
-    /// The channel and the note that a key plays, if it plays only one.
-    pub fn only_note(&self, key: Source) -> Option<(u8, u8)> {
-        let mut played = self.notes.iter().filter(|(_, source)| *source == key);
-        match (played.next(), played.next()) {
-            (Some((target, _)), None) => Some((target.channel, target.note)),
-            _ => None,
-        }
-    }
-
     /// Whether a matching pedal is down.
     pub fn holds_pedal(&self, matches: impl Fn(Source) -> bool) -> bool {
         self.sustain.iter().any(|(_, _, source)| matches(*source))

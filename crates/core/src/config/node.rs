@@ -100,6 +100,12 @@ pub enum Node {
     Transpose {
         semitones: i8,
     },
+    /// Keeps the keys from `first` up to the one before `below`.
+    Split {
+        first: u8,
+        /// 128 for the whole top of the keyboard.
+        below: u8,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +128,8 @@ pub enum Slot {
     Velocity,
     Intervals,
     Semitones,
+    First,
+    Below,
     Out(usize),
     Channels(usize),
     Ccs(usize),
@@ -140,6 +148,8 @@ impl Slot {
             ("velocity", None) => Self::Velocity,
             ("intervals", None) => Self::Intervals,
             ("semitones", None) => Self::Semitones,
+            ("first", None) => Self::First,
+            ("below", None) => Self::Below,
             ("out", Some(i)) => Self::Out(i),
             ("channels", Some(i)) => Self::Channels(i),
             ("cc", Some(i)) => Self::Ccs(i),
@@ -208,14 +218,37 @@ impl Node {
             (Setting::Semitones(new), Slot::Semitones, Self::Transpose { semitones }) => {
                 *semitones = *new;
             }
+            (Setting::Id(id), Slot::First, Self::Split { first, .. }) => *first = *id,
+            (Setting::Id(id), Slot::Below, Self::Split { below, .. }) => *below = *id,
             _ => debug_assert!(false, "{slot:?} does not fit"),
+        }
+    }
+
+    /// Exchanges the setting that decides the note, the zone or the channel of
+    /// a key with `other`. A slot of another kind is left as it is.
+    pub(crate) fn exchange(&mut self, slot: Slot, other: &mut i8) {
+        if let (Slot::Semitones, Self::Transpose { semitones }) = (slot, &mut *self) {
+            return std::mem::swap(semitones, other);
+        }
+        let ((Slot::Channel, Self::SetChannel { channel: id })
+        | (Slot::First, Self::Split { first: id, .. })
+        | (Slot::Below, Self::Split { below: id, .. })) = (slot, self)
+        else {
+            return;
+        };
+        // A parameter gives 127 at most.
+        if let (Ok(old), Ok(new)) = (i8::try_from(*id), u8::try_from(*other)) {
+            (*id, *other) = (new, old);
         }
     }
 
     pub(super) const fn accepts(&self) -> TypeSet {
         match self {
             // Polyphonic pressure also names a note.
-            Self::Filter { .. } | Self::SetChannel { .. } | Self::Transpose { .. } => TypeSet::MIDI,
+            Self::Filter { .. }
+            | Self::SetChannel { .. }
+            | Self::Transpose { .. }
+            | Self::Split { .. } => TypeSet::MIDI,
             Self::Range { .. } | Self::Curve { .. } | Self::Combine { .. } | Self::ToCc { .. } => {
                 NUMERIC
             }
@@ -235,7 +268,10 @@ impl Node {
                 Some(MessageType::Note) => accepted.intersection(TypeSet::of(&[ValueType::Note])),
                 Some(_) => accepted.intersection(TypeSet::of(&[ValueType::Midi])),
             },
-            Self::SetChannel { .. } | Self::Chord { .. } | Self::Transpose { .. } => accepted,
+            Self::SetChannel { .. }
+            | Self::Chord { .. }
+            | Self::Transpose { .. }
+            | Self::Split { .. } => accepted,
             Self::Curve {
                 gives: Some(CurveType::Unipolar),
                 ..
@@ -264,7 +300,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 15] = [
+const NODES: [(&str, Read); 16] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -276,6 +312,7 @@ const NODES: [(&str, Read); 15] = [
             .integer("semitones", semitones, -127..=127)
             .map(|semitones| Node::Transpose { semitones })
     }),
+    ("split", split),
     ("range", |fields, _| {
         range(fields).map(|out| Node::Range { out })
     }),
@@ -300,6 +337,17 @@ impl Node {
             Self::Range { out } => out,
             Self::Curve { out, .. } => out,
             _ => &[],
+        }
+    }
+
+    /// Whether `first` and `below` leave no key between them. A split point at
+    /// either end of the keyboard is a way not to split.
+    pub(super) fn check_zone(&self) -> Result<(), String> {
+        match self {
+            Self::Split { first, below } if *first > 0 && first >= below => Err(format!(
+                "`first` ({first}) must be lower than `below` ({below})"
+            )),
+            _ => Ok(()),
         }
     }
 
@@ -392,6 +440,21 @@ fn chord(fields: &mut Fields) -> Option<Node> {
         return None;
     }
     Some(Node::Chord { intervals })
+}
+
+fn split(fields: &mut Fields, span: Range<usize>) -> Option<Node> {
+    let [first, below] = ["first", "below"].map(|key| fields.optional(key));
+    if first.is_none() && below.is_none() {
+        fields.error(span, "needs `first`, `below` or both");
+        return None;
+    }
+    let mut note = |key, value: Option<_>, default| match value {
+        Some(value) => fields.integer(key, Some(value), 0..=127),
+        None => Some(default),
+    };
+    let (first, below) = (note("first", first, 0), note("below", below, 128));
+    let (first, below) = first.zip(below)?;
+    Some(Node::Split { first, below })
 }
 
 fn channel(fields: &mut Fields) -> Option<u8> {

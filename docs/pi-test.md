@@ -33,6 +33,7 @@ Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
 | `05-live` | set the CC number in `hardware.toml`; hold a key, turn the knob, press another key, release both | the held chord does not change; the new key plays the new chord; nothing keeps sounding |
 | `06-scenes` | set the CC numbers of two buttons in `hardware.toml`; hold a key, press the second button, press another key, release both; press the first button | single notes, then chords, then single notes again; the held note does not change; nothing keeps sounding |
 | `07-combine` | set the CC numbers of a fader and of a pedal in `hardware.toml`; move the fader, then the pedal, then both | CC 7 follows the fader alone, then the pedal lowers it; both have an effect from then on |
+| `08-split` | play on both sides of middle C (60), then press the sustain pedal and turn the pitch wheel | the left hand plays an octave lower on channel 2; the pedal only holds the right hand, the wheel acts on both |
 
 ### Pots and switches
 With `02-gpio`, check the two default filters:
@@ -100,7 +101,7 @@ The pots and switches are not measured. Pots are read every 2 ms; switches react
 ## 5. Results
 For each model, please report:
 
-| Model | Examples 00 to 07 | Stuck note | Reference p99 / max | Engine p99 / max, idle | busy |
+| Model | Examples 00 to 08 | Stuck note | Reference p99 / max | Engine p99 / max, idle | busy |
 |---|---|---|---|---|---|
 | Pi 3 | | | | | |
 | Pi 3+ | | | | | |

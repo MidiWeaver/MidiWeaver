@@ -54,6 +54,25 @@ through = [{ node = "transpose", semitones = "$octave" }, { node = "transpose", 
 to = "out"
 "#;
 
+/// The bass goes to channel 2 to 4, as chosen by `part`.
+const SPLIT: &str = r#"
+[inputs]
+keys = "midi"
+[outputs]
+out = "midi"
+[params]
+point = { type = "selector", options = [60, 48, 0], default = 0 }
+part = { type = "selector", options = [2, 3, 4], default = 0 }
+[[flows]]
+from = "keys"
+through = [{ node = "split", below = "$point" }, { node = "set_channel", channel = "$part" }]
+to = "out"
+[[flows]]
+from = "keys"
+through = [{ node = "split", first = "$point" }]
+to = "out"
+"#;
+
 const HIT: &str = r#"
 [inputs]
 pad = "on_off"
@@ -103,6 +122,7 @@ fn write(name: &str, setup: &str) -> PathBuf {
     for (patch, text) in [
         ("play", PLAY),
         ("shift", SHIFT),
+        ("split", SPLIT),
         ("hit", HIT),
         ("fade", FADE),
         ("width", WIDTH),
@@ -407,6 +427,58 @@ fn a_held_key_keeps_its_transposition() {
     assert_eq!(play("keys", note_off(1, 60, 0)), [note_off(1, 62, 0)]);
     assert_eq!(play("keys", note_off(1, 64, 0)), [note_off(1, 78, 0)]);
     assert_eq!(play("keys", pressure(60, 40)), [pressure(74, 40)]);
+}
+
+#[test]
+fn a_held_key_stays_in_its_zone() {
+    let setup = route("split", "keys", "point = \"kind\", part = \"part\"");
+    let mut router = router("split", &setup);
+    let pressure = |channel, note, value| Message::PolyPressure {
+        channel,
+        note,
+        value,
+    };
+    let mut play = |from, message| handle(&mut router, from, &message);
+
+    assert_eq!(play("keys", note_on(1, 50, 90)), [note_on(2, 50, 90)]);
+    // The split point goes below the key, and the bass to another channel.
+    assert_eq!(play("desk", cc(1, 1, 64)), []);
+    assert_eq!(play("desk", cc(1, 2, 127)), []);
+    assert_eq!(play("keys", pressure(1, 50, 10)), [pressure(2, 50, 10)]);
+    assert_eq!(play("keys", note_on(1, 51, 90)), [note_on(1, 51, 90)]);
+    assert_eq!(play("keys", pressure(1, 51, 20)), [pressure(1, 51, 20)]);
+    assert_eq!(play("keys", note_on(1, 47, 90)), [note_on(4, 47, 90)]);
+    // At 0, everything is on the right.
+    assert_eq!(play("desk", cc(1, 1, 127)), []);
+    assert_eq!(play("keys", note_on(1, 0, 90)), [note_on(1, 0, 90)]);
+    assert_eq!(play("keys", pressure(1, 47, 30)), [pressure(4, 47, 30)]);
+    assert_eq!(play("keys", note_off(1, 47, 0)), [note_off(4, 47, 0)]);
+    // Released: the current settings apply again.
+    assert_eq!(play("keys", pressure(1, 47, 40)), [pressure(1, 47, 40)]);
+    assert_eq!(play("keys", note_off(1, 50, 0)), [note_off(2, 50, 0)]);
+}
+
+#[test]
+fn the_ends_of_a_zone_must_not_cross() {
+    let zone = "[inputs]\nkeys = \"midi\"\n[outputs]\nout = \"midi\"\n[params]\n\
+        low = { type = \"note\" }\nhigh = { type = \"note\" }\n\
+        [[flows]]\nfrom = \"keys\"\nthrough = [{ node = \"split\", first = \"$low\", below = \"$high\" }]\nto = \"out\"\n";
+    let load = |low, high| {
+        let params = format!("low = {low}, high = {high}");
+        let dir = write(&format!("zone_{low}"), &route("zone", "keys", &params));
+        fs::write(dir.join("patches/zone.toml"), zone).unwrap();
+        config::load(&dir)
+    };
+    assert!(load(48, 60).is_ok());
+    let errors = load(61, 60).unwrap_err();
+    assert_eq!(errors.len(), 1);
+    let error = errors[0].to_string();
+    assert!(
+        error.ends_with(
+            "node `split` of patch `zone`: `first` (61) must be lower than `below` (60)"
+        ),
+        "{error}"
+    );
 }
 
 proptest! {

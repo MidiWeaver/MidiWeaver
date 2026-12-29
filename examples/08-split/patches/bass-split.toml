@@ -1,0 +1,27 @@
+# The left hand plays a bass on another channel, an octave lower.
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+[params]
+point = { type = "note", default = 60 }
+bass = { type = "channel", default = 2 }
+
+# Left hand. The sustain pedal does not hold the bass.
+[[flows]]
+from = "keys"
+through = [
+  { node = "split", below = "$point" },
+  { node = "filter", except_cc = [64] },
+  { node = "transpose", semitones = -12 },
+  { node = "set_channel", channel = "$bass" },
+]
+to = "out"
+
+# Right hand
+[[flows]]
+from = "keys"
+through = [{ node = "split", first = "$point" }]
+to = "out"

@@ -82,7 +82,7 @@ impl Kind {
     const fn of(slot: Slot) -> Self {
         match slot {
             Slot::Channel | Slot::Channels(_) => Self::Channel,
-            Slot::Note => Self::Note,
+            Slot::Note | Slot::First | Slot::Below => Self::Note,
             Slot::Cc | Slot::Ccs(_) | Slot::ExceptCcs(_) => Self::Cc,
             Slot::Velocity => Self::Unipolar,
             Slot::Out(_) | Slot::With(_) => Self::Number,

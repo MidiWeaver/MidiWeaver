@@ -153,6 +153,20 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             Signal::Midi(midi) => chord(intervals, midi, &mut |midi| next(Signal::Midi(midi))),
             _ => next(signal),
         },
+        Node::Split { first, below } => {
+            let outside = matches!(
+                &signal,
+                Signal::Midi(midi) if matches!(
+                    **midi,
+                    Message::NoteOn { note, .. }
+                    | Message::NoteOff { note, .. }
+                    | Message::PolyPressure { note, .. } if !(*first..*below).contains(&note)
+                )
+            );
+            if !outside {
+                next(signal);
+            }
+        }
         Node::Transpose { semitones } => match signal {
             Signal::Midi(mut midi) => {
                 if let Message::NoteOn { note, .. }
