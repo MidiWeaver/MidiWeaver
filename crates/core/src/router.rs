@@ -81,10 +81,10 @@ struct Flow {
     to: PortId,
     /// Values sent with the potentiometer at both ends, exempt from the
     /// deadband.
-    ends: [Option<u8>; 2],
-    /// Raw reading and value of the last CC sent for a potentiometer or a pitch
+    ends: [Option<i16>; 2],
+    /// Raw reading and value of the last message sent for a potentiometer or a pitch
     /// bend, or that would have been sent if the scene were active.
-    last: Option<(u16, u8)>,
+    last: Option<(u16, i16)>,
     /// Only for a flow that combines several inputs.
     combined: Option<Combined>,
     pressed: Pressed,
@@ -551,7 +551,7 @@ impl Flow {
         self.ends = [0.0, 1.0].map(|position| {
             let mut value = None;
             run(&self.through, Signal::Number(position), &mut |message| {
-                value = cc_value(message);
+                value = control_value(message);
             });
             value
         });
@@ -816,8 +816,8 @@ impl Flows {
                 Signal::OnOff(closed) => !closed,
                 _ => false,
             };
-            // The reading and deadband of what is finer than a CC: values that
-            // give the same CC again are not sent.
+            // The reading and deadband of what is finer than most messages:
+            // values that give the same one again are not sent.
             let fine = match event {
                 Event::Raw { raw, deadband } => Some((raw, deadband)),
                 Event::Midi(Message::PitchBend { .. }) if flow.origin.control.is_some() => {
@@ -833,11 +833,14 @@ impl Flows {
             let in_scene = flow.scene.is_some();
             run(&flow.through, signal, &mut |message| {
                 if let Some((raw, deadband)) = fine
-                    && let Some(value) = cc_value(message)
+                    && let Some(value) = control_value(message)
                 {
                     if let Some((last_raw, last_value)) = *last {
                         let moved = raw.abs_diff(last_raw) >= deadband;
-                        if value == last_value || !(moved || ends.contains(&Some(value))) {
+                        // The ends and the centre of a pitch bend stay reachable.
+                        let centred = matches!(message, Message::PitchBend { value: 0, .. });
+                        let exempt = centred || ends.contains(&Some(value));
+                        if value == last_value || !(moved || exempt) {
                             return;
                         }
                     }
@@ -891,9 +894,13 @@ const fn is_pedal_up(message: &Message) -> bool {
     matches!(message, Message::ControlChange { number: SUSTAIN, value, .. } if *value < 64)
 }
 
-const fn cc_value(message: &Message) -> Option<u8> {
+/// The value of a message that a control moves.
+fn control_value(message: &Message) -> Option<i16> {
     match message {
-        Message::ControlChange { value, .. } => Some(*value),
+        Message::ControlChange { value, .. } | Message::ChannelPressure { value, .. } => {
+            Some((*value).into())
+        }
+        Message::PitchBend { value, .. } => Some(*value),
         _ => None,
     }
 }

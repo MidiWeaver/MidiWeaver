@@ -20,6 +20,7 @@ thirds = { type = "pitchbend", source = "desk", channel = 1, as = "selector" }
 pressure = { type = "aftertouch", source = "desk", channel = 1 }
 squeeze = { type = "aftertouch", source = "desk", channel = 1, as = "on_off" }
 bank = { type = "program", source = "desk", channel = 1 }
+turn = { type = "adc", chip = "mcp3008", bus = "spi0.0", channel = 1 }
 pot = { type = "adc", chip = "mcp3008", bus = "spi0.0", channel = 0, as = "selector" }
 [outputs]
 synth = { type = "midi", device = "b" }
@@ -495,4 +496,130 @@ fn values_are_limited_only_when_they_become_midi() {
             assert_eq!(sent, [cc(10, result)], "{nodes}: {value}");
         }
     }
+}
+
+/// A patch that ends with `node` on channel 1.
+fn patch(kind: &str, before: &str, node: &str) -> String {
+    format!(
+        "[inputs]\nin = \"{kind}\"\n[outputs]\nout = \"midi\"\n[[flows]]\nfrom = \"in\"\nthrough = [{before} {{ node = \"{node}\", channel = 1 }}]\nto = \"out\"\n"
+    )
+}
+
+#[test]
+fn a_pitch_bend_comes_out_as_it_went_in() {
+    let patch = patch("bipolar", "", "to_pitchbend");
+    let mut router = Router::new(&load("bend_out", &route("wheel", "use = \"test\""), &patch));
+    let sweep: Vec<i16> = (-8192..=8191).collect();
+    assert_eq!(send(&mut router, &bends(&sweep)), bends(&sweep));
+    // Nothing to say again.
+    assert!(send(&mut router, &bends(&[8191])).is_empty());
+}
+
+#[test]
+fn any_control_can_bend_the_pitch() {
+    for (i, (from, kind, before, control, values, expected)) in [
+        (
+            "pan",
+            "bipolar",
+            "",
+            17,
+            vec![0, 64, 127],
+            vec![-8192, 0, 8191],
+        ),
+        // 0 is always the centre.
+        ("knob", "unipolar", "", 16, vec![0, 127], vec![0, 8191]),
+        ("pad", "on_off", "", 18, vec![127, 0], vec![8191, 0]),
+        (
+            "knob",
+            "unipolar",
+            "{ node = \"range\", out = [0, -1] },",
+            16,
+            vec![0, 127],
+            vec![0, -8192],
+        ),
+        // Limited to the scale.
+        (
+            "pan",
+            "bipolar",
+            "{ node = \"range\", out = [-9, 9] },",
+            17,
+            vec![0, 127],
+            vec![-8192, 8191],
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let patch = patch(kind, before, "to_pitchbend");
+        let config = load(
+            &format!("bend_from_{i}"),
+            &route(from, "use = \"test\""),
+            &patch,
+        );
+        let sent = play(&mut Router::new(&config), control, &values);
+        assert_eq!(sent, bends(&expected), "{from}");
+    }
+}
+
+#[test]
+fn any_control_can_make_an_aftertouch() {
+    for (from, kind, control, values, expected) in [
+        (
+            "knob",
+            "unipolar",
+            16,
+            0..=127,
+            (0..=127).collect::<Vec<_>>(),
+        ),
+        ("pad", "on_off", 18, 63..=64, vec![0, 127]),
+    ] {
+        let patch = patch(kind, "", "to_aftertouch");
+        let config = load(
+            &format!("pressure_from_{kind}"),
+            &route(from, "use = \"test\""),
+            &patch,
+        );
+        let values: Vec<u8> = values.collect();
+        let sent = play(&mut Router::new(&config), control, &values);
+        assert_eq!(sent, pressures(&expected), "{from}");
+    }
+}
+
+#[test]
+fn a_potentiometer_can_replace_a_pitch_wheel() {
+    let zone =
+        "{ node = \"curve\", in = [0, 0.48, 0.52, 1], out = [-1, 0, 0, 1], as = \"bipolar\" },";
+    let patch = patch("unipolar", zone, "to_pitchbend");
+    let mut router = Router::new(&load("pot_bend", &route("turn", "use = \"test\""), &patch));
+    let pot = router.input("turn").unwrap();
+    let mut turn = |raw| {
+        let mut sent = Vec::new();
+        router.adc(pot, raw, |_, message| sent.push(message.clone()));
+        sent
+    };
+    assert_eq!(turn(512), bends(&[0]));
+    // The neutral zone.
+    assert!(turn(500).is_empty());
+    assert_eq!(turn(480).len(), 1);
+    // Noise.
+    assert!(turn(482).is_empty());
+    assert_eq!(turn(489).len(), 1);
+    // The centre and the ends are reached by less than the deadband.
+    assert_eq!(turn(492), bends(&[0]));
+    assert_eq!(turn(1021).len(), 1);
+    assert_eq!(turn(1023), bends(&[8191]));
+    assert_eq!(turn(0), bends(&[-8192]));
+}
+
+#[test]
+fn a_potentiometer_can_make_an_aftertouch() {
+    let patch = patch("unipolar", "", "to_aftertouch");
+    let config = load("pot_pressure", &route("turn", "use = \"test\""), &patch);
+    let mut router = Router::new(&config);
+    let pot = router.input("turn").unwrap();
+    let mut sent = Vec::new();
+    for raw in [0, 3, 512, 510, 1022, 1023] {
+        router.adc(pot, raw, |_, message| sent.push(message.clone()));
+    }
+    assert_eq!(sent, pressures(&[0, 64, 127]));
 }

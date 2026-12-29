@@ -491,7 +491,7 @@ fn scene_mistakes() {
 #[test]
 fn node_parameters() {
     for (i, (from, through, expected)) in [
-        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, transpose, split, velocity, range, curve, sum, diff, avg, mul, min, max, to_cc, to_note, to_program)"),
+        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, transpose, split, velocity, range, curve, sum, diff, avg, mul, min, max, to_cc, to_note, to_pitchbend, to_aftertouch, to_program)"),
         (
             "midi",
             r#"{ node = "chord", intervals = [0], cc = 1 }"#,
@@ -541,6 +541,16 @@ fn node_parameters() {
             "unipolar",
             r#"{ node = "velocity", out = [0, 1] }"#,
             "`velocity` expects note but receives unipolar 0..1",
+        ),
+        (
+            "bipolar",
+            r#"{ node = "to_aftertouch", channel = 1 }"#,
+            "`to_aftertouch` expects on/off or unipolar 0..1 but receives bipolar -1..1",
+        ),
+        (
+            "midi",
+            r#"{ node = "to_pitchbend", channel = 1 }"#,
+            "`to_pitchbend` expects on/off or unipolar 0..1 or bipolar -1..1 but receives note or other MIDI",
         ),
         (
             "midi",
@@ -711,7 +721,7 @@ fn value_types_must_fit() {
         (
             "unipolar",
             vec![RANGE],
-            "8: output `out` expects MIDI but receives unipolar 0..1: add `to_cc`, `to_note` or `to_program`",
+            "8: output `out` expects MIDI but receives unipolar 0..1: add a node such as `to_cc` or `to_note`",
         ),
     ]
     .into_iter()

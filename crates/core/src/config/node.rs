@@ -91,6 +91,13 @@ pub enum Node {
         /// 0 to 1.
         velocity: f64,
     },
+    ToPitchBend {
+        channel: u8,
+    },
+    /// Channel pressure.
+    ToAftertouch {
+        channel: u8,
+    },
     ToProgram {
         channel: u8,
     },
@@ -187,6 +194,8 @@ impl Node {
                 Self::SetChannel { channel }
                 | Self::ToCc { channel, .. }
                 | Self::ToNote { channel, .. }
+                | Self::ToPitchBend { channel }
+                | Self::ToAftertouch { channel }
                 | Self::ToProgram { channel },
             ) => *channel = *id,
             (Setting::Id(id), Slot::Note, Self::ToNote { note, .. }) => *note = *id,
@@ -259,9 +268,13 @@ impl Node {
             | Self::SetChannel { .. }
             | Self::Transpose { .. }
             | Self::Split { .. } => TypeSet::MIDI,
-            Self::Range { .. } | Self::Curve { .. } | Self::Combine { .. } | Self::ToCc { .. } => {
-                NUMERIC
-            }
+            Self::Range { .. }
+            | Self::Curve { .. }
+            | Self::Combine { .. }
+            | Self::ToCc { .. }
+            | Self::ToPitchBend { .. } => NUMERIC,
+            // It has no centre, so half of a bipolar value would be lost.
+            Self::ToAftertouch { .. } => TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar]),
             Self::ToProgram { .. } => TypeSet::of(&[ValueType::Selector]),
             Self::ToNote { .. } => TypeSet::of(&[ValueType::OnOff]),
             Self::Chord { .. } | Self::Velocity { .. } => TypeSet::of(&[ValueType::Note]),
@@ -300,7 +313,10 @@ impl Node {
                     kept.union(TypeSet::of(&[ValueType::Unipolar]))
                 }
             }
-            Self::ToCc { .. } | Self::ToProgram { .. } => TypeSet::of(&[ValueType::Midi]),
+            Self::ToCc { .. }
+            | Self::ToPitchBend { .. }
+            | Self::ToAftertouch { .. }
+            | Self::ToProgram { .. } => TypeSet::of(&[ValueType::Midi]),
             Self::ToNote { .. } => TypeSet::of(&[ValueType::Note]),
         };
         passed.union(produced)
@@ -311,7 +327,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 17] = [
+const NODES: [(&str, Read); 19] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -339,6 +355,12 @@ const NODES: [(&str, Read); 17] = [
     ("max", |fields, _| combine(fields, Operation::Max)),
     ("to_cc", |fields, _| to_cc(fields)),
     ("to_note", |fields, _| to_note(fields)),
+    ("to_pitchbend", |fields, _| {
+        channel(fields).map(|channel| Node::ToPitchBend { channel })
+    }),
+    ("to_aftertouch", |fields, _| {
+        channel(fields).map(|channel| Node::ToAftertouch { channel })
+    }),
     ("to_program", |fields, _| {
         channel(fields).map(|channel| Node::ToProgram { channel })
     }),
