@@ -82,6 +82,24 @@ pub fn load(dir: &Path) -> Result<Config, Vec<ConfigError>> {
     }
 }
 
+/// Reads and validates `hardware.toml` alone: the setup is empty.
+///
+/// # Errors
+/// Returns every error found in this file.
+pub fn load_hardware(dir: &Path) -> Result<Config, Vec<ConfigError>> {
+    let mut report = Report::default();
+    let names = read(&dir.join("hardware.toml"), &mut report, hardware::parse);
+    let Report { errors, warnings } = report;
+    match names.and_then(hardware::Names::complete) {
+        Some(hardware) if errors.is_empty() => Ok(Config {
+            hardware,
+            setup: Setup::default(),
+            warnings,
+        }),
+        _ => Err(errors),
+    }
+}
+
 #[derive(Default)]
 struct Report {
     errors: Vec<ConfigError>,
