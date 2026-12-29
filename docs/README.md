@@ -17,6 +17,7 @@ You describe this in a few text files, without programming.
 
 ## Guides
 - [Change a setting while playing](guides/live-control.md)
+- [Combine several controls](guides/combine-controls.md)
 - [Use scenes](guides/scenes.md)
 - [Send to Ableton Live](guides/ableton-live.md)
 - [Solve a problem](guides/troubleshooting.md)

@@ -63,7 +63,7 @@ to = "synth"
 Ask: **if I turn the knob without playing, must a message be sent?**
 
 - **No**: it is a setting, as above.
-- **Yes**, for example to change the reverb of the synthesizer: use the knob as the input of a route.
+- **Yes**, for example to change the reverb of the synthesizer: use the knob as the input of a route. To send a value that depends on several knobs, see [Combine several controls](combine-controls.md).
 
 ```toml
 [[routes]]

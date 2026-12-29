@@ -67,7 +67,7 @@ In a node, write `"$name"` in place of a value. The page of each [node](../nodes
 
 | Key | Value | Default |
 |---|---|---|
-| `from` | an input of the patch | required |
+| `from` | an input of the patch; nodes such as [`mul`](../nodes/mul.md) can use others | required |
 | `through` | a list of [nodes](../nodes/README.md), run in order | none: everything passes |
 | `to` | an output of the patch | required |
 
