@@ -483,7 +483,7 @@
 (no_connect (at 170.18 104.14) (uuid 1b073cdb-48b8-58c4-9261-b23afc34376c))
 (symbol (lib_id "Device:C") (at 139.7 73.66 0) (unit 1) (in_bom yes) (on_board yes) (dnp no) (uuid a1a04a4b-eb9a-5027-9a04-3225af258b57)
   (property "Reference" "C2" (at 143.51 72.39 0) (effects (font (size 1.27 1.27))))
-  (property "Value" "100nF" (at 144.78 74.93 0) (effects (font (size 1.27 1.27))))
+  (property "Value" "100 nF" (at 147.32 74.93 0) (effects (font (size 1.27 1.27))))
   (property "Footprint" "" (at 139.7 73.66 0) (effects (font (size 1.27 1.27)) hide))
   (instances (project "mcp23017-switches" (path "/65c43a88-2d81-5326-9208-25ae2359a3cc" (reference "C2") (unit 1)))))
 (symbol (lib_id "Switch:SW_Push") (at 193.04 91.44 0) (unit 1) (in_bom yes) (on_board yes) (dnp no) (uuid 08ae03ba-6f15-5549-8820-ae6c576841e7)
