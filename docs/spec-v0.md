@@ -84,6 +84,8 @@ Only `filter` drops by choice.
 | `curve` | `in` and `out`, lists of 2 to 16 numbers, optional `as` | maps a unipolar, on/off or bipolar value through points joined by straight lines. `in` goes from 0 (-1 for a bipolar value) to 1, strictly increasing. The type is kept, unless `as` is `unipolar` or `bipolar` |
 | `sum`, `diff`, `avg`, `mul`, `min`, `max` | `with`: an input of the patch, or a list without duplicates | calculates with the value received and these inputs, which must be unipolar, bipolar or on/off. The result is bipolar if one of them is, otherwise unipolar |
 | `to_cc` | `cc`, `channel` | unipolar, on/off or bipolar value (0 becomes 64) to Control Change |
+| `to_pitchbend` | `channel` | unipolar, on/off or bipolar value to Pitch Bend, on 14 bits, 0 being the centre for all of them |
+| `to_aftertouch` | `channel` | unipolar or on/off value to Channel Pressure |
 | `to_program` | `channel` | selector position to Program Change, position 0 being program 0 |
 | `to_note` | `note`, `channel`, `velocity` 0..1 (default: MIDI velocity 100) | on: note on; off: note off |
 | `chord` | `intervals`, e.g. `[0, 4, 7]`, without duplicates | one note on/off per interval; results outside 0..127 are dropped |
@@ -91,12 +93,12 @@ Only `filter` drops by choice.
 | `transpose` | `semitones` -127..127 | moves notes and polyphonic aftertouch; results outside 0..127 are dropped |
 | `split` | `first` and `below`, 0..127, at least one | drops notes and polyphonic aftertouch lower than `first`, or not lower than `below`. `first` not lower than `below` is an error, unless a control sets one of them or `first` is 0 |
 
-As a result, `range`, `curve`, the calculations, `to_cc`, `to_note` and `to_program` on a `midi` input are load errors, and so is `to_note` after `range`.
+As a result, `range`, `curve`, the calculations and the `to_` nodes on a `midi` input are load errors, and so are `to_note` after `range` and `to_aftertouch` on a bipolar value.
 
 ## Behaviour
 - Channels are written 1..16.
 - Between nodes, a value may go beyond its usual range; it is limited when it becomes MIDI. In the `out` of `range`, `curve` and `velocity`, a number beyond 10 gives a warning.
-- ADC value = raw / 1023. MIDI value = round(value * 127). A CC is sent only when its 7-bit value changes and the raw value moved by at least `deadband` since the last CC. The deadband is ignored when the new value is the one sent with the pot at either end (0 and 127 without `range`).
+- ADC value = raw / 1023. MIDI value = round(value * 127). A CC, an aftertouch or a pitch bend is sent only when its MIDI value changes and the raw value moved by at least `deadband` since the last one. The deadband is ignored when the new value is the one sent with the pot at either end (0 and 127 without `range`), or the centre of a pitch bend.
 - A flow with a calculation (`sum` to `max`) runs again each time one of its inputs moves, with the last value of the others. An input whose value is not known yet is left out; `diff` gives nothing until the value it receives is known. Nodes before the first calculation apply to the value of `from` only. A CC is sent only when it differs from the last one sent by the flow. A pot counts as moved once its raw value has moved by at least `deadband`, or reaches either end. Each input of such a flow is connected to one control; several is an error.
 - CC inputs: `unipolar` = value / 127. `bipolar` goes from -1 to 1 with 64 at 0. `on_off` is on from 64, and reports changes only. `selector` divides the 128 values into equal zones, and reports changes only. A MIDI value converted and sent unchanged keeps its value.
 - An adc used as a selector divides its 1024 values into equal zones. It leaves a position once past the border by `deadband`; 0 and 1023 are exempt. More than 16 positions give a warning.

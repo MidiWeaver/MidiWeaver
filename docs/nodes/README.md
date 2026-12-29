@@ -20,6 +20,8 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`max`](max.md) | keeps the largest value | the same | the same |
 | [`to_cc`](to_cc.md) | makes a CC | `unipolar`, `on_off`, `bipolar` | `midi` |
 | [`to_note`](to_note.md) | makes a note | `on_off` | `midi` |
+| [`to_pitchbend`](to_pitchbend.md) | makes a pitch bend | `unipolar`, `on_off`, `bipolar` | `midi` |
+| [`to_aftertouch`](to_aftertouch.md) | makes a channel aftertouch | `unipolar`, `on_off` | `midi` |
 | [`to_program`](to_program.md) | makes a program change | `selector` | `midi` |
 
 A flow must end with MIDI: a control goes through one of the `to_` nodes.

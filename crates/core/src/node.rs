@@ -118,6 +118,26 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
                 None => signal,
             });
         }
+        Node::ToPitchBend { channel } => {
+            let value = match signal {
+                Signal::Bipolar(value) => Some(value),
+                _ => signal.number(),
+            };
+            next(match value {
+                Some(value) => Signal::Midi(Cow::Owned(Message::PitchBend {
+                    channel: *channel,
+                    value: to_bend(value),
+                })),
+                None => signal,
+            });
+        }
+        Node::ToAftertouch { channel } => next(match signal.number() {
+            Some(value) => Signal::Midi(Cow::Owned(Message::ChannelPressure {
+                channel: *channel,
+                value: to_midi(value),
+            })),
+            None => signal,
+        }),
         Node::ToProgram { channel } => next(match signal {
             Signal::Position(number) => Signal::Midi(Cow::Owned(Message::ProgramChange {
                 channel: *channel,
@@ -266,6 +286,12 @@ pub(crate) fn bipolar_from_midi(value: u8) -> f64 {
 pub(crate) fn bipolar_from_bend(value: i16) -> f64 {
     let steps = if value < 0 { 8192.0 } else { 8191.0 };
     f64::from(value) / steps
+}
+
+/// The reverse. A unipolar value also counts from the neutral value.
+fn to_bend(value: f64) -> i16 {
+    let steps = if value < 0.0 { 8192.0 } else { 8191.0 };
+    (value * steps).round().clamp(-8192.0, 8191.0) as i16
 }
 
 /// `None` outside 0..=127: such a note is dropped.

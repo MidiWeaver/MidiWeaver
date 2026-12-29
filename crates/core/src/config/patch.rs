@@ -321,7 +321,7 @@ impl Patch {
             problems.add(
                 flow.to.span(),
                 format!(
-                    "output `{to}` expects MIDI but receives {types}: add `to_cc`, `to_note` or `to_program`"
+                    "output `{to}` expects MIDI but receives {types}: add a node such as `to_cc` or `to_note`"
                 ),
             );
         }
