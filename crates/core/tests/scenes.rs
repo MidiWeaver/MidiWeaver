@@ -313,7 +313,7 @@ fn mistakes() {
         ),
         (
             "{ from = \"level\", scenes = [\"a\", \"b\"] }",
-            "control `scene` expects selector, but `level` is numeric: `as` in hardware.toml changes it",
+            "control `scene` expects selector, but `level` is unipolar: `as` in hardware.toml changes it",
         ),
     ]
     .into_iter()

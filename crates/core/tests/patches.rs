@@ -21,14 +21,14 @@ module = { type = "midi", device = "d" }
 const CHORD_BASS: &str = r#"
 [inputs]
 keys = "midi"
-knob = { type = "numeric", optional = true }
+knob = { type = "unipolar", optional = true }
 
 [outputs]
 out = "midi"
 
 [params]
 chord = { type = "selector", options = [[0, 4, 7], [0, 3, 7]], default = 0 }
-high = { type = "numeric", default = 0.8 }
+high = { type = "unipolar", default = 0.8 }
 bass = { type = "channel" }
 
 [[flows]]
@@ -268,7 +268,7 @@ fn route_mistakes() {
         ),
         (
             "from = \"pot\"\nto = \"synth\"",
-            "2: input `in` of patch `thru` expects midi, but `pot` is numeric",
+            "2: input `in` of patch `thru` expects midi, but `pot` is unipolar",
         ),
         (
             "from = [\"keys\", \"button\"]\nto = \"synth\"",
@@ -381,9 +381,9 @@ fn patch_mistakes() {
             "4: input `knob`: unknown key `option`",
         ),
         (
-            "\"numeric\", default = 0.8",
-            "\"numeric\"",
-            "11: parameter `high`: type `numeric` needs a `default`",
+            "\"unipolar\", default = 0.8",
+            "\"unipolar\"",
+            "11: parameter `high`: type `unipolar` needs a `default`",
         ),
         (
             "default = 0.8",
@@ -398,7 +398,7 @@ fn patch_mistakes() {
         (
             "type = \"channel\"",
             "type = \"velocity\"",
-            "12: parameter `bass`: unknown type `velocity` (expected numeric, bipolar, selector, channel, note, cc or intervals)",
+            "12: parameter `bass`: unknown type `velocity` (expected unipolar, bipolar, selector, channel, note, cc or intervals)",
         ),
         (
             "[0, 3, 7]]",
@@ -442,7 +442,7 @@ fn unused_declarations_are_warnings() {
     let patch = r#"
 [inputs]
 in = "midi"
-other = { type = "numeric", optional = true }
+other = { type = "unipolar", optional = true }
 [outputs]
 out = "midi"
 spare = { type = "midi", optional = true }

@@ -63,15 +63,15 @@ impl ControlMessage {
     pub(super) const fn allowed(self) -> &'static [Reads] {
         match self {
             Self::Cc(_) => &[
-                Reads::Numeric,
+                Reads::Unipolar,
                 Reads::Bipolar,
                 Reads::OnOff,
                 Reads::Selector,
             ],
             // At rest in the middle, so it is neither on nor off.
-            Self::PitchBend => &[Reads::Bipolar, Reads::Numeric, Reads::Selector],
+            Self::PitchBend => &[Reads::Bipolar, Reads::Unipolar, Reads::Selector],
             // It has no centre.
-            Self::Aftertouch => &[Reads::Numeric, Reads::OnOff, Reads::Selector],
+            Self::Aftertouch => &[Reads::Unipolar, Reads::OnOff, Reads::Selector],
             // The number of something, not an amount.
             Self::Program => &[Reads::Selector],
         }
@@ -81,7 +81,7 @@ impl ControlMessage {
 /// What the value of a control message means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reads {
-    Numeric,
+    Unipolar,
     Bipolar,
     OnOff,
     Selector,
@@ -90,7 +90,7 @@ pub enum Reads {
 impl Reads {
     pub(super) const fn name(self) -> &'static str {
         match self {
-            Self::Numeric => "numeric",
+            Self::Unipolar => "unipolar",
             Self::Bipolar => "bipolar",
             Self::OnOff => "on_off",
             Self::Selector => "selector",
@@ -99,7 +99,7 @@ impl Reads {
 
     const fn produces(self) -> TypeSet {
         match self {
-            Self::Numeric => TypeSet::of(&[ValueType::Unipolar]),
+            Self::Unipolar => TypeSet::of(&[ValueType::Unipolar]),
             Self::Bipolar => TypeSet::of(&[ValueType::Bipolar]),
             Self::OnOff => TypeSet::of(&[ValueType::OnOff]),
             Self::Selector => TypeSet::of(&[ValueType::Selector]),
@@ -115,7 +115,7 @@ impl Input {
             Self::Midi { .. } => TypeSet::MIDI,
             Self::Adc {
                 selector: false, ..
-            } => Reads::Numeric.produces(),
+            } => Reads::Unipolar.produces(),
             Self::Adc { selector: true, .. } => Reads::Selector.produces(),
             Self::Control { reads, .. } => reads.produces(),
             Self::Switch { .. } => Reads::OnOff.produces(),
@@ -288,7 +288,7 @@ fn input(
             &mut fields,
             sources,
             ControlMessage::Aftertouch,
-            Reads::Numeric,
+            Reads::Unipolar,
         ),
         "program" => message(
             &mut fields,
@@ -373,8 +373,8 @@ fn adc(fields: &mut Fields) -> Option<Input> {
     let deadband = fields.optional("deadband");
     let has_deadband = deadband.is_some();
     let deadband = fields.integer("deadband", deadband, 0..=1023);
-    let reads = reads(fields, &[Reads::Numeric, Reads::Selector])
-        .map(|reads| reads.unwrap_or(Reads::Numeric));
+    let reads = reads(fields, &[Reads::Unipolar, Reads::Selector])
+        .map(|reads| reads.unwrap_or(Reads::Unipolar));
     chip?;
     Some(Input::Adc {
         bus: bus?,

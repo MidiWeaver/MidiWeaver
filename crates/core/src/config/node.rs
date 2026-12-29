@@ -16,7 +16,7 @@ const DEFAULT_VELOCITY: f64 = 100.0 / 127.0;
 /// What `curve` can turn a value into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CurveType {
-    Numeric,
+    Unipolar,
     Bipolar,
 }
 
@@ -190,7 +190,7 @@ impl Node {
             },
             Self::SetChannel { .. } | Self::Chord { .. } => accepted,
             Self::Curve {
-                gives: Some(CurveType::Numeric),
+                gives: Some(CurveType::Unipolar),
                 ..
             } => TypeSet::of(&[ValueType::Unipolar]),
             Self::Curve {
@@ -401,12 +401,12 @@ fn curve(fields: &mut Fields) -> Option<Node> {
         Some(value) => {
             let text = fields.string("as", Some(value))?;
             let gives = match text.get_ref().as_str() {
-                "numeric" => Some(CurveType::Numeric),
+                "unipolar" => Some(CurveType::Unipolar),
                 "bipolar" => Some(CurveType::Bipolar),
                 _ => None,
             };
             if gives.is_none() {
-                fields.error(text.span(), "`as` must be numeric or bipolar");
+                fields.error(text.span(), "`as` must be unipolar or bipolar");
             }
             gives.map(Some)
         }

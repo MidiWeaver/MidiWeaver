@@ -38,7 +38,7 @@ pub(super) struct Port {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PortType {
     Midi,
-    Numeric,
+    Unipolar,
     Bipolar,
     OnOff,
     Selector,
@@ -47,7 +47,7 @@ pub(super) enum PortType {
 impl PortType {
     const ALL: [Self; 5] = [
         Self::Midi,
-        Self::Numeric,
+        Self::Unipolar,
         Self::Bipolar,
         Self::OnOff,
         Self::Selector,
@@ -56,7 +56,7 @@ impl PortType {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Midi => "midi",
-            Self::Numeric => "numeric",
+            Self::Unipolar => "unipolar",
             Self::Bipolar => "bipolar",
             Self::OnOff => "on_off",
             Self::Selector => "selector",
@@ -66,7 +66,7 @@ impl PortType {
     const fn carries(self) -> TypeSet {
         match self {
             Self::Midi => TypeSet::MIDI,
-            Self::Numeric => TypeSet::of(&[ValueType::Unipolar]),
+            Self::Unipolar => TypeSet::of(&[ValueType::Unipolar]),
             Self::Bipolar => TypeSet::of(&[ValueType::Bipolar]),
             Self::OnOff => TypeSet::of(&[ValueType::OnOff]),
             Self::Selector => TypeSet::of(&[ValueType::Selector]),
@@ -81,7 +81,7 @@ impl PortType {
     /// Whether a `source` can be connected here. The nodes that take a number
     /// read a switch as 0 or 1.
     pub fn accepts(self, source: Self) -> bool {
-        self == source || (self, source) == (Self::Numeric, Self::OnOff)
+        self == source || (self, source) == (Self::Unipolar, Self::OnOff)
     }
 }
 

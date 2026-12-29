@@ -41,8 +41,8 @@ impl fmt::Display for ValueType {
         f.write_str(match self {
             Self::OnOff => "on/off",
             Self::Selector => "selector",
-            Self::Unipolar => "numeric 0..1",
-            Self::Bipolar => "numeric -1..1",
+            Self::Unipolar => "unipolar 0..1",
+            Self::Bipolar => "bipolar -1..1",
             Self::Relative => "relative",
             Self::Trigger => "trigger",
             Self::Note => "note",
@@ -115,7 +115,7 @@ mod tests {
         assert!(TypeSet::MIDI.difference(all).is_empty());
         assert_eq!(
             TypeSet::of(&[ValueType::Unipolar, ValueType::OnOff]).to_string(),
-            "on/off or numeric 0..1"
+            "on/off or unipolar 0..1"
         );
     }
 }

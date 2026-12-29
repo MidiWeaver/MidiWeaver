@@ -46,7 +46,7 @@ pad = "on_off"
 [outputs]
 out = "midi"
 [params]
-force = { type = "numeric", default = 0.5 }
+force = { type = "unipolar", default = 0.5 }
 note = { type = "selector", options = [36, 38], default = 0 }
 [[flows]]
 from = "pad"
@@ -56,11 +56,11 @@ to = "out"
 
 const FADE: &str = r#"
 [inputs]
-knob = "numeric"
+knob = "unipolar"
 [outputs]
 out = "midi"
 [params]
-top = { type = "numeric", default = 1 }
+top = { type = "unipolar", default = 1 }
 [[flows]]
 from = "knob"
 through = [{ node = "range", out = [0, "$top"] }, { node = "to_cc", cc = 7, channel = 1 }]
@@ -272,13 +272,13 @@ fn a_large_number_is_a_warning() {
         let dir = write(name, &route("fade", "pot", ""));
         let patch = FADE
             .replace("{ node = \"range\", out = [0, \"$top\"] }", node)
-            .replace("{ type = \"numeric\", default = 1 }", param);
+            .replace("{ type = \"unipolar\", default = 1 }", param);
         assert_ne!(patch, FADE);
         fs::write(dir.join("patches/fade.toml"), patch).unwrap();
         let warnings = config::load(&dir).unwrap().warnings;
         warnings.iter().map(ToString::to_string).collect::<Vec<_>>()
     };
-    let numeric = "{ type = \"numeric\", default = 1 }";
+    let unipolar = "{ type = \"unipolar\", default = 1 }";
     let options = |list| format!("{{ type = \"selector\", options = {list}, default = 0 }}");
     let range = "{ node = \"range\", out = [0, \"$top\"] }";
     let curve =
@@ -286,7 +286,7 @@ fn a_large_number_is_a_warning() {
 
     assert!(load("within", &curve("-10"), &options("[1, 10]")).is_empty());
     for (name, node, param, kind) in [
-        ("large", curve("127"), numeric.to_owned(), "curve"),
+        ("large", curve("127"), unipolar.to_owned(), "curve"),
         // Not only the option selected now.
         (
             "large_option",
@@ -317,7 +317,7 @@ fn mistakes() {
         ),
         (
             "chord = \"level\"",
-            "5: parameter `chord` of patch `play` expects selector, but `level` is numeric: `as` in hardware.toml changes it",
+            "5: parameter `chord` of patch `play` expects selector, but `level` is unipolar: `as` in hardware.toml changes it",
         ),
         (
             "chord = \"desk\"",

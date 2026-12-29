@@ -1,6 +1,6 @@
 # Turns a control into a CC.
 [inputs]
-in = "numeric"
+in = "unipolar"
 
 [outputs]
 out = "midi"

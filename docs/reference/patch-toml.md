@@ -5,7 +5,7 @@ A reusable transformation, which names no device. The name of the file is the na
 ```toml
 [inputs]
 keys = "midi"
-knob = { type = "numeric", optional = true }
+knob = { type = "unipolar", optional = true }
 
 [outputs]
 out = "midi"
@@ -39,7 +39,7 @@ to = "out"
 | Type of input | Receives |
 |---|---|
 | `midi` | the messages of a MIDI device |
-| `numeric` | 0.0..1.0, or an `on_off` read as 0 or 1 |
+| `unipolar` | 0.0..1.0, or an `on_off` read as 0 or 1 |
 | `bipolar` | -1.0..1.0 |
 | `on_off` | two states |
 | `selector` | one position out of `positions`, counted from 0 |
@@ -51,7 +51,7 @@ The flows of an optional input or output that is not connected are ignored. At l
 
 | Type | Value | `default` | Can follow a control |
 |---|---|---|---|
-| `numeric` | 0.0..1.0 | required | yes |
+| `unipolar` | 0.0..1.0 | required | yes |
 | `bipolar` | -1.0..1.0 | required | yes |
 | `selector` | a position in `options`, a list of 1 to 128 values, from 0 | required | yes |
 | `channel` | 1..16 | optional | no |

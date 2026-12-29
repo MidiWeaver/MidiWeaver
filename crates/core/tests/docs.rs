@@ -100,7 +100,7 @@ fn patches_are_valid() {
     let hardware = r#"
         [inputs]
         midi = { type = "midi", device = "a" }
-        numeric = { type = "cc", source = "midi", channel = 1, cc = 1 }
+        unipolar = { type = "cc", source = "midi", channel = 1, cc = 1 }
         bipolar = { type = "cc", source = "midi", channel = 1, cc = 10 }
         on_off = { type = "cc", source = "midi", channel = 1, cc = 64 }
         selector = { type = "cc", source = "midi", channel = 1, cc = 0 }

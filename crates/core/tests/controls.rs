@@ -15,7 +15,7 @@ pan = { type = "cc", source = "desk", channel = 1, cc = 17, as = "bipolar" }
 pad = { type = "cc", source = "desk", channel = 1, cc = 18, as = "on_off" }
 sound = { type = "cc", source = "desk", channel = 1, cc = 19, as = "selector" }
 wheel = { type = "pitchbend", source = "desk", channel = 1 }
-lever = { type = "pitchbend", source = "desk", channel = 1, as = "numeric" }
+lever = { type = "pitchbend", source = "desk", channel = 1, as = "unipolar" }
 thirds = { type = "pitchbend", source = "desk", channel = 1, as = "selector" }
 pressure = { type = "aftertouch", source = "desk", channel = 1 }
 squeeze = { type = "aftertouch", source = "desk", channel = 1, as = "on_off" }
@@ -70,9 +70,9 @@ fn program(number: u8) -> Message {
 }
 
 #[test]
-fn a_numeric_cc_feeds_a_patch() {
+fn a_unipolar_cc_feeds_a_patch() {
     let setup = route("knob", "use = \"to_cc\"\nparams = { cc = 91, channel = 1 }");
-    let mut router = Router::new(&load("numeric", &setup, ""));
+    let mut router = Router::new(&load("unipolar", &setup, ""));
     assert_eq!(
         play(&mut router, 16, &[0, 1, 64, 127]),
         [0, 1, 64, 127].map(|value| cc(91, value))
@@ -366,11 +366,11 @@ fn as_is_suggested_only_if_it_helps() {
     };
     assert_eq!(
         error("as_wheel", "wheel"),
-        "input `in` of patch `to_cc` expects numeric, but `wheel` is bipolar: `as` in hardware.toml changes it"
+        "input `in` of patch `to_cc` expects unipolar, but `wheel` is bipolar: `as` in hardware.toml changes it"
     );
     assert_eq!(
         error("as_program", "bank"),
-        "input `in` of patch `to_cc` expects numeric, but `bank` is selector"
+        "input `in` of patch `to_cc` expects unipolar, but `bank` is selector"
     );
 }
 
@@ -409,12 +409,12 @@ fn a_curve_joins_its_points() {
         // From bipolar: the centre goes where the points say.
         (
             "pan",
-            "in = [-1, 1], out = [0, 1], as = \"numeric\"",
+            "in = [-1, 1], out = [0, 1], as = \"unipolar\"",
             [(0, 0), (64, 64), (127, 127)],
         ),
         (
             "pan",
-            "in = [-1, 0, 1], out = [0, 0.2, 1], as = \"numeric\"",
+            "in = [-1, 0, 1], out = [0, 0.2, 1], as = \"unipolar\"",
             [(0, 0), (64, 25), (127, 127)],
         ),
         // Still bipolar.
@@ -427,7 +427,7 @@ fn a_curve_joins_its_points() {
     .into_iter()
     .enumerate()
     {
-        let kind = if from == "pan" { "bipolar" } else { "numeric" };
+        let kind = if from == "pan" { "bipolar" } else { "unipolar" };
         let patch = PAN.replace("\"bipolar\"", &format!("\"{kind}\"")).replace(
             "[{ node",
             &format!("[{{ node = \"curve\", {curve} }}, {{ node"),
@@ -481,7 +481,7 @@ fn values_are_limited_only_when_they_become_midi() {
     .into_iter()
     .enumerate()
     {
-        let kind = if from == "pan" { "bipolar" } else { "numeric" };
+        let kind = if from == "pan" { "bipolar" } else { "unipolar" };
         let patch = PAN
             .replace("\"bipolar\"", &format!("\"{kind}\""))
             .replace("[{ node", &format!("[{nodes}, {{ node"));

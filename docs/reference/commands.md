@@ -16,7 +16,7 @@ A folder holds [`hardware.toml`](hardware-toml.md), [`setup.toml`](setup-toml.md
 Prints each problem with its file, line and reason:
 
 ```text
-setup.toml:3: input `knob` of patch `chord-bass` expects numeric, but `controller` is midi
+setup.toml:3: input `knob` of patch `chord-bass` expects unipolar, but `controller` is midi
 ```
 
 A line that starts with `warning:` is a probable mistake that does not prevent running.

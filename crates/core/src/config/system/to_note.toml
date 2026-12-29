@@ -8,7 +8,7 @@ out = "midi"
 [params]
 note = { type = "note" }
 channel = { type = "channel" }
-velocity = { type = "numeric", default = 0.79 } # MIDI velocity 100
+velocity = { type = "unipolar", default = 0.79 } # MIDI velocity 100
 
 [[flows]]
 from = "in"

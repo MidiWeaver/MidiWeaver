@@ -24,7 +24,7 @@ out = "midi"
 
 [params]
 note = { type = "note", default = 36 }
-force = { type = "numeric", default = 0.8 }
+force = { type = "unipolar", default = 0.8 }
 
 [[flows]]
 from = "pad"

@@ -63,7 +63,7 @@ fn errors(name: &str, hardware: &str, setup: &str, patch: &str) -> Vec<String> {
 fn check_flow(name: &str, from: &str, through: &str, expected: &str) {
     let source = match from {
         "midi" => "keys",
-        "numeric" => "pot",
+        "unipolar" => "pot",
         "on_off" => "button",
         "bipolar" => "wheel",
         _ => panic!("unknown type {from}"),
@@ -187,7 +187,7 @@ fn hardware_mistakes() {
         (
             "channel = 7",
             "channel = 7\nas = \"on_off\"",
-            "9: input `pot`: `as` must be numeric or selector",
+            "9: input `pot`: `as` must be unipolar or selector",
         ),
         (
             "spi0.1",
@@ -243,11 +243,11 @@ fn a_cc_has_a_default_type() {
             Err(errors) => Err(errors[0].reason.clone()),
         }
     };
-    assert_eq!(read(74, ""), Ok(Reads::Numeric));
+    assert_eq!(read(74, ""), Ok(Reads::Unipolar));
     assert_eq!(read(10, ""), Ok(Reads::Bipolar));
     assert_eq!(read(64, ""), Ok(Reads::OnOff));
     assert_eq!(read(0, ""), Ok(Reads::Selector));
-    assert_eq!(read(64, "as = \"numeric\"\n"), Ok(Reads::Numeric));
+    assert_eq!(read(64, "as = \"unipolar\"\n"), Ok(Reads::Unipolar));
     assert_eq!(
         read(123, ""),
         Err("input `cutoff`: CC 123 (All Notes Off) is not the position of a control: say how to read it with `as`".into())
@@ -272,14 +272,14 @@ fn message_inputs() {
         (
             "pitchbend",
             Reads::Bipolar,
-            ("on_off", "bipolar or numeric or selector"),
+            ("on_off", "bipolar or unipolar or selector"),
         ),
         (
             "aftertouch",
-            Reads::Numeric,
-            ("bipolar", "numeric or on_off or selector"),
+            Reads::Unipolar,
+            ("bipolar", "unipolar or on_off or selector"),
         ),
-        ("program", Reads::Selector, ("numeric", "selector")),
+        ("program", Reads::Selector, ("unipolar", "selector")),
     ] {
         let definition = format!("type = \"{kind}\"\n{keys}");
         assert_eq!(reads(&format!("message_{kind}"), &definition), Ok(default));
@@ -292,8 +292,8 @@ fn message_inputs() {
             Err(format!("input `control`: `as` must be {allowed}"))
         );
     }
-    let numeric = format!("type = \"pitchbend\"\n{keys}as = \"numeric\"");
-    assert_eq!(reads("message_numeric", &numeric), Ok(Reads::Numeric));
+    let unipolar = format!("type = \"pitchbend\"\n{keys}as = \"unipolar\"");
+    assert_eq!(reads("message_unipolar", &unipolar), Ok(Reads::Unipolar));
     assert_eq!(
         reads(
             "message_source",
@@ -337,7 +337,7 @@ fn cc_inputs() {
         ),
         (
             "source = \"keys\"\nchannel = 1\ncc = 74\nas = \"relative\"",
-            "23: input `cutoff`: `as` must be numeric or bipolar or on_off or selector",
+            "23: input `cutoff`: `as` must be unipolar or bipolar or on_off or selector",
         ),
     ]
     .into_iter()
@@ -360,15 +360,15 @@ fn every_mistake_is_reported() {
         .replace("channel = 7", "channel = 9")
         .replace("GPB6", "GPC0");
     let setup = "[[routes]]\nfrom = \"piano\"\nto = \"synth\"\n[[routes]]\nuse = \"test\"\n";
-    let patch = "[inputs]\nin = \"cv\"\n[outputs]\nout = \"numeric\"\n[[flows]]\nfrom = \"in\"\nto = \"out\"\n";
+    let patch = "[inputs]\nin = \"cv\"\n[outputs]\nout = \"unipolar\"\n[[flows]]\nfrom = \"in\"\nto = \"out\"\n";
     assert_eq!(
         errors("several", &hardware, setup, patch),
         [
             "hardware.toml:8: input `pot`: `channel` must be an integer from 0 to 7",
             "hardware.toml:13: input `button`: `pin` must be GPA0 to GPA6 or GPB0 to GPB6",
             "setup.toml:2: unknown input `piano`",
-            "patches/test.toml:2: input `in`: unknown type `cv` (expected midi, numeric, bipolar, on_off, selector)",
-            "patches/test.toml:4: output `out`: unknown type `numeric` (expected midi)",
+            "patches/test.toml:2: input `in`: unknown type `cv` (expected midi, unipolar, bipolar, on_off, selector)",
+            "patches/test.toml:4: output `out`: unknown type `unipolar` (expected midi)",
         ]
     );
 }
@@ -472,7 +472,7 @@ fn node_parameters() {
             "`to_note`: `velocity` must be a number from 0 to 1",
         ),
         (
-            "numeric",
+            "unipolar",
             r#"{ node = "range", out = [0, 0.5, 1] }"#,
             "`range`: `out` must be two numbers",
         ),
@@ -482,44 +482,44 @@ fn node_parameters() {
             "`range`: `out` must be two numbers",
         ),
         (
-            "numeric",
+            "unipolar",
             r#"{ node = "curve", in = [0, 0.5, 1], out = [0, 1] }"#,
             "`curve`: `out` must have as many numbers as `in`: 3, not 2",
         ),
         (
-            "numeric",
+            "unipolar",
             r#"{ node = "curve", in = [0, 0.5, 0.5, 1], out = [0, 0, 1, 1] }"#,
             "`curve`: `in` must be in increasing order",
         ),
         (
-            "numeric",
+            "unipolar",
             r#"{ node = "curve", in = [0.1, 1], out = [0, 1] }"#,
             "`curve`: `in` must start with 0, or -1 for a bipolar value, and end with 1",
         ),
         (
-            "numeric",
+            "unipolar",
             r#"{ node = "curve", in = [0, 0.9], out = [0, 1] }"#,
             "`curve`: `in` must start with 0, or -1 for a bipolar value, and end with 1",
         ),
         (
-            "numeric",
+            "unipolar",
             r#"{ node = "curve", in = [0], out = [0, 1] }"#,
             "`curve`: `in` must be a list of 2 to 16 numbers from -1 to 1",
         ),
         (
-            "numeric",
+            "unipolar",
             r#"{ node = "curve", in = [0, 1], out = [0, 1], as = "selector" }"#,
-            "`curve`: `as` must be numeric or bipolar",
+            "`curve`: `as` must be unipolar or bipolar",
         ),
         (
-            "numeric",
+            "unipolar",
             r#"{ node = "curve", in = [-1, 1], out = [0, 1] }"#,
-            "`curve`: `in` must start with 0, because it receives numeric 0..1",
+            "`curve`: `in` must start with 0, because it receives unipolar 0..1",
         ),
         (
             "bipolar",
             r#"{ node = "curve", in = [0, 1], out = [0, 1] }"#,
-            "`curve`: `in` must start with -1, because it receives numeric -1..1",
+            "`curve`: `in` must start with -1, because it receives bipolar -1..1",
         ),
         (
             "midi",
@@ -575,7 +575,7 @@ fn node_parameters() {
     );
     check_flow(
         "range_inverted",
-        "numeric",
+        "unipolar",
         &format!(r#"{{ node = "range", out = [1, 0.5] }}, {TO_CC}"#),
         "",
     );
@@ -590,22 +590,22 @@ fn value_types_must_fit() {
         (
             "on_off",
             vec![RANGE, TO_NOTE],
-            "7: node `to_note` expects on/off but receives numeric 0..1",
+            "7: node `to_note` expects on/off but receives unipolar 0..1",
         ),
         (
-            "numeric",
+            "unipolar",
             vec![CHORD],
-            "7: node `chord` expects note but receives numeric 0..1",
+            "7: node `chord` expects note but receives unipolar 0..1",
         ),
         (
-            "numeric",
+            "unipolar",
             vec![ONLY_CC, TO_CC],
-            "7: node `filter` expects note or other MIDI but receives numeric 0..1",
+            "7: node `filter` expects note or other MIDI but receives unipolar 0..1",
         ),
         (
             "midi",
             vec![TO_CC],
-            "7: node `to_cc` expects on/off or numeric 0..1 or numeric -1..1 but receives note or other MIDI",
+            "7: node `to_cc` expects on/off or unipolar 0..1 or bipolar -1..1 but receives note or other MIDI",
         ),
         (
             "midi",
@@ -618,9 +618,9 @@ fn value_types_must_fit() {
             "7: node `filter` lets nothing through",
         ),
         (
-            "numeric",
+            "unipolar",
             vec![RANGE],
-            "8: output `out` expects MIDI but receives numeric 0..1: add `to_cc`, `to_note` or `to_program`",
+            "8: output `out` expects MIDI but receives unipolar 0..1: add `to_cc`, `to_note` or `to_program`",
         ),
     ]
     .into_iter()

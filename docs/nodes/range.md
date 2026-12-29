@@ -2,7 +2,7 @@
 
 Narrows, stretches or reverses a movement.
 
-**Handles** `numeric`, `on_off` (read as 0 or 1) and `bipolar`. **Gives** `numeric`, or `bipolar` if it receives `bipolar`. Other values pass unchanged.
+**Handles** `unipolar`, `on_off` (read as 0 or 1) and `bipolar`. **Gives** `unipolar`, or `bipolar` if it receives `bipolar`. Other values pass unchanged.
 
 ## Settings
 
@@ -17,7 +17,7 @@ A knob that only covers the middle of the range:
 
 ```toml
 [inputs]
-knob = "numeric"
+knob = "unipolar"
 
 [outputs]
 out = "midi"
@@ -31,7 +31,7 @@ through = [
 to = "out"
 ```
 
-| `out`, for a `numeric` | Effect |
+| `out`, for a `unipolar` | Effect |
 |---|---|
 | `[0.2, 0.8]` | from 20 % to 80 % |
 | `[1, 0]` | reversed |
@@ -70,5 +70,5 @@ to = "out"
 - Values are from 0 to 1, not from 0 to 127: see [Values are normalised](../concepts.md#values-are-normalised). MIDI value 100 is about 0.79.
 - A result beyond the usual values is not limited here, but by the node that makes MIDI: another node may bring it back first.
 - A number beyond 10 gives a warning, because it is probably a MIDI value written by mistake.
-- A negative number does not make a `bipolar`. To turn a `numeric` into a `bipolar`, or the reverse, use [`curve`](curve.md).
+- A negative number does not make a `bipolar`. To turn a `unipolar` into a `bipolar`, or the reverse, use [`curve`](curve.md).
 - After `range`, a switch is a number: `to_note` no longer accepts it.
