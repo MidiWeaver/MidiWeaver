@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use crate::config::{MessageType, Node};
+use crate::config::{CurveType, MessageType, Node};
 use crate::midi::Message;
 
 /// What travels between two nodes.
@@ -66,6 +66,19 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             (Some(value), _) => next(Signal::Number(low + value * (high - low))),
             (None, signal) => next(signal),
         },
+        Node::Curve { points, out, gives } => {
+            let (value, bipolar) = match (signal.number(), &signal) {
+                (_, Signal::Bipolar(value)) => (*value, true),
+                (Some(value), _) => (value, false),
+                (None, _) => return next(signal),
+            };
+            let result = interpolate(points, out, value);
+            next(match gives {
+                Some(CurveType::Bipolar) => Signal::Bipolar(result),
+                None if bipolar => Signal::Bipolar(result),
+                _ => Signal::Number(result),
+            });
+        }
         Node::ToCc { cc, channel } => {
             let value = match signal {
                 Signal::Bipolar(value) => Some(bipolar_to_midi(value)),
@@ -116,6 +129,21 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             _ => next(signal),
         },
     }
+}
+
+/// Straight lines between the points, which have as many results and are in
+/// increasing order. Level before the first and after the last.
+fn interpolate(points: &[f64], out: &[f64], value: f64) -> f64 {
+    let next = points.partition_point(|point| *point < value);
+    if next == 0 {
+        return out[0];
+    }
+    if next == points.len() {
+        return out[next - 1];
+    }
+    let start = points[next - 1];
+    let progress = (value - start) / (points[next] - start);
+    out[next - 1] + progress * (out[next] - out[next - 1])
 }
 
 /// 0 to 1 on the 7-bit scale of MIDI.

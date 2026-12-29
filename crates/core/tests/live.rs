@@ -243,6 +243,30 @@ fn a_bipolar_setting_follows_a_wheel() {
 }
 
 #[test]
+fn a_point_of_a_curve_follows_a_control() {
+    let dir = write("curve", &route("fade", "pot", "top = \"level\""));
+    let patch = FADE.replace(
+        "node = \"range\", out = [0, \"$top\"]",
+        "node = \"curve\", in = [0, 0.5, 1], out = [0, \"$top\", 0]",
+    );
+    assert_ne!(patch, FADE);
+    fs::write(dir.join("patches/fade.toml"), patch).unwrap();
+    let mut router = Router::new(&config::load(&dir).unwrap());
+    let pot = router.input("pot").unwrap();
+    let mut middle = |level: Option<u8>| {
+        if let Some(level) = level {
+            assert!(handle(&mut router, "desk", &cc(1, 3, level)).is_empty());
+        }
+        let mut sent = Vec::new();
+        router.adc(pot, 0, |_, _| {});
+        router.adc(pot, 512, |_, message| sent.push(message.clone()));
+        sent
+    };
+    assert_eq!(middle(None), [cc(1, 7, 127)]);
+    assert_eq!(middle(Some(40)), [cc(1, 7, 40)]);
+}
+
+#[test]
 fn a_negative_range_needs_a_bipolar_value() {
     for (name, param) in [
         ("negative_bipolar", "{ type = \"bipolar\", default = 1 }"),

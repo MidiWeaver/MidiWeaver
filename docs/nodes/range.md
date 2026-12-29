@@ -63,5 +63,5 @@ to = "out"
 
 ## Good to know
 - Values are from 0 to 1, not from 0 to 127: see [Values are normalised](../concepts.md#values-are-normalised). MIDI value 100 is about 0.79.
-- A negative number is an error if the value received is not `bipolar`.
+- A negative number is an error if the value received is not `bipolar`. To turn a `numeric` into a `bipolar`, or the reverse, use [`curve`](curve.md).
 - After `range`, a switch is a number: `to_note` no longer accepts it.

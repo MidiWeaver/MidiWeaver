@@ -8,6 +8,7 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`set_channel`](set_channel.md) | changes the MIDI channel | `midi` | `midi` |
 | [`chord`](chord.md) | plays several notes for each note | notes | notes |
 | [`range`](range.md) | narrows or reverses a movement | `numeric`, `on_off`, `bipolar` | `numeric`, or `bipolar` for a `bipolar` |
+| [`curve`](curve.md) | follows points: other response, neutral zone, change of type | `numeric`, `on_off`, `bipolar` | the type received, or `as` |
 | [`to_cc`](to_cc.md) | makes a CC | `numeric`, `on_off`, `bipolar` | `midi` |
 | [`to_note`](to_note.md) | makes a note | `on_off` | `midi` |
 | [`to_program`](to_program.md) | makes a program change | `selector` | `midi` |

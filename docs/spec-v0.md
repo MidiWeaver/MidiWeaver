@@ -77,12 +77,13 @@ Only `filter` drops by choice.
 | `filter` | `type` (one of note, cc, pitchbend, program, aftertouch), `channels` list (default: all), `cc` list (default: all, needs `type = "cc"`), `except_cc` list (not with `cc` nor another `type`); at least one | keeps channel messages that match every parameter; drops everything else, SysEx and real-time included. `except_cc` drops these CCs; alone, it lets everything else through |
 | `set_channel` | `channel` 1..16 | changes channel messages only |
 | `range` | `out = [min, max]` within 0..1, or -1..1 for a bipolar value | maps a numeric or on/off value to a numeric value, and a bipolar value to a bipolar one, whose centre stays 0; `min` may be larger than `max` |
+| `curve` | `in` and `out`, lists of 2 to 16 numbers, optional `as` | maps a numeric, on/off or bipolar value through points joined by straight lines. `in` goes from 0 (-1 for a bipolar value) to 1, strictly increasing. The type is kept, unless `as` is `numeric` or `bipolar` |
 | `to_cc` | `cc`, `channel` | numeric, on/off or bipolar value (0 becomes 64) to Control Change |
 | `to_program` | `channel` | selector position to Program Change, position 0 being program 0 |
 | `to_note` | `note`, `channel`, `velocity` 0..1 (default: MIDI velocity 100) | on: note on; off: note off |
 | `chord` | `intervals`, e.g. `[0, 4, 7]`, without duplicates | one note on/off per interval; results outside 0..127 are dropped |
 
-As a result, `range`, `to_cc`, `to_note` and `to_program` on a `midi` input are load errors, and so is `to_note` after `range`.
+As a result, `range`, `curve`, `to_cc`, `to_note` and `to_program` on a `midi` input are load errors, and so is `to_note` after `range`.
 
 ## Behaviour
 - Channels are written 1..16.

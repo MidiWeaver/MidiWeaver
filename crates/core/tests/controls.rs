@@ -373,3 +373,71 @@ fn as_is_suggested_only_if_it_helps() {
         "input `in` of patch `to_cc` expects numeric, but `bank` is selector"
     );
 }
+
+#[test]
+fn a_curve_joins_its_points() {
+    // What CC each value of the knob gives.
+    for (i, (from, curve, expected)) in [
+        (
+            "knob",
+            "in = [0, 1], out = [0, 1]",
+            [(0, 0), (100, 100), (127, 127)],
+        ),
+        // MIDI 64 is just past the middle.
+        (
+            "knob",
+            "in = [0, 0.5, 1], out = [0, 0.2, 1]",
+            [(0, 0), (32, 13), (127, 127)],
+        ),
+        (
+            "knob",
+            "in = [0, 1], out = [1, 0]",
+            [(0, 127), (100, 27), (127, 0)],
+        ),
+        // On a plateau.
+        (
+            "knob",
+            "in = [0, 0.4, 0.6, 1], out = [0, 0.5, 0.5, 1]",
+            [(52, 64), (70, 64), (127, 127)],
+        ),
+        // To bipolar, with a neutral zone.
+        (
+            "knob",
+            "in = [0, 0.48, 0.52, 1], out = [-1, 0, 0, 1], as = \"bipolar\"",
+            [(0, 0), (62, 64), (65, 64)],
+        ),
+        // From bipolar: the centre goes where the points say.
+        (
+            "pan",
+            "in = [-1, 1], out = [0, 1], as = \"numeric\"",
+            [(0, 0), (64, 64), (127, 127)],
+        ),
+        (
+            "pan",
+            "in = [-1, 0, 1], out = [0, 0.2, 1], as = \"numeric\"",
+            [(0, 0), (64, 25), (127, 127)],
+        ),
+        // Still bipolar.
+        (
+            "pan",
+            "in = [-1, 0, 1], out = [0, 0, 1]",
+            [(0, 64), (64, 64), (127, 127)],
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let kind = if from == "pan" { "bipolar" } else { "numeric" };
+        let patch = PAN.replace("\"bipolar\"", &format!("\"{kind}\"")).replace(
+            "[{ node",
+            &format!("[{{ node = \"curve\", {curve} }}, {{ node"),
+        );
+        let setup = route(from, "use = \"test\"");
+        let mut router = Router::new(&load(&format!("curve_{i}"), &setup, &patch));
+        let number = if from == "pan" { 17 } else { 16 };
+        for (value, result) in expected {
+            let sent = play(&mut router, number, &[value]);
+            assert_eq!(sent, [cc(10, result)], "{curve}: {value}");
+        }
+    }
+}

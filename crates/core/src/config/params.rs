@@ -75,7 +75,7 @@ impl Kind {
             Slot::Note => Self::Note,
             Slot::Cc | Slot::Ccs(_) | Slot::ExceptCcs(_) => Self::Cc,
             Slot::Velocity => Self::Numeric,
-            // For a numeric input, the patch also refuses negative numbers.
+            // The patch refuses negative numbers where they have no meaning.
             Slot::Out(_) => Self::Bipolar,
             Slot::Intervals => Self::Intervals,
         }
