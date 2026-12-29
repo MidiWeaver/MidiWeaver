@@ -81,7 +81,7 @@ impl Kind {
 
     const fn of(slot: Slot) -> Self {
         match slot {
-            Slot::Channel | Slot::Channels(_) => Self::Channel,
+            Slot::Channel | Slot::Channels(_) | Slot::ExceptChannels(_) => Self::Channel,
             Slot::Note | Slot::First | Slot::Below | Slot::Root => Self::Note,
             Slot::Cc | Slot::Ccs(_) | Slot::ExceptCcs(_) => Self::Cc,
             Slot::Velocity => Self::Unipolar,
@@ -334,7 +334,7 @@ impl Scope<'_> {
         };
         // Before replacing: two parameters may have the same value, which is
         // harmless in a filter.
-        if matches!(key, "channels" | "cc" | "except_cc")
+        if matches!(key, "channels" | "cc" | "except_channels" | "except_cc")
             && (1..items.len()).any(|i| items[..i].contains(&items[i]))
         {
             return Err(format!("`{key}` contains the same number twice"));

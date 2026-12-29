@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use midiweaver_core::config::{self, Degrees, MessageType, Node, Outside};
+use midiweaver_core::config::{self, Degrees, MessageType, Node, Outside, Selection};
 use midiweaver_core::midi::{Message, RealTime};
 use midiweaver_core::router::Router;
 
@@ -24,10 +24,17 @@ fn through(through: Vec<Node>, message: &Message) -> Option<Message> {
 
 fn filter(message: Option<MessageType>, channels: Option<&[u8]>, cc: Option<&[u8]>) -> Node {
     Node::Filter {
-        message,
+        keep: selection(message.as_slice(), channels, cc),
+        except: Selection::default(),
+    }
+}
+
+/// No type stands for a setting that is not given.
+fn selection(types: &[MessageType], channels: Option<&[u8]>, cc: Option<&[u8]>) -> Selection {
+    Selection {
+        types: (!types.is_empty()).then(|| types.to_vec()),
         channels: channels.map(<[u8]>::to_vec),
         cc: cc.map(<[u8]>::to_vec),
-        except_cc: None,
     }
 }
 
@@ -82,7 +89,7 @@ fn filter_keeps_what_matches_every_parameter() {
     assert_eq!(kept(&filter(Some(Cc), None, None)), [3]);
     assert_eq!(kept(&filter(Some(Program), None, None)), [4]);
     assert_eq!(kept(&filter(Some(PitchBend), None, None)), [6]);
-    // SysEx and real-time have no channel, so no filter keeps them.
+    // SysEx and real-time have no channel.
     assert_eq!(
         kept(&filter(None, Some(&[1, 2]), None)),
         [0, 1, 2, 3, 4, 5, 6]
@@ -95,10 +102,8 @@ fn filter_keeps_what_matches_every_parameter() {
 #[test]
 fn filter_can_drop_only_some_controllers() {
     let except = |message, channels: Option<&[u8]>, numbers: &[u8]| Node::Filter {
-        message,
-        channels: channels.map(<[u8]>::to_vec),
-        cc: None,
-        except_cc: Some(numbers.to_vec()),
+        keep: selection(Option::as_slice(&message), channels, None),
+        except: selection(&[], None, Some(numbers)),
     };
     // Alone, it lets everything else through, SysEx and real-time included.
     assert_eq!(kept(&except(None, None, &[74])), [0, 1, 2, 4, 5, 6, 7, 8]);
@@ -106,6 +111,82 @@ fn filter_can_drop_only_some_controllers() {
     assert_eq!(kept(&except(None, Some(&[2]), &[74])), [0, 1, 2, 4, 5, 6]);
     assert_eq!(kept(&except(Some(MessageType::Cc), None, &[1])), [3]);
     assert!(kept(&except(Some(MessageType::Cc), None, &[74])).is_empty());
+}
+
+#[test]
+fn filter_takes_several_types() {
+    use MessageType::{Aftertouch, Cc, Clock, Note, PitchBend, SysEx};
+    let keep = |types: &[_], channels: Option<&[u8]>, cc: Option<&[u8]>| {
+        kept(&Node::Filter {
+            keep: selection(types, channels, cc),
+            except: Selection::default(),
+        })
+    };
+    let except = |types: &[_], channels: Option<&[u8]>, cc: Option<&[u8]>| {
+        kept(&Node::Filter {
+            keep: Selection::default(),
+            except: selection(types, channels, cc),
+        })
+    };
+    assert_eq!(keep(&[Note, Aftertouch], None, None), [0, 1, 2, 5]);
+    assert_eq!(keep(&[SysEx], None, None), [7]);
+    assert_eq!(keep(&[Clock], None, None), [8]);
+    // The controllers and channels do not concern the other messages.
+    assert_eq!(keep(&[Note, Cc], None, Some(&[64])), [0, 1]);
+    assert_eq!(keep(&[Note, Cc], None, Some(&[74])), [0, 1, 3]);
+    assert_eq!(keep(&[Note, Clock], Some(&[2]), None), [0, 1, 8]);
+    assert_eq!(keep(&[Note, Clock], Some(&[1]), None), [8]);
+
+    assert_eq!(except(&[PitchBend], None, None), [0, 1, 2, 3, 4, 5, 7, 8]);
+    assert_eq!(except(&[Clock, SysEx], None, None), [0, 1, 2, 3, 4, 5, 6]);
+    assert_eq!(except(&[], Some(&[2]), None), [7, 8]);
+    assert_eq!(except(&[], Some(&[1]), None).len(), 9);
+    // Any of them is enough to drop a message.
+    assert_eq!(except(&[Note], Some(&[1]), Some(&[74])), [2, 4, 5, 6, 7, 8]);
+
+    let both = Node::Filter {
+        keep: selection(&[Note, Cc, Clock], None, None),
+        except: selection(&[], Some(&[10]), Some(&[74])),
+    };
+    assert_eq!(kept(&both), [0, 1, 8]);
+}
+
+#[test]
+fn a_filter_knows_what_belongs_to_the_clock() {
+    let pass = |types: &[_], message: &Message| {
+        let except = Node::Filter {
+            keep: Selection::default(),
+            except: selection(types, None, None),
+        };
+        let keep = Node::Filter {
+            keep: selection(types, None, None),
+            except: Selection::default(),
+        };
+        let kept = through(vec![keep], message).is_some();
+        // One is the contrary of the other.
+        assert_ne!(kept, through(vec![except], message).is_some());
+        kept
+    };
+    for time in [
+        RealTime::Clock,
+        RealTime::Start,
+        RealTime::Continue,
+        RealTime::Stop,
+    ] {
+        assert!(pass(&[MessageType::Clock], &Message::RealTime(time)));
+    }
+    assert!(pass(
+        &[MessageType::Clock],
+        &Message::SongPosition { beats: 3 }
+    ));
+    for other in [
+        Message::RealTime(RealTime::Reset),
+        Message::SongSelect { song: 1 },
+        Message::TimeCode { data: 1 },
+        Message::TuneRequest,
+    ] {
+        assert!(!pass(&[MessageType::Clock, MessageType::SysEx], &other));
+    }
 }
 
 #[test]

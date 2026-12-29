@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use midiweaver_core::config::{self, Flow, MessageType, Node};
+use midiweaver_core::config::{self, Flow, MessageType, Node, Selection};
 use midiweaver_core::midi::Message;
 use midiweaver_core::router::Router;
 
@@ -97,10 +97,12 @@ to = "synth"
 params = { chord = 1, bass = 3 }
 "#;
     let notes = Node::Filter {
-        message: Some(MessageType::Note),
-        channels: Some(vec![1, 3]),
-        cc: None,
-        except_cc: None,
+        keep: Selection {
+            types: Some(vec![MessageType::Note]),
+            channels: Some(vec![1, 3]),
+            cc: None,
+        },
+        except: Selection::default(),
     };
     let chord = Node::Chord {
         intervals: vec![0, 3, 7],
@@ -130,7 +132,7 @@ params = { bass = 1 }
     assert_eq!(flows.len(), 1);
     assert!(matches!(
         &flows[0].through[0],
-        Node::Filter { channels: Some(channels), .. } if *channels == [1, 1]
+        Node::Filter { keep: Selection { channels: Some(channels), .. }, .. } if *channels == [1, 1]
     ));
 }
 

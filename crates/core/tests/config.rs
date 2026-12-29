@@ -29,6 +29,7 @@ const TO_CC: &str = r#"{ node = "to_cc", cc = 1, channel = 1 }"#;
 const TO_NOTE: &str = r#"{ node = "to_note", note = 36, channel = 1 }"#;
 const RANGE: &str = r#"{ node = "range", out = [0.2, 0.8] }"#;
 const CHORD: &str = r#"{ node = "chord", intervals = [0, 4, 7] }"#;
+const NO_NOTE: &str = r#"{ node = "filter", except_type = "note" }"#;
 const ONLY_CC: &str = r#"{ node = "filter", type = "cc" }"#;
 
 const ROUTE: &str = "[[routes]]\nfrom = \"keys\"\nto = \"synth\"\n";
@@ -640,27 +641,62 @@ fn node_parameters() {
         (
             "midi",
             r#"{ node = "filter" }"#,
-            "`filter`: needs `type`, `channels`, `cc` or `except_cc`",
+            "`filter`: needs `type`, `channels`, `cc`, `except_type`, `except_channels` or `except_cc`",
         ),
         (
             "midi",
             r#"{ node = "filter", cc = [1], type = "cc", except_cc = [2] }"#,
-            "`filter`: `except_cc` cannot be used with `cc` or with a `type` other than \"cc\"",
+            "`filter`: `cc` and `except_cc` cannot be used together",
         ),
         (
             "midi",
             r#"{ node = "filter", type = "note", except_cc = [2] }"#,
-            "`filter`: `except_cc` cannot be used with `cc` or with a `type` other than \"cc\"",
+            "`filter`: `type` already drops every CC",
+        ),
+        (
+            "midi",
+            r#"{ node = "filter", except_type = ["note", "cc"], except_cc = [2] }"#,
+            "`filter`: `except_type` already drops every CC",
+        ),
+        (
+            "midi",
+            r#"{ node = "filter", type = "note", except_type = "cc" }"#,
+            "`filter`: `type` and `except_type` cannot be used together",
+        ),
+        (
+            "midi",
+            r#"{ node = "filter", channels = [1], except_channels = [2] }"#,
+            "`filter`: `channels` and `except_channels` cannot be used together",
+        ),
+        (
+            "midi",
+            r#"{ node = "filter", type = ["clock", "sysex"], channels = [1] }"#,
+            "`filter`: `channels` has no effect: clock and sysex have no channel",
+        ),
+        (
+            "midi",
+            r#"{ node = "filter", type = [] }"#,
+            "`filter`: `type` must be a type or a list of types",
+        ),
+        (
+            "midi",
+            r#"{ node = "filter", except_type = ["note", 1] }"#,
+            "`filter`: `except_type` must be a type or a list of types",
+        ),
+        (
+            "midi",
+            r#"{ node = "filter", type = ["note", "note"] }"#,
+            "`filter`: `type` contains `note` twice",
         ),
         (
             "midi",
             r#"{ node = "filter", cc = [1] }"#,
-            "`filter`: `cc` needs `type = \"cc\"`",
+            "`filter`: `cc` needs \"cc\" in `type`",
         ),
         (
             "midi",
             r#"{ node = "filter", type = "note", cc = [1] }"#,
-            "`filter`: `cc` needs `type = \"cc\"`",
+            "`filter`: `cc` needs \"cc\" in `type`",
         ),
         (
             "midi",
@@ -669,8 +705,8 @@ fn node_parameters() {
         ),
         (
             "midi",
-            r#"{ node = "filter", type = "sysex" }"#,
-            "`filter`: unknown type `sysex` (expected note, cc, pitchbend, program or aftertouch)",
+            r#"{ node = "filter", type = "velocity" }"#,
+            "`filter`: unknown type `velocity` (expected note, cc, pitchbend, program, aftertouch, clock or sysex)",
         ),
     ]
     .into_iter()
@@ -732,6 +768,11 @@ fn value_types_must_fit() {
             "on_off",
             vec![TO_NOTE, ONLY_CC],
             "7: node `filter` lets nothing through",
+        ),
+        (
+            "midi",
+            vec![NO_NOTE, CHORD],
+            "7: node `chord` expects note but receives other MIDI",
         ),
         (
             "unipolar",

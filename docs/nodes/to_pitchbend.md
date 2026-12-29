@@ -40,7 +40,7 @@ through = [
 to = "out"
 ```
 
-A `wheel` is an input of type [`pitchbend`](../reference/hardware-toml.md#type--pitchbend-aftertouch-or-program) in `hardware.toml`. If the keyboard also goes to the synthesizer by another route, its own pitch bend passes there too. In that route, keep only what you need with [`filter`](filter.md), for example one flow with `type = "note"` and one with `type = "cc"`.
+A `wheel` is an input of type [`pitchbend`](../reference/hardware-toml.md#type--pitchbend-aftertouch-or-program) in `hardware.toml`. If the keyboard also goes to the synthesizer by another route, its own pitch bend passes there too. To leave it out, add a [`filter`](filter.md) with `except_type = "pitchbend"` to that route.
 
 ## A potentiometer as a pitch wheel
 [`curve`](curve.md) turns it into a `bipolar`, with a neutral zone that makes the centre easy to find:
