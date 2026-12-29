@@ -24,7 +24,7 @@ setup.toml:3: input `knob` of patch `chord-bass` expects unipolar, but `controll
 A line that starts with `warning:` is a probable mistake that does not prevent running.
 
 ## monitor
-Shows what is received and sends nothing. Stop it with Ctrl-C. Of a MIDI clock, only the start is shown.
+Shows what is received and sends nothing. Stop it with Ctrl-C, or give it a time with `--for 10`, in seconds. Of a MIDI clock, only the start is shown.
 
 **Without a folder**, it listens to every MIDI device, also while `run` is running. Turn a knob or hit a pad:
 
@@ -80,7 +80,8 @@ midiweaver send "USB MIDI" note 1 60 100
 ## run
 - It refuses to start if the configuration has errors.
 - A device that is missing is connected when you plug it in. When one is unplugged, its notes, its sustain pedal, its pitch bend and its aftertouch are released.
-- `--log-events`, after the folder, prints what is received, from MIDI devices, potentiometers and switches, and every MIDI message sent. Leave it out when measuring latency.
+- `--log-events`, after the folder, prints what is received, from MIDI devices, potentiometers and switches, and every MIDI message sent. Of a MIDI clock, only the start is shown. Leave it out when measuring latency.
+- `--for 10`, after the folder, stops after 10 seconds, as Ctrl-C does.
 - **Panic**, which releases every note: `pkill -USR1 midiweaver` from another terminal.
 - Ctrl-C releases the notes, then stops.
 

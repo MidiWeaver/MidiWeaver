@@ -15,22 +15,22 @@ use signal_hook::iterator::Signals;
 
 use crate::devices::{Devices, Notice};
 use crate::engine::{Engine, Event, Log};
-use crate::monitor::{Movement, reading, state};
+use crate::monitor::{Clock, Movement, reading, state};
 use crate::pots::Pots;
 use crate::switches;
 
 /// How often plugged and unplugged devices are looked for.
-pub const SCAN: Duration = Duration::from_millis(500);
+const SCAN: Duration = Duration::from_millis(500);
 /// How often potentiometers are read.
 const SAMPLE: Duration = Duration::from_millis(2);
 
-pub fn run(dir: &Path, log_events: bool) -> ExitCode {
+pub fn run(dir: &Path, log_events: bool, limit: Option<Duration>) -> ExitCode {
     let Some(config) = crate::load(dir) else {
         return ExitCode::FAILURE;
     };
     let outputs = config.hardware.outputs.len();
     let names = Names::new(&config);
-    crate::exit(drive(&config, move |router, switches, events| {
+    crate::exit(drive(&config, limit, move |router, switches, events| {
         let (log, logged) = mpsc::sync_channel(1024);
         let printer = print(names, logged);
         let mut engine = Engine::new(router, outputs, log, log_events);
@@ -44,12 +44,13 @@ pub fn run(dir: &Path, log_events: bool) -> ExitCode {
 }
 
 /// Connects the devices of a configuration and passes on what they do, until a
-/// signal asks to stop.
+/// signal asks to stop or for `limit`.
 ///
 /// `consume` has a thread of its own. It receives the state of the switches at
 /// startup, for which there is no event, and must return at [`Event::Stop`].
 pub fn drive(
     config: &Config,
+    limit: Option<Duration>,
     consume: impl FnOnce(Router, Vec<(PortId, bool)>, Receiver<Event>) + Send + 'static,
 ) -> Result<(), String> {
     let alsa = Alsa::new().map_err(|error| error.to_string())?;
@@ -112,7 +113,8 @@ pub fn drive(
         }
     });
 
-    while stopped.recv_timeout(SCAN) == Err(RecvTimeoutError::Timeout) {
+    let end = limit.map(|limit| Instant::now() + limit);
+    while wait(&stopped, end) {
         report(&devices.scan());
     }
 
@@ -125,6 +127,14 @@ pub fn drive(
     consumer.join().map_err(|_| "the engine thread failed")?;
     drop(devices);
     Ok(())
+}
+
+/// Waits until the next scan. Returns `false` when it is time to stop.
+pub fn wait(stopped: &Receiver<()>, end: Option<Instant>) -> bool {
+    let left = end.map(|end| end.saturating_duration_since(Instant::now()));
+    let pause = left.map_or(SCAN, |left| left.min(SCAN));
+    stopped.recv_timeout(pause) == Err(RecvTimeoutError::Timeout)
+        && end.is_none_or(|end| Instant::now() < end)
 }
 
 /// The real-time loop: it sleeps until an event or the end of a debounce.
@@ -157,9 +167,9 @@ fn report(notices: &[Notice]) {
 /// What the printer needs from the configuration.
 struct Names {
     /// Port ids follow the alphabetical order of the names, as these do. With
-    /// the potentiometers, which readings are worth a line.
-    inputs: Vec<(String, Option<Movement>)>,
-    outputs: Vec<String>,
+    /// what tells which readings and ticks are worth a line.
+    inputs: Vec<(String, Option<Movement>, Clock)>,
+    outputs: Vec<(String, Clock)>,
     scenes: Vec<String>,
     start: Option<usize>,
 }
@@ -167,25 +177,31 @@ struct Names {
 impl Names {
     fn new(config: &Config) -> Self {
         let inputs = config.hardware.inputs.iter();
+        let outputs = config.hardware.outputs.keys();
         Self {
             inputs: inputs
-                .map(|(name, input)| (name.clone(), Movement::of(input)))
+                .map(|(name, input)| (name.clone(), Movement::of(input), Clock::default()))
                 .collect(),
-            outputs: config.hardware.outputs.keys().cloned().collect(),
+            outputs: outputs
+                .map(|name| (name.clone(), Clock::default()))
+                .collect(),
             scenes: config.setup.scenes.clone(),
             start: config.setup.start,
         }
     }
 
     /// A line to print, or an error.
-    fn describe(&mut self, entry: Log) -> Option<Result<String, String>> {
-        let outputs = &self.outputs;
+    fn describe(&mut self, entry: Log, now: Duration) -> Option<Result<String, String>> {
         Some(Ok(match entry {
             Log::Received(id, message) => {
-                format!("in  {}: {message}", self.inputs[id.index()].0)
+                let (name, _, clock) = &mut self.inputs[id.index()];
+                if !clock.shows(&message, now) {
+                    return None;
+                }
+                format!("in  {name}: {message}")
             }
             Log::Read(id, raw) => {
-                let (name, movement) = &mut self.inputs[id.index()];
+                let (name, movement, _) = &mut self.inputs[id.index()];
                 if !movement.as_mut()?.moved(raw) {
                     return None;
                 }
@@ -194,10 +210,16 @@ impl Names {
             Log::Switched(id, closed) => {
                 format!("in  {}: {}", self.inputs[id.index()].0, state(closed))
             }
-            Log::Sent(id, message) => format!("out {}: {message}", outputs[id.index()]),
+            Log::Sent(id, message) => {
+                let (name, clock) = &mut self.outputs[id.index()];
+                if !clock.shows(&message, now) {
+                    return None;
+                }
+                format!("out {name}: {message}")
+            }
             Log::Scene(scene) => format!("scene {}", self.scenes[scene]),
             Log::SendFailed(id, error) => {
-                let name = &outputs[id.index()];
+                let name = &self.outputs[id.index()].0;
                 return Some(Err(format!("output {name}: cannot send: {error}")));
             }
         }))
@@ -210,8 +232,9 @@ fn print(mut names: Names, logged: Receiver<Log>) -> thread::JoinHandle<()> {
         if let Some(scene) = names.start {
             println!("scene {}", names.scenes[scene]);
         }
+        let start = Instant::now();
         for entry in logged {
-            match names.describe(entry) {
+            match names.describe(entry, start.elapsed()) {
                 Some(Ok(line)) => println!("{line}"),
                 Some(Err(error)) => eprintln!("{error}"),
                 None => {}
@@ -235,7 +258,7 @@ mod tests {
         let pot = router.input("pot").unwrap();
         let button = router.input("button").unwrap();
         let synth = router.output("synth").unwrap();
-        let mut line = |entry| names.describe(entry);
+        let mut line = |entry| names.describe(entry, Duration::ZERO);
         let ok = |text: &str| Some(Ok(text.to_owned()));
 
         assert_eq!(line(Log::Read(pot, 512)), ok("in  pot: raw 512, 0.50"));
@@ -251,5 +274,19 @@ mod tests {
             line(Log::SendFailed(synth, "broken".into())),
             Some(Err("output synth: cannot send: broken".into()))
         );
+        // A clock would hide everything else.
+        let tick = Message::parse(&[0xF8]).unwrap();
+        assert_eq!(line(Log::Sent(synth, tick.clone())), ok("out synth: clock"));
+        assert_eq!(line(Log::Sent(synth, tick)), None);
+    }
+
+    #[test]
+    fn waiting_ends_with_a_signal_or_at_the_limit() {
+        let (stop, stopped) = mpsc::channel();
+        let end = Instant::now() + Duration::from_millis(5);
+        assert!(!wait(&stopped, Some(end)));
+        assert!(Instant::now() >= end);
+        stop.send(()).unwrap();
+        assert!(!wait(&stopped, None));
     }
 }
