@@ -137,7 +137,7 @@ Every value has a type, which says what it means. A connection is accepted only 
 | `on_off` | two states | a switch, a button, a pedal |
 | `selector` | one position out of several, counted from 0 | a knob declared as a selector |
 
-There is one automatic conversion: an `on_off` connected to a `numeric` gives 0 or 1. A `numeric` never becomes a `selector` by itself: declare the knob with `as = "selector"`.
+There is one automatic conversion: an `on_off` connected to a `numeric` gives 0 or 1. A `numeric` never becomes a `selector` by itself: declare the knob with `as = "selector"`. In a patch, the [`curve`](nodes/curve.md) node turns a `numeric` into a `bipolar`, or the reverse.
 
 ## The contract of a patch
 The `[inputs]`, `[outputs]` and `[params]` of a patch are all you need to know to use it, without reading its flows. A patch can therefore be checked on its own, and changed inside without breaking the setups that use it.

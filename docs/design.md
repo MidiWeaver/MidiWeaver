@@ -44,7 +44,7 @@ Steps, each in its own pull request, the format changes needing the maintainer's
 - Inputs and nodes for the value types that v0 only declares (relative, trigger).
 - Richer `filter` rules.
 - `[controls]` to combine sources without Lua (`add`, `mul`, `min`, `max`).
-- Nodes: transpose, set_channel, scale, offset, invert, clamp, range, curve, quantize, to_pitchbend, delay, rate_limit, clock (internal and external), arpeggiator, velocity, script. Later: echo, note_length, smooth, lfo, clock_divide, scale-aware chords.
+- Nodes: transpose, set_channel, scale, offset, invert, clamp, quantize, to_pitchbend, delay, rate_limit, clock (internal and external), arpeggiator, velocity, script. Later: echo, note_length, smooth, lfo, clock_divide, scale-aware chords.
 - v1 transports: USB host and DIN. SysEx passed through. MPE and NRPN later.
 - Optional Active Sensing per output (`active_sensing = true`, off by default), so that a synthesizer silences itself if the Pi or the cable fails. Deferred until the engine's timing has been measured on a Pi.
 - Feedback on LEDs, the Raspberry Pi Sense HAT or an LCD (a "monitor" device). Decided to wait until after v0; the engine publishes its events outside the real-time path so that such a device can subscribe to them.

@@ -281,13 +281,8 @@ impl Patch {
                     node.accepts()
                 );
                 problems.add(span, reason);
-            } else if let Node::Range { out } = node
-                && (negative || out.iter().any(|end| *end < 0.0))
-                && input.intersection(PortType::Bipolar.carries()).is_empty()
-            {
-                let reason =
-                    format!("node `{name}`: `out` cannot be negative, because it receives {input}");
-                problems.add(span, reason);
+            } else if let Err(reason) = node.check(input, negative) {
+                problems.add(span, format!("node `{name}`: {reason}"));
             } else if output.is_empty() {
                 problems.add(span, format!("node `{name}` lets nothing through"));
             } else {

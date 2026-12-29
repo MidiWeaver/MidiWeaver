@@ -8,8 +8,17 @@ use super::fields::{Fields, Problems, RawTable};
 use super::params::{signed_unit, unit};
 use crate::value::{TypeSet, ValueType};
 
+const BIPOLAR: TypeSet = TypeSet::of(&[ValueType::Bipolar]);
+
 /// MIDI velocity 100.
 const DEFAULT_VELOCITY: f64 = 100.0 / 127.0;
+
+/// What `curve` can turn a value into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CurveType {
+    Numeric,
+    Bipolar,
+}
 
 /// Channels are 1 to 16, as in the files.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,6 +39,15 @@ pub enum Node {
         /// Results for both ends of the travel. The first may be the larger.
         /// Negative only for a bipolar value, whose centre always gives 0.
         out: [f64; 2],
+    },
+    /// Straight lines between points.
+    Curve {
+        /// From 0 or -1 to 1, strictly increasing.
+        points: Vec<f64>,
+        /// The result at each point.
+        out: Vec<f64>,
+        /// `None` keeps the type received.
+        gives: Option<CurveType>,
     },
     ToCc {
         cc: u8,
@@ -138,6 +156,7 @@ impl Node {
                 *velocity = *number;
             }
             (Setting::Number(number), Slot::Out(i), Self::Range { out }) => out[i] = *number,
+            (Setting::Number(number), Slot::Out(i), Self::Curve { out, .. }) => out[i] = *number,
             (Setting::Intervals(new), Slot::Intervals, Self::Chord { intervals }) => {
                 // Keeps the allocation.
                 intervals.clear();
@@ -150,7 +169,7 @@ impl Node {
     pub(super) const fn accepts(&self) -> TypeSet {
         match self {
             Self::Filter { .. } | Self::SetChannel { .. } => TypeSet::MIDI,
-            Self::Range { .. } | Self::ToCc { .. } => {
+            Self::Range { .. } | Self::Curve { .. } | Self::ToCc { .. } => {
                 TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar, ValueType::Bipolar])
             }
             Self::ToProgram { .. } => TypeSet::of(&[ValueType::Selector]),
@@ -170,10 +189,17 @@ impl Node {
                 Some(_) => accepted.intersection(TypeSet::of(&[ValueType::Midi])),
             },
             Self::SetChannel { .. } | Self::Chord { .. } => accepted,
-            Self::Range { .. } => {
-                let bipolar = TypeSet::of(&[ValueType::Bipolar]);
-                let kept = accepted.intersection(bipolar);
-                if accepted.difference(bipolar).is_empty() {
+            Self::Curve {
+                gives: Some(CurveType::Numeric),
+                ..
+            } => TypeSet::of(&[ValueType::Unipolar]),
+            Self::Curve {
+                gives: Some(CurveType::Bipolar),
+                ..
+            } => BIPOLAR,
+            Self::Range { .. } | Self::Curve { gives: None, .. } => {
+                let kept = accepted.intersection(BIPOLAR);
+                if accepted.difference(BIPOLAR).is_empty() {
                     kept
                 } else {
                     kept.union(TypeSet::of(&[ValueType::Unipolar]))
@@ -190,7 +216,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 7] = [
+const NODES: [(&str, Read); 8] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -199,12 +225,47 @@ const NODES: [(&str, Read); 7] = [
     ("range", |fields, _| {
         range(fields).map(|out| Node::Range { out })
     }),
+    ("curve", |fields, _| curve(fields)),
     ("to_cc", |fields, _| to_cc(fields)),
     ("to_note", |fields, _| to_note(fields)),
     ("to_program", |fields, _| {
         channel(fields).map(|channel| Node::ToProgram { channel })
     }),
 ];
+
+impl Node {
+    /// Whether the numbers of `range` and `curve` suit the type received.
+    /// `negative` says that a parameter used in `out` can be below 0.
+    pub(super) fn check(&self, input: TypeSet, negative: bool) -> Result<(), String> {
+        let (out, gives): (&[f64], _) = match self {
+            Self::Range { out } => (out, None),
+            Self::Curve { points, out, gives } => {
+                let bipolar = !input.intersection(BIPOLAR).is_empty();
+                if bipolar != (points[0] < 0.0) {
+                    let start = if bipolar { "-1" } else { "0" };
+                    return Err(format!(
+                        "`in` must start with {start}, because it receives {input}"
+                    ));
+                }
+                (out, *gives)
+            }
+            _ => return Ok(()),
+        };
+        if !negative && out.iter().all(|end| *end >= 0.0) {
+            return Ok(());
+        }
+        match gives {
+            Some(CurveType::Bipolar) => Ok(()),
+            Some(CurveType::Numeric) => {
+                Err("`out` cannot be negative with `as = \"numeric\"`".into())
+            }
+            None if input.intersection(BIPOLAR).is_empty() => Err(format!(
+                "`out` cannot be negative, because it receives {input}"
+            )),
+            None => Ok(()),
+        }
+    }
+}
 
 /// Parameters are already replaced by their values.
 pub(super) fn parse(raw: Spanned<RawTable>, problems: &mut Problems) -> Option<(String, Node)> {
@@ -326,6 +387,63 @@ fn range(fields: &mut Fields) -> Option<[f64; 2]> {
         );
     }
     numbers
+}
+
+fn curve(fields: &mut Fields) -> Option<Node> {
+    let mut list = |key: &str| {
+        let value = fields.required(key)?;
+        let numbers: Option<Vec<f64>> = value
+            .get_ref()
+            .as_array()
+            .filter(|items| (2..=16).contains(&items.len()))
+            .and_then(|items| items.iter().map(signed_unit).collect());
+        if numbers.is_none() {
+            let reason = format!("`{key}` must be a list of 2 to 16 numbers from -1 to 1");
+            fields.error(value.span(), reason);
+        }
+        Some((numbers?, value.span()))
+    };
+    let (points, out) = (list("in"), list("out"));
+    let gives = match fields.optional("as") {
+        None => Some(None),
+        Some(value) => {
+            let text = fields.string("as", Some(value))?;
+            let gives = match text.get_ref().as_str() {
+                "numeric" => Some(CurveType::Numeric),
+                "bipolar" => Some(CurveType::Bipolar),
+                _ => None,
+            };
+            if gives.is_none() {
+                fields.error(text.span(), "`as` must be numeric or bipolar");
+            }
+            gives.map(Some)
+        }
+    };
+    let ((points, points_span), (out, out_span)) = points.zip(out)?;
+    let (first, last) = (points[0], points[points.len() - 1]);
+    if (first != 0.0 && first > -1.0) || last < 1.0 {
+        let reason = "`in` must start with 0, or -1 for a bipolar value, and end with 1";
+        fields.error(points_span, reason);
+        return None;
+    }
+    if points.windows(2).any(|pair| pair[0] >= pair[1]) {
+        fields.error(points_span, "`in` must be in increasing order");
+        return None;
+    }
+    if points.len() != out.len() {
+        let reason = format!(
+            "`out` must have as many numbers as `in`: {}, not {}",
+            points.len(),
+            out.len()
+        );
+        fields.error(out_span, reason);
+        return None;
+    }
+    Some(Node::Curve {
+        points,
+        out,
+        gives: gives?,
+    })
 }
 
 fn to_note(fields: &mut Fields) -> Option<Node> {

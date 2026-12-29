@@ -450,7 +450,7 @@ fn scene_mistakes() {
 #[test]
 fn node_parameters() {
     for (i, (from, through, expected)) in [
-        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, range, to_cc, to_note, to_program)"),
+        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, range, curve, to_cc, to_note, to_program)"),
         (
             "midi",
             r#"{ node = "chord", intervals = [0], cc = 1 }"#,
@@ -485,6 +485,61 @@ fn node_parameters() {
             "numeric",
             r#"{ node = "range", out = [-0.5, 1] }"#,
             "`range`: `out` cannot be negative, because it receives numeric 0..1",
+        ),
+        (
+            "numeric",
+            r#"{ node = "curve", in = [0, 0.5, 1], out = [0, 1] }"#,
+            "`curve`: `out` must have as many numbers as `in`: 3, not 2",
+        ),
+        (
+            "numeric",
+            r#"{ node = "curve", in = [0, 0.5, 0.5, 1], out = [0, 0, 1, 1] }"#,
+            "`curve`: `in` must be in increasing order",
+        ),
+        (
+            "numeric",
+            r#"{ node = "curve", in = [0.1, 1], out = [0, 1] }"#,
+            "`curve`: `in` must start with 0, or -1 for a bipolar value, and end with 1",
+        ),
+        (
+            "numeric",
+            r#"{ node = "curve", in = [0, 0.9], out = [0, 1] }"#,
+            "`curve`: `in` must start with 0, or -1 for a bipolar value, and end with 1",
+        ),
+        (
+            "numeric",
+            r#"{ node = "curve", in = [0], out = [0, 1] }"#,
+            "`curve`: `in` must be a list of 2 to 16 numbers from -1 to 1",
+        ),
+        (
+            "numeric",
+            r#"{ node = "curve", in = [0, 1], out = [0, 127] }"#,
+            "`curve`: `out` must be a list of 2 to 16 numbers from -1 to 1",
+        ),
+        (
+            "numeric",
+            r#"{ node = "curve", in = [0, 1], out = [0, 1], as = "selector" }"#,
+            "`curve`: `as` must be numeric or bipolar",
+        ),
+        (
+            "numeric",
+            r#"{ node = "curve", in = [-1, 1], out = [0, 1] }"#,
+            "`curve`: `in` must start with 0, because it receives numeric 0..1",
+        ),
+        (
+            "bipolar",
+            r#"{ node = "curve", in = [0, 1], out = [0, 1] }"#,
+            "`curve`: `in` must start with -1, because it receives numeric -1..1",
+        ),
+        (
+            "numeric",
+            r#"{ node = "curve", in = [0, 1], out = [-1, 1] }"#,
+            "`curve`: `out` cannot be negative, because it receives numeric 0..1",
+        ),
+        (
+            "bipolar",
+            r#"{ node = "curve", in = [-1, 1], out = [-1, 1], as = "numeric" }"#,
+            "`curve`: `out` cannot be negative with `as = \"numeric\"`",
         ),
         (
             "midi",
