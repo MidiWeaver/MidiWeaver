@@ -14,7 +14,7 @@ cc = 16
 as = "selector"
 ```
 
-or another message of a MIDI device, such as the [pitch wheel or the aftertouch](../reference/hardware-toml.md#type--pitchbend-aftertouch-or-program), or one wired to the Pi, such as a [potentiometer](../hardware/mcp3008.md) or a [switch](../hardware/mcp23017.md). To find the CC of a knob, see [Which CC does my knob send?](troubleshooting.md#which-cc-does-my-knob-send)
+or another message of a MIDI device, such as the [pitch wheel or the aftertouch](../reference/hardware-toml.md#type--pitchbend-aftertouch-or-program) or [how hard a pad is hit](../reference/hardware-toml.md#type--note), or one wired to the Pi, such as a [potentiometer](../hardware/mcp3008.md) or a [switch](../hardware/mcp23017.md). To find the CC of a knob, see [Which CC does my knob send?](troubleshooting.md#which-cc-does-my-knob-send)
 
 ## 2. Give the patch a parameter
 In the patch, `"$chord"` stands for the value of the parameter:
@@ -67,7 +67,7 @@ params = { chord = "chord_choice" }
 to = "synth"
 ```
 
-Button A plays the first chord of `options`, button B the third. The last button pressed decides; releasing it changes nothing. Each button is an `on_off` input: a [switch](../hardware/mcp23017.md) or a CC. The example `09-buttons` does this. See [`[selectors]`](../reference/setup-toml.md#buttons-that-choose-selectors).
+Button A plays the first chord of `options`, button B the third. The last button pressed decides; releasing it changes nothing. Each button is an `on_off` input: a [switch](../hardware/mcp23017.md), a CC or a [pad](../reference/hardware-toml.md#type--note). The example `09-buttons` does this. See [`[selectors]`](../reference/setup-toml.md#buttons-that-choose-selectors).
 
 ## What to expect
 - Turning the knob sends nothing: the next key plays the new chord.

@@ -68,6 +68,30 @@ One CC of a MIDI device, used as a control.
 - The CC also stays in the messages of its device: if the whole device is routed too, the CC still passes there. To leave it out, use [`filter`](../nodes/filter.md) with `except_cc`.
 - `relative`, for encoders, will come later: brands encode it in different ways.
 
+### type = "note"
+One pad or key of a MIDI device, used as a button. See [Which note does my pad send?](../guides/troubleshooting.md#which-cc-does-my-knob-send)
+
+```toml
+[inputs.pad_1]
+type = "note"
+source = "controller"
+channel = 10
+note = 36
+```
+
+| Key | Values | Default |
+|---|---|---|
+| `source` | the name of a `midi` input | required |
+| `channel` | 1..16 | required |
+| `note` | 0..127 | required |
+| `as` | `on_off`, `unipolar` | `on_off` |
+| `release` | `"keep"`, `"zero"`; needs `as = "unipolar"` | `"keep"` |
+
+- `on_off`: on when the pad is hit, however hard, and off when it is released.
+- `unipolar`: the velocity, 0..127 to 0.0..1.0. When the pad is released, `"keep"` leaves the value until the next hit, for example to set a volume, and `"zero"` gives 0, for an effect that lasts as long as the pad is held.
+- The same pad can be named several times, to read it in several ways.
+- The note also stays in the messages of its device: if the whole device is routed too, the pad still plays there. If the pads have their own channel, leave them out with [`filter`](../nodes/filter.md) and `except_channels`.
+
 ### type = "pitchbend", "aftertouch" or "program"
 Another message of a MIDI device, used as a control.
 

@@ -20,6 +20,9 @@ thirds = { type = "pitchbend", source = "desk", channel = 1, as = "selector" }
 pressure = { type = "aftertouch", source = "desk", channel = 1 }
 squeeze = { type = "aftertouch", source = "desk", channel = 1, as = "on_off" }
 bank = { type = "program", source = "desk", channel = 1 }
+drum = { type = "note", source = "desk", channel = 1, note = 40 }
+hit = { type = "note", source = "desk", channel = 1, note = 40, as = "unipolar" }
+push = { type = "note", source = "desk", channel = 1, note = 40, as = "unipolar", release = "zero" }
 turn = { type = "adc", chip = "mcp3008", bus = "spi0.0", channel = 1 }
 pot = { type = "adc", chip = "mcp3008", bus = "spi0.0", channel = 0, as = "selector" }
 [outputs]
@@ -622,4 +625,108 @@ fn a_potentiometer_can_make_an_aftertouch() {
         router.adc(pot, raw, |_, message| sent.push(message.clone()));
     }
     assert_eq!(sent, pressures(&[0, 64, 127]));
+}
+
+fn note_on(channel: u8, note: u8, velocity: u8) -> Message {
+    Message::NoteOn {
+        channel,
+        note,
+        velocity,
+    }
+}
+
+fn note_off(channel: u8, note: u8) -> Message {
+    Message::NoteOff {
+        channel,
+        note,
+        velocity: 0,
+    }
+}
+
+#[test]
+fn a_pad_is_a_button() {
+    let setup = route(
+        "drum",
+        "use = \"to_note\"\nparams = { note = 36, channel = 2 }",
+    );
+    let mut router = Router::new(&load("note", &setup, ""));
+    // However hard it is hit.
+    assert_eq!(
+        send(&mut router, &[note_on(1, 40, 1)]),
+        [note_on(2, 36, 100)]
+    );
+    assert!(send(&mut router, &[note_on(1, 40, 127)]).is_empty());
+    // Another key, another channel, and a CC with the same number.
+    let others = [note_off(1, 41), note_off(2, 40), cc(40, 0)];
+    assert!(send(&mut router, &others).is_empty());
+    assert_eq!(send(&mut router, &[note_off(1, 40)]), [note_off(2, 36)]);
+    assert!(send(&mut router, &[note_off(1, 40)]).is_empty());
+
+    // Velocity 0 is a release.
+    let sent = send(&mut router, &[note_on(1, 40, 9), note_on(1, 40, 0)]);
+    assert_eq!(sent, [note_on(2, 36, 100), note_off(2, 36)]);
+
+    // Unplugged while pressed: released, and ready to be pressed again.
+    send(&mut router, &[note_on(1, 40, 9)]);
+    let desk = router.input("desk").unwrap();
+    let mut sent = Vec::new();
+    router.unplug(desk, |_, message| sent.push(message.clone()));
+    assert_eq!(sent, [note_off(2, 36)]);
+    assert_eq!(
+        send(&mut router, &[note_on(1, 40, 9)]),
+        [note_on(2, 36, 100)]
+    );
+}
+
+#[test]
+fn the_velocity_of_a_pad_is_a_number() {
+    let hits = [
+        note_on(1, 40, 90),
+        note_off(1, 40),
+        note_on(1, 40, 20),
+        note_on(1, 40, 0),
+    ];
+    for (input, expected) in [("hit", &[90, 20][..]), ("push", &[90, 0, 20, 0])] {
+        let setup = route(input, "use = \"to_cc\"\nparams = { cc = 7, channel = 1 }");
+        let mut router = Router::new(&load(input, &setup, ""));
+        let expected: Vec<_> = expected.iter().map(|value| cc(7, *value)).collect();
+        assert_eq!(send(&mut router, &hits), expected);
+    }
+}
+
+#[test]
+fn the_velocity_of_a_pad_sets_a_parameter() {
+    let play = |input: &str| {
+        let params = format!(
+            "use = \"to_note\"\nparams = {{ note = 36, channel = 1, velocity = \"{input}\" }}"
+        );
+        let config = load(&format!("velocity_{input}"), &route("pad", &params), "");
+        let mut router = Router::new(&config);
+        // The pad sends nothing by itself.
+        let sent = send(&mut router, &[note_on(1, 40, 30), note_off(1, 40)]);
+        assert!(sent.is_empty(), "{sent:?}");
+        send(&mut router, &[cc(18, 127)])
+    };
+    assert_eq!(play("hit"), [note_on(1, 36, 30)]);
+    // A note on has velocity 1 or more.
+    assert_eq!(play("push"), [note_on(1, 36, 1)]);
+}
+
+#[test]
+fn a_pad_still_plays_in_the_routes_of_its_device() {
+    let setup = route(
+        "drum",
+        "use = \"to_note\"\nparams = { note = 36, channel = 2 }",
+    ) + &route("desk", "");
+    let mut router = Router::new(&load("note_both", &setup, ""));
+    let sent = send(&mut router, &[note_on(1, 40, 90), note_off(1, 40)]);
+    assert_eq!(
+        sent,
+        [
+            note_on(2, 36, 100),
+            note_on(1, 40, 90),
+            note_off(2, 36),
+            note_off(1, 40)
+        ]
+    );
 }

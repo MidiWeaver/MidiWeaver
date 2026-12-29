@@ -692,6 +692,7 @@ impl Origin {
     fn key(&self) -> (u8, u8) {
         match self.control {
             Some((channel, ControlMessage::Cc(number), _)) => (channel, number),
+            Some((channel, ControlMessage::Note { note, .. }, _)) => (channel, note),
             Some((channel, ..)) => (channel, 0),
             None => (0, 0),
         }
@@ -731,6 +732,23 @@ impl Origin {
                     (ControlMessage::PitchBend, Message::PitchBend { value, .. }) => {
                         self.read_bend(reads, *value)
                     }
+                    (
+                        ControlMessage::Note { note: n, .. },
+                        Message::NoteOn { note, velocity, .. },
+                    ) if n == *note => match reads {
+                        Reads::OnOff => self.changed(1).then_some(Signal::OnOff(true)),
+                        _ => Some(Signal::Number(node::from_midi(*velocity))),
+                    },
+                    (
+                        ControlMessage::Note {
+                            note: n,
+                            release_to_zero,
+                        },
+                        Message::NoteOff { note, .. },
+                    ) if n == *note => match reads {
+                        Reads::OnOff => self.changed(0).then_some(Signal::OnOff(false)),
+                        _ => release_to_zero.then_some(Signal::Number(0.0)),
+                    },
                     // Already the number of a position. Those the patch does
                     // not have do nothing.
                     (ControlMessage::Program, Message::ProgramChange { number, .. }) => {

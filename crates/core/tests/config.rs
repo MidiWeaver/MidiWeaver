@@ -153,7 +153,7 @@ fn hardware_mistakes() {
         (
             "\"adc\"",
             "\"pot\"",
-            "5: input `pot`: unknown type `pot` (expected midi, adc, switch, cc, pitchbend, aftertouch or program)",
+            "5: input `pot`: unknown type `pot` (expected midi, adc, switch, cc, note, pitchbend, aftertouch or program)",
         ),
         (
             "channel = 7",
@@ -281,7 +281,12 @@ fn message_inputs() {
             ("bipolar", "unipolar or on_off or selector"),
         ),
         ("program", Reads::Selector, ("unipolar", "selector")),
+        ("note", Reads::OnOff, ("selector", "on_off or unipolar")),
     ] {
+        let keys = match kind {
+            "note" => format!("{keys}note = 36\n"),
+            _ => keys.to_owned(),
+        };
         let definition = format!("type = \"{kind}\"\n{keys}");
         assert_eq!(reads(&format!("message_{kind}"), &definition), Ok(default));
         let (forced, allowed) = refused;
@@ -306,6 +311,36 @@ fn message_inputs() {
         reads("message_cc", &format!("type = \"program\"\n{keys}cc = 1")),
         Err("input `control`: unknown key `cc`".into())
     );
+    for (i, (rest, expected)) in [
+        ("note = 36\nas = \"unipolar\"\nrelease = \"zero\"", None),
+        ("note = 36\nas = \"unipolar\"\nrelease = \"keep\"", None),
+        ("", Some("missing key `note`")),
+        (
+            "note = 128",
+            Some("`note` must be an integer from 0 to 127"),
+        ),
+        (
+            "note = 36\nrelease = \"zero\"",
+            Some("`release` needs `as = \"unipolar\"`"),
+        ),
+        (
+            "note = 36\nas = \"unipolar\"\nrelease = \"hold\"",
+            Some("`release` must be keep or zero"),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            reads(
+                &format!("message_note_{i}"),
+                &format!("type = \"note\"\n{keys}{rest}")
+            ),
+            expected.map_or(Ok(Reads::Unipolar), |reason| {
+                Err(format!("input `control`: {reason}"))
+            })
+        );
+    }
 }
 
 #[test]
