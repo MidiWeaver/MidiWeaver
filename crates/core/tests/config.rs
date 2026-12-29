@@ -506,6 +506,57 @@ fn panic_must_be_a_switch() {
 }
 
 #[test]
+fn send_mistakes() {
+    for (name, send, expected) in [
+        ("ok", "to = \"synth\"\nchannel = 1\nprogram = 0", ""),
+        (
+            "empty",
+            "to = \"synth\"\nchannel = 1\ncc = {}",
+            "setup.toml:4: send: nothing to send: give a `program` or a `cc`",
+        ),
+        (
+            "missing",
+            "program = 1",
+            "setup.toml:4: send: missing key `channel`\nsetup.toml:4: send: missing key `to`",
+        ),
+        (
+            "key",
+            "to = \"synth\"\nchannel = 1\nbank = 3",
+            "setup.toml:7: unknown field `bank`, expected one of `to`, `channel`, `program`, `cc`",
+        ),
+        (
+            "output",
+            "to = [\"synth\", \"synth\", \"piano\"]\nchannel = 1\nprogram = 1",
+            "setup.toml:5: send: `to` contains `synth` twice\nsetup.toml:5: send: unknown output `piano`",
+        ),
+        (
+            "to",
+            "to = []\nchannel = 1\nprogram = 1",
+            "setup.toml:5: send: `to` must be the name of an output or a list of names",
+        ),
+        (
+            "numbers",
+            "to = \"synth\"\nchannel = 17\nprogram = 128",
+            "setup.toml:6: send: `channel` must be an integer from 1 to 16\nsetup.toml:7: send: `program` must be an integer from 0 to 127",
+        ),
+        (
+            "cc",
+            "to = \"synth\"\nchannel = 1\n[send.cc]\n07 = 0.5\n7 = 100\n120 = 0\n128 = 0.5",
+            "setup.toml:8: send: `07` must be the number of a CC, 0 to 127\nsetup.toml:9: send: CC 7 must be a number from 0.0 to 1.0\nsetup.toml:10: send: CC 120 (All Sound Off) is not a setting: it cannot be sent\nsetup.toml:11: send: `128` must be the number of a CC, 0 to 127",
+        ),
+    ] {
+        let setup = format!("{ROUTE}[[send]]\n{send}\n");
+        let found = errors(&format!("send_{name}"), HARDWARE, &setup, "").join("\n");
+        assert_eq!(found, expected, "{name}");
+    }
+    let setup = "start = \"a\"\n[[scenes.a.send]]\nto = \"synth\"\nchannel = 1\n";
+    assert_eq!(
+        errors("send_scene", HARDWARE, setup, ""),
+        ["setup.toml:2: send of scene `a`: nothing to send: give a `program` or a `cc`"]
+    );
+}
+
+#[test]
 fn scene_mistakes() {
     let route = "from = \"keys\"\nto = \"synth\"\n";
     for (name, setup, expected) in [
@@ -527,7 +578,7 @@ fn scene_mistakes() {
         (
             "scene_empty",
             "start = \"a\"\n[scenes.a]\nroutes = []\n".into(),
-            "setup.toml:2: scene `a`: no route",
+            "setup.toml:2: scene `a`: no route and no `send`",
         ),
         (
             "scene_key",

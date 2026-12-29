@@ -35,6 +35,7 @@ Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
 | `07-combine` | set the CC numbers of a fader and of a pedal in `hardware.toml`; move the fader, then the pedal, then both | CC 7 follows the fader alone, then the pedal lowers it; both have an effect from then on |
 | `08-split` | play on both sides of middle C (60), then press the sustain pedal and turn the pitch wheel | the left hand plays an octave lower on channel 2; the pedal only holds the right hand, the wheel acts on both |
 | `09-buttons` | set the CC numbers of three buttons in `hardware.toml`; press each button, then a key | a major, a seventh, then a power chord; the buttons send nothing by themselves |
+| `10-settings` | set the CC numbers of two buttons in `hardware.toml`; play, press the second button, play, press the first one; then unplug the synth, plug it in again and play | each button changes the sound, the volume and the pan before the next note; the sound of the active scene is back after the synth is plugged in again |
 
 ### Pots and switches
 With `02-gpio`, check the two default filters. First stop `run` and use [`midiweaver monitor`](reference/commands.md#monitor) on the folder: press the switch 50 times, leave the pot still for the last 5 seconds, then press Ctrl-C. Report its last lines. Then, with `run`:

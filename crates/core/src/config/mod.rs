@@ -6,6 +6,7 @@ mod hardware;
 mod node;
 mod params;
 mod patch;
+mod send;
 mod setup;
 
 use std::collections::BTreeMap;
@@ -24,6 +25,7 @@ pub use node::{
     CurveType, Degrees, MessageType, Node, Operand, Operation, Outside, Selection, Setting, Slot,
 };
 use patch::{Patch, SYSTEM};
+pub use send::Send;
 pub use setup::{Flow, Live, Selector, Setup, Trigger};
 
 /// A complete, valid configuration.

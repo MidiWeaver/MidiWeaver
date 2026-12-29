@@ -27,6 +27,47 @@ to = "synth"
 
 `start` names the first scene. Routes written outside scenes keep running whatever happens.
 
+## Prepare the synthesizer
+`[[scenes.<name>.send]]` sends settings when the scene starts: a sound, a volume, an effect. The example `10-settings` does this.
+
+```toml
+[[scenes.chorus.send]]
+to = "synth"
+channel = 1
+program = 12
+cc = { 7 = 0.8, 10 = -0.5, 64 = false }    # volume, pan, sustain pedal
+
+[[send]]                                   # for all the scenes
+to = "synth"
+channel = 1
+cc = { 91 = 0.3 }                          # reverb
+```
+
+The settings reach the synthesizer before the first note of the new scene. [`setup.toml`](../reference/setup-toml.md#settings-to-send-send) lists the keys.
+
+**From a synthesizer's manual.** Programs count from 0: if the first sound is called 1, subtract 1. A sound given as "MSB 63, LSB 2, program 13" is in bank 63/2, and is written:
+
+```toml
+program = 12
+cc = { 0 = 63, 32 = 2 }
+```
+
+If the manual gives a value out of 127, divide it: 40 becomes 40 / 127 = 0.315. Three decimals reach every value exactly.
+
+**When they are sent**
+
+| Moment | `[[send]]` | `send` of the active scene |
+|---|---|---|
+| `midiweaver run` starts | yes | yes |
+| The scene changes | no | yes |
+| The control of the active scene is pressed again | no | yes |
+| An output is unplugged, then plugged in again | yes, to this output | yes, to this output |
+
+- A synthesizer on the DIN output cannot be detected. If you switch it on after MidiWeaver, press the button of the scene again.
+- Nothing is sent when a scene ends. If a scene changes a setting, the others must set it too.
+- Some synthesizers cut the notes that are sounding when they receive a program.
+- If a potentiometer controls the same CC, the value jumps to its position the next time it is turned.
+
 ## Choose how to change scenes
 **One button per scene** goes straight to the one you want. Each button is a [switch](../hardware/mcp23017.md), a CC with the type `on_off`, or a [pad](../reference/hardware-toml.md#type--note). It acts when pressed; releasing it does nothing.
 
@@ -58,11 +99,11 @@ A knob wired to the Pi is read at startup, so its position decides the first sce
 | Pitch wheel or aftertouch still held | keeps its last value in the old route, which returns to 0 with the control |
 | Parameters that follow a control | take its position at once |
 | Potentiometers and selectors used as inputs | send nothing until they are turned |
-| The change itself | sends no message |
+| The change itself | sends the [settings](#prepare-the-synthesizer) of the new scene, if it has some |
 
 The event that changes the scene is handled by the new scene.
 
-**Only notes, the sustain pedal, the pitch bend and the channel aftertouch are released.** Another CC sent by the old scene, such as an effect turned on by a button still held, keeps its last value in the synthesizer.
+**Only notes, the sustain pedal, the pitch bend and the channel aftertouch are released.** Another CC sent by the old scene, such as an effect turned on by a button still held, keeps its last value in the synthesizer, unless the settings of the new scene change it.
 
 A potentiometer used as a pitch wheel does not come back to the centre by itself: the channel of the old scene stays out of tune until the potentiometer reaches the centre, or until a [panic](../reference/hardware-toml.md#panic).
 

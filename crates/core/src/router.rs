@@ -57,10 +57,20 @@ struct Flows {
     scene: Option<usize>,
     triggers: Vec<Trigger>,
     list: Vec<Flow>,
+    settings: Vec<Settings>,
     tracker: Tracker,
     /// The outputs that have received the message being handled, if it has no
     /// channel.
     served: Vec<PortId>,
+}
+
+/// What an output receives when a scene starts, or when it is connected.
+#[derive(Debug)]
+struct Settings {
+    /// `None` for those that do not depend on the scene.
+    scene: Option<usize>,
+    to: PortId,
+    messages: Vec<Message>,
 }
 
 /// Buttons that act together as a selector.
@@ -271,6 +281,14 @@ impl Router {
             }
         });
         let selectors = selectors.collect();
+        let settings = config.setup.sends.iter().filter_map(|send| {
+            Some(Settings {
+                scene: send.scene,
+                to: outputs.iter().position(|n| *n == send.to).map(PortId)?,
+                messages: send.messages.clone(),
+            })
+        });
+        let settings = settings.collect();
         let panic = config.hardware.panic.as_deref().and_then(input_id);
         Self {
             flows: Flows {
@@ -278,6 +296,7 @@ impl Router {
                 scene: config.setup.start,
                 triggers,
                 list,
+                settings,
                 tracker: Tracker::new(outputs.len()),
                 served: Vec::with_capacity(outputs.len()),
             },
@@ -361,6 +380,18 @@ impl Router {
             deadband: *deadband,
         };
         self.flows.dispatch(input, (0, 0), event, &mut send);
+    }
+
+    /// Sends its settings to an output that has just been connected: those that
+    /// do not depend on the scene, then those of the active one.
+    pub fn connected(&mut self, output: PortId, mut send: impl FnMut(PortId, &Message)) {
+        let scene = self.flows.scene;
+        self.flows.send_settings(
+            |settings| {
+                settings.to == output && (settings.scene.is_none() || settings.scene == scene)
+            },
+            &mut send,
+        );
     }
 
     /// The state of a switch at startup: nothing is sent, but the settings that
@@ -832,6 +863,19 @@ fn adc_position(raw: u16, positions: u8, last: Option<u8>, deadband: u16) -> u8 
 }
 
 impl Flows {
+    fn send_settings(
+        &mut self,
+        wanted: impl Fn(&Settings) -> bool,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) {
+        for settings in self.settings.iter().filter(|settings| wanted(settings)) {
+            for message in &settings.messages {
+                self.tracker.mark(settings.to, message);
+                send(settings.to, message);
+            }
+        }
+    }
+
     fn dispatch(
         &mut self,
         input: PortId,
@@ -842,12 +886,16 @@ impl Flows {
         for selector in &mut self.selectors {
             selector.read(input, event);
         }
+        let mut selected = None;
         for trigger in &mut self.triggers {
             for (input, event) in pressed(&self.selectors).chain([(input, event)]) {
-                if let Some(scene) = trigger.selected(input, event) {
-                    self.scene = Some(scene);
-                }
+                selected = trigger.selected(input, event).or(selected);
             }
+        }
+        // Selecting the active scene again only sends its settings.
+        if selected.is_some() {
+            self.scene = selected;
+            self.send_settings(|settings| settings.scene == selected, send);
         }
         let current = self.scene;
         let active = |scene: Option<usize>| scene.is_none() || scene == current;

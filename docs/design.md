@@ -44,7 +44,7 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
    - Commands: `midiweaver monitor` prints what the inputs receive, `midiweaver send` sends a message.
    - `midiweaver mcp`: an MCP server, so that an assistant can guide a test or write a configuration. It is a thin layer over the commands and `check`. It runs over SSH and opens no network port. It is never part of the real-time path, and is not meant to run during a concert.
 1. **Stage.**
-   - Sending settings when a scene starts, such as a program for the synthesizer.
+   - Sending settings when a scene starts, such as a program for the synthesizer. Done.
    - Keeping the active scene across reboots.
    - Pot "pickup" mode, so that a value does not jump.
    - Relative encoders.

@@ -50,6 +50,46 @@ Each key is an `on_off` input, and its value is the position it selects, 0..127,
 ## Scenes: `[[scenes.<name>.routes]]`
 Routes that are active only in this scene, with the same keys. `start = "<name>"`, at the top of the file, names the first scene; it is required as soon as there is one. See [Use scenes](../guides/scenes.md).
 
+## Settings to send: `[[send]]`
+Messages that prepare a device, such as the choice of a sound:
+
+```toml
+[[send]]
+to = "synth"
+channel = 1
+cc = { 91 = 0.3 }
+
+[[scenes.chorus.send]]
+to = "synth"
+channel = 1
+program = 12
+cc = { 0 = 63, 32 = 2, 7 = 0.8 }
+```
+
+| Key | Value | Required |
+|---|---|---|
+| `to` | an output or a list of outputs | yes |
+| `channel` | 1..16 | yes |
+| `program` | 0..127, counting from 0 | one of the two |
+| `cc` | a table from CC numbers to values | one of the two |
+
+Each CC takes a value of its [default type](midi-messages.md#control-changes):
+
+| Default type | Value | Example |
+|---|---|---|
+| `unipolar` | 0.0..1.0 | `7 = 0.8` |
+| `bipolar` | -1.0..1.0, 0.0 being the centre | `10 = -0.5` |
+| `on_off` | `true` or `false`; also 0.0..1.0, for a half-pedal | `64 = false` |
+| `selector` | a position, 0..127 | `0 = 63` |
+| none | an error: these CCs are not settings | |
+
+- `[[send]]` is sent when the output is connected: at startup, and each time the device is plugged in again.
+- `[[scenes.<name>.send]]` is sent at the same moments if the scene is active, after `[[send]]`, and each time a control selects the scene, even if it is already active.
+- In each block, the bank comes first (CC 0, then 32), then the program, then the other CCs by number. Blocks are sent in file order.
+- A scene may have routes, settings, or both.
+
+See [Prepare the synthesizer](../guides/scenes.md#prepare-the-synthesizer).
+
 ## Changing scenes: `[controls]`
 `scene` has two forms:
 
@@ -61,6 +101,8 @@ Routes that are active only in this scene, with the same keys. `start = "<name>"
 A scene cannot be called `from` or `scenes`. A scene that nothing selects, and that is not the first one, gives a warning.
 
 ## Order
+The settings of a scene are sent first.
+
 Routes run one after the other: first those outside scenes, then those of the active scene, each group in file order. Within a route, flows run in the order of the patch. Everything caused by one event is sent before the next event is handled.
 
 Each flow receives its own copy of the event, so the order does not change *what* is sent. It matters when one message prepares another, such as a program change followed by a note.

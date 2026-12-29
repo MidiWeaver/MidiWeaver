@@ -11,12 +11,15 @@ use super::fields::{Fields, Problem, Problems, RawTable};
 use super::hardware::{Input, Names, Reads};
 use super::node::{Node, Setting, Slot};
 use super::patch::{Instance, Patch, Port, PortType};
+use super::send::{RawSend, Send, send};
 
 /// What the engine runs: each flow of each patch, between two devices.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Setup {
     /// In the order they run.
     pub flows: Vec<Flow>,
+    /// In the order they are sent: those that do not depend on the scene first.
+    pub sends: Vec<Send>,
     /// Names of the scenes, in file order. Elsewhere, a scene is a position in
     /// this list.
     pub scenes: Vec<String>,
@@ -88,6 +91,8 @@ struct RawSetup {
     #[serde(default)]
     routes: Vec<Spanned<RawRoute>>,
     #[serde(default)]
+    send: Vec<Spanned<RawSend>>,
+    #[serde(default)]
     scenes: BTreeMap<Spanned<String>, RawScene>,
 }
 
@@ -100,7 +105,10 @@ struct RawControls {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawScene {
+    #[serde(default)]
     routes: Vec<Spanned<RawRoute>>,
+    #[serde(default)]
+    send: Vec<Spanned<RawSend>>,
 }
 
 #[derive(Deserialize)]
@@ -181,10 +189,18 @@ pub(super) fn parse(
 
     // The routes that are always active run first.
     let mut routes: Vec<_> = raw.routes.into_iter().map(|route| (None, route)).collect();
+    let common = raw.send.into_iter();
+    let mut sends: Vec<Send> = common
+        .flat_map(|raw| send(None, raw, names, problems))
+        .collect();
     let mut scene_names = Vec::new();
     for (i, (name, scene)) in scenes.into_iter().enumerate() {
-        if scene.routes.is_empty() {
-            problems.add(name.span(), format!("scene `{}`: no route", name.get_ref()));
+        if scene.routes.is_empty() && scene.send.is_empty() {
+            let reason = format!("scene `{}`: no route and no `send`", name.get_ref());
+            problems.add(name.span(), reason);
+        }
+        for raw in scene.send {
+            sends.extend(send(Some((i, name.get_ref())), raw, names, problems));
         }
         routes.extend(scene.routes.into_iter().map(|route| (Some(i), route)));
         scene_names.push(name.into_inner());
@@ -207,6 +223,7 @@ pub(super) fn parse(
     }
     Some(Setup {
         flows,
+        sends,
         scenes: scene_names,
         start,
         triggers,
