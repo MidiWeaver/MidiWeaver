@@ -45,12 +45,14 @@ cc = { 91 = 0.3 }                          # reverb
 
 The settings reach the synthesizer before the first note of the new scene. [`setup.toml`](../reference/setup-toml.md#settings-to-send-send) lists the keys.
 
-**From a synthesizer's manual.** Programs count from 0: if the first sound is called 1, subtract 1. A sound given as "MSB 63, LSB 2, program 13" is in bank 63/2, and is written:
+**From a synthesizer's manual.** Programs count from 0: if the first sound is called 1, subtract 1. A sound given as "MSB 63, LSB 2, program 13" is written:
 
 ```toml
+bank = [63, 2]
 program = 12
-cc = { 0 = 63, 32 = 2 }
 ```
+
+If the manual gives a bank in another way, see [Banks](../nodes/to_program.md#banks).
 
 If the manual gives a value out of 127, divide it: 40 becomes 40 / 127 = 0.315. Three decimals reach every value exactly.
 

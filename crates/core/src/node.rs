@@ -282,7 +282,7 @@ pub(crate) fn bipolar_from_midi(value: u8) -> f64 {
 
 /// The number of a bank as two controllers of 7 bits, in the order they are
 /// sent.
-const fn bank_parts(bank: u16) -> [(u8, u8); 2] {
+pub(crate) const fn bank_parts(bank: u16) -> [(u8, u8); 2] {
     [(0, (bank >> 7 & 0x7F) as u8), (32, (bank & 0x7F) as u8)]
 }
 
