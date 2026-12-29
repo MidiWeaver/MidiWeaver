@@ -52,13 +52,14 @@ The flows of an optional input or output that is not connected are ignored. At l
 | Type | Value | `default` | Can follow a control |
 |---|---|---|---|
 | `numeric` | 0.0..1.0 | required | yes |
+| `bipolar` | -1.0..1.0 | required | yes |
 | `selector` | a position in `options`, a list of 1 to 128 values, from 0 | required | yes |
 | `channel` | 1..16 | optional | no |
 | `note` | 0..127 | optional | no |
 | `cc` | 0..127 | optional | no |
 | `intervals` | a list of semitones, such as `[0, 4, 7]` | optional | no, but a `selector` of lists can |
 
-Without a `default`, the route must give the value. `bipolar` and `on_off` parameters do not exist yet: no node has such a setting.
+Without a `default`, the route must give the value. `on_off` parameters do not exist yet: no node has such a setting.
 
 In a node, write `"$name"` in place of a value. The page of each [node](../nodes/README.md) says which keys accept it.
 

@@ -12,6 +12,7 @@ use super::patch::PortType;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Numeric,
+    Bipolar,
     Channel,
     Note,
     Cc,
@@ -19,8 +20,9 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Numeric,
+        Self::Bipolar,
         Self::Channel,
         Self::Note,
         Self::Cc,
@@ -30,6 +32,7 @@ impl Kind {
     const fn name(self) -> &'static str {
         match self {
             Self::Numeric => "numeric",
+            Self::Bipolar => "bipolar",
             Self::Channel => "channel",
             Self::Note => "note",
             Self::Cc => "cc",
@@ -40,6 +43,7 @@ impl Kind {
     const fn expected(self) -> &'static str {
         match self {
             Self::Numeric => "a number from 0 to 1",
+            Self::Bipolar => "a number from -1 to 1",
             Self::Channel => "an integer from 1 to 16",
             Self::Note | Self::Cc => "an integer from 0 to 127",
             Self::Intervals => "a list of different integers from -127 to 127",
@@ -54,6 +58,7 @@ impl Kind {
         };
         match self {
             Self::Numeric => unit(value).is_some(),
+            Self::Bipolar => signed_unit(value).is_some(),
             Self::Channel => integer(value, 1, 16),
             Self::Note | Self::Cc => integer(value, 0, 127),
             Self::Intervals => value.as_array().is_some_and(|items| {
@@ -69,14 +74,22 @@ impl Kind {
             Slot::Channel | Slot::Channels(_) => Self::Channel,
             Slot::Note => Self::Note,
             Slot::Cc | Slot::Ccs(_) | Slot::ExceptCcs(_) => Self::Cc,
-            Slot::Velocity | Slot::Out(_) => Self::Numeric,
+            Slot::Velocity => Self::Numeric,
+            // For a numeric input, the patch also refuses negative numbers.
+            Slot::Out(_) => Self::Bipolar,
             Slot::Intervals => Self::Intervals,
         }
+    }
+
+    /// Whether every value of this kind is also one of `other`.
+    fn fits(self, other: Self) -> bool {
+        self == other || (self, other) == (Self::Numeric, Self::Bipolar)
     }
 
     fn setting(self, value: &Value) -> Option<Setting> {
         match self {
             Self::Numeric => unit(value).map(Setting::Number),
+            Self::Bipolar => signed_unit(value).map(Setting::Number),
             Self::Channel | Self::Note | Self::Cc => {
                 let id = value.as_integer()?.try_into().ok()?;
                 Some(Setting::Id(id))
@@ -93,11 +106,16 @@ impl Kind {
 
 /// A number from 0 to 1.
 pub(super) fn unit(value: &Value) -> Option<f64> {
+    signed_unit(value).filter(|number| *number >= 0.0)
+}
+
+/// A number from -1 to 1.
+pub(super) fn signed_unit(value: &Value) -> Option<f64> {
     #[allow(clippy::cast_precision_loss)]
     let number = value
         .as_float()
         .or(value.as_integer().map(|number| number as f64))?;
-    (0.0..=1.0).contains(&number).then_some(number)
+    (-1.0..=1.0).contains(&number).then_some(number)
 }
 
 #[derive(Debug)]
@@ -138,7 +156,7 @@ impl Param {
             Type::Plain(kind)
         } else {
             let reason = format!(
-                "unknown type `{name}` (expected numeric, selector, channel, note, cc or intervals)"
+                "unknown type `{name}` (expected numeric, bipolar, selector, channel, note, cc or intervals)"
             );
             fields.error(name_span, reason);
             return None;
@@ -169,8 +187,19 @@ impl Param {
     pub const fn follows(&self) -> Option<PortType> {
         match self.kind {
             Type::Plain(Kind::Numeric) => Some(PortType::Numeric),
+            Type::Plain(Kind::Bipolar) => Some(PortType::Bipolar),
             Type::Selector(_) => Some(PortType::Selector),
             Type::Plain(_) => None,
+        }
+    }
+
+    /// Whether some of its values are below 0.
+    pub fn may_be_negative(&self) -> bool {
+        match &self.kind {
+            Type::Plain(kind) => *kind == Kind::Bipolar,
+            Type::Selector(options) => options
+                .iter()
+                .any(|option| signed_unit(option).is_some_and(|number| number < 0.0)),
         }
     }
 
@@ -224,7 +253,7 @@ impl Param {
     /// The value for a node that takes a `kind`; `None` if it does not fit.
     fn value(&self, kind: Kind, value: &Value) -> Option<Value> {
         match &self.kind {
-            Type::Plain(own) => (*own == kind).then(|| value.clone()),
+            Type::Plain(own) => own.fits(kind).then(|| value.clone()),
             // Every option must fit, not only the one selected now.
             Type::Selector(options) => options
                 .iter()

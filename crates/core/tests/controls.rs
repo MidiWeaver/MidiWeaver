@@ -227,6 +227,36 @@ fn a_pitch_bend_keeps_its_centre() {
 }
 
 #[test]
+fn a_range_keeps_the_centre_of_a_bipolar_value() {
+    // The CCs for the wheel at both ends, halfway and at rest.
+    for (i, (out, expected)) in [
+        ("[-1, 1]", [0, 32, 64, 96, 127]),
+        ("[-0.5, 0.5]", [32, 48, 64, 80, 96]),
+        ("[1, -1]", [127, 96, 64, 32, 0]),
+        ("[-0.25, 1]", [48, 56, 64, 96, 127]),
+        ("[0, 1]", [64, 64, 64, 96, 127]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let patch = PAN.replace(
+            "[{ node",
+            &format!("[{{ node = \"range\", out = {out} }}, {{ node"),
+        );
+        let config = load(
+            &format!("range_{i}"),
+            &route("wheel", "use = \"test\""),
+            &patch,
+        );
+        for (bend, value) in [-8192, -4096, 0, 4096, 8191].into_iter().zip(expected) {
+            // A new router, so that a value sent twice is not left out.
+            let sent = send(&mut Router::new(&config), &bends(&[bend]));
+            assert_eq!(sent, [cc(10, value)], "{out}, {bend}");
+        }
+    }
+}
+
+#[test]
 fn a_pitch_bend_does_not_repeat_the_same_cc() {
     let mut router = Router::new(&load("fine", &route("wheel", "use = \"test\""), PAN));
     let sweep: Vec<i16> = (-8192..=8191).collect();

@@ -56,9 +56,15 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             }
             _ => next(signal),
         },
-        Node::Range { out: [low, high] } => match signal.number() {
-            Some(value) => next(Signal::Number(low + value * (high - low))),
-            None => next(signal),
+        Node::Range { out: [low, high] } => match (signal.number(), signal) {
+            // Each side has its own scale, so that 0 stays neutral.
+            (_, Signal::Bipolar(value)) => next(Signal::Bipolar(if value < 0.0 {
+                -value * low
+            } else {
+                value * high
+            })),
+            (Some(value), _) => next(Signal::Number(low + value * (high - low))),
+            (None, signal) => next(signal),
         },
         Node::ToCc { cc, channel } => {
             let value = match signal {

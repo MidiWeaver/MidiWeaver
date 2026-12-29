@@ -42,7 +42,7 @@ Optional `panic = "<switch name>"` at top level.
 - `use`: the name of a patch, `thru` by default.
 - `inputs` and `outputs`: a table from each input or output of the patch to a name of `hardware.toml`, or to a list of names without duplicates.
 - `from` replaces `inputs` when the patch has a single input; `to` replaces `outputs` when it has a single output.
-- `params`: values for the parameters of the patch. For a `numeric` or `selector` parameter, the name of an input makes it follow that input, which must have this type (an `on_off` input also gives 0 or 1 to a `numeric` parameter).
+- `params`: values for the parameters of the patch. For a `numeric`, `bipolar` or `selector` parameter, the name of an input makes it follow that input, which must have this type (an `on_off` input also gives 0 or 1 to a `numeric` parameter).
 
 Routes can also belong to a scene, `[[scenes.<scene>.routes]]`; `start = "<scene>"` is then required and names the first scene. Routes outside scenes are always active and run first, then those of the active scene, each group in file order; within a route, flows run in file order. Each flow receives its own copy of each event.
 
@@ -57,7 +57,7 @@ A patch name contains letters, digits, `-` and `_`. `thru`, `set_channel`, `to_c
 
 - `[inputs]`: `<name> = "<type>"` or `{ type = "<type>", optional = true }`. Types: `midi`, `numeric` (also accepts `on_off`, read as 0 or 1), `bipolar`, `on_off` (such as a switch), and `selector`, which must have `positions`, 2..128.
 - `[outputs]`: the same, with the type `midi` only.
-- `[params]`: `<name> = { type = "<type>", default = <value> }`. Types: `numeric` 0..1, `channel` 1..16, `note` and `cc` 0..127, `intervals`, and `selector`, which has `options`, a list of 1 to 128 values, and whose value is a position in it, from 0. `numeric` and `selector` must have a `default`; a route must give a value to parameters without one.
+- `[params]`: `<name> = { type = "<type>", default = <value> }`. Types: `numeric` 0..1, `bipolar` -1..1, `channel` 1..16, `note` and `cc` 0..127, `intervals`, and `selector`, which has `options`, a list of 1 to 128 values, and whose value is a position in it, from 0. `numeric`, `bipolar` and `selector` must have a `default`; a route must give a value to parameters without one.
 - `[[flows]]`: `from` (an input of the patch), optional `through` (node list) and `to` (an output of the patch).
 
 In a node, `"$name"` stands for the value of a parameter of the type the key takes. It can replace `channel`, `note`, `cc`, `velocity` and `intervals`, and elements of `channels`, of `except_cc`, of the `cc` list and of `out`. Every option of a selector must fit.
@@ -76,7 +76,7 @@ Only `filter` drops by choice.
 |---|---|---|
 | `filter` | `type` (one of note, cc, pitchbend, program, aftertouch), `channels` list (default: all), `cc` list (default: all, needs `type = "cc"`), `except_cc` list (not with `cc` nor another `type`); at least one | keeps channel messages that match every parameter; drops everything else, SysEx and real-time included. `except_cc` drops these CCs; alone, it lets everything else through |
 | `set_channel` | `channel` 1..16 | changes channel messages only |
-| `range` | `out = [min, max]` within 0..1 | maps a numeric or on/off value to a numeric value; `min` may be larger than `max` |
+| `range` | `out = [min, max]` within 0..1, or -1..1 for a bipolar value | maps a numeric or on/off value to a numeric value, and a bipolar value to a bipolar one, whose centre stays 0; `min` may be larger than `max` |
 | `to_cc` | `cc`, `channel` | numeric, on/off or bipolar value (0 becomes 64) to Control Change |
 | `to_program` | `channel` | selector position to Program Change, position 0 being program 0 |
 | `to_note` | `note`, `channel`, `velocity` 0..1 (default: MIDI velocity 100) | on: note on; off: note off |

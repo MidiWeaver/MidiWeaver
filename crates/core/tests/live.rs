@@ -18,6 +18,8 @@ kind = { type = "cc", source = "desk", channel = 1, cc = 1, as = "selector" }
 part = { type = "cc", source = "desk", channel = 1, cc = 2, as = "selector" }
 level = { type = "cc", source = "desk", channel = 1, cc = 3 }
 pot = { type = "adc", chip = "mcp3008", bus = "spi0.0", channel = 0 }
+tilt = { type = "pitchbend", source = "desk", channel = 1 }
+pan = { type = "cc", source = "desk", channel = 1, cc = 10 }
 wide = { type = "adc", chip = "mcp3008", bus = "spi0.0", channel = 1, as = "selector" }
 button = { type = "switch", chip = "mcp23017", bus = "i2c-1", pin = "GPA0", interrupt = "GPIO17" }
 [outputs]
@@ -65,13 +67,31 @@ through = [{ node = "range", out = [0, "$top"] }, { node = "to_cc", cc = 7, chan
 to = "out"
 "#;
 
+const WIDTH: &str = r#"
+[inputs]
+pan = "bipolar"
+[outputs]
+out = "midi"
+[params]
+right = { type = "bipolar", default = 0.5 }
+[[flows]]
+from = "pan"
+through = [{ node = "range", out = [-1, "$right"] }, { node = "to_cc", cc = 10, channel = 1 }]
+to = "out"
+"#;
+
 /// `name` must be unique, because tests run in parallel.
 fn write(name: &str, setup: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("live_{name}"));
     fs::create_dir_all(dir.join("patches")).unwrap();
     fs::write(dir.join("hardware.toml"), HARDWARE).unwrap();
     fs::write(dir.join("setup.toml"), setup).unwrap();
-    for (patch, text) in [("play", PLAY), ("hit", HIT), ("fade", FADE)] {
+    for (patch, text) in [
+        ("play", PLAY),
+        ("hit", HIT),
+        ("fade", FADE),
+        ("width", WIDTH),
+    ] {
         fs::write(dir.join(format!("patches/{patch}.toml")), text).unwrap();
     }
     dir
@@ -205,6 +225,42 @@ fn a_potentiometer_reaches_its_ends_after_a_change() {
     assert!(handle(&mut router, "desk", &cc(1, 3, 64)).is_empty());
     // Moved by 3 only, but the value is the new end of the range.
     assert_eq!(turn(&mut router, 1018), [cc(1, 7, 64)]);
+}
+
+#[test]
+fn a_bipolar_setting_follows_a_wheel() {
+    let mut router = router("bipolar", &route("width", "pan", "right = \"tilt\""));
+    let mut pan = |bend: Option<i16>| {
+        if let Some(value) = bend {
+            let bend = Message::PitchBend { channel: 1, value };
+            assert!(handle(&mut router, "desk", &bend).is_empty());
+        }
+        handle(&mut router, "desk", &cc(1, 10, 127))
+    };
+    assert_eq!(pan(None), [cc(1, 10, 96)]);
+    assert_eq!(pan(Some(8191)), [cc(1, 10, 127)]);
+    assert_eq!(pan(Some(-8192)), [cc(1, 10, 0)]);
+}
+
+#[test]
+fn a_negative_range_needs_a_bipolar_value() {
+    for (name, param) in [
+        ("negative_bipolar", "{ type = \"bipolar\", default = 1 }"),
+        (
+            "negative_option",
+            "{ type = \"selector\", options = [1, -0.5], default = 0 }",
+        ),
+    ] {
+        let dir = write(name, &route("fade", "pot", ""));
+        let patch = FADE.replace("{ type = \"numeric\", default = 1 }", param);
+        assert_ne!(patch, FADE);
+        fs::write(dir.join("patches/fade.toml"), patch).unwrap();
+        let errors = config::load(&dir).unwrap_err();
+        assert_eq!(
+            errors[0].reason,
+            "node `range`: `out` cannot be negative, because it receives numeric 0..1"
+        );
+    }
 }
 
 #[test]
