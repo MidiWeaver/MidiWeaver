@@ -46,9 +46,14 @@ fn ports_lists_or_explains() {
     }
 }
 
+/// With a status of its own, after which the system service must not start again.
 #[test]
 fn run_reports_an_invalid_configuration() {
     let output = midiweaver(&["run", "examples", "--log-events"]);
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(78));
     assert!(String::from_utf8_lossy(&output.stderr).contains("cannot read the file"));
+
+    let packaging = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
+    let service = std::fs::read_to_string(packaging.join("midiweaver@.service")).unwrap();
+    assert!(service.contains("\nRestartPreventExitStatus=78\n"));
 }

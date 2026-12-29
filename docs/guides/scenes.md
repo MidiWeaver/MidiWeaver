@@ -99,6 +99,8 @@ start = "verse"
 resume = true
 ```
 
+This needs MidiWeaver to [start with the Pi](start-with-the-pi.md).
+
 `start` is then used the first time, or if the last scene no longer exists. The settings of the scene are sent as usual.
 
 - The scene is kept in `state.toml`, next to `setup.toml`. Delete this file to begin with `start` again.

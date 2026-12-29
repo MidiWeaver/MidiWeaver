@@ -67,6 +67,16 @@ With a drum machine or pads, check with `--log-events` that each note on is foll
 
 Also start the engine with a device unplugged, then plug it in: it must be connected within a second. After unplugging and replugging the synth, new notes must play.
 
+### Starting with the Pi
+Put an example that works in `~/midiweaver` and [turn the service on](guides/start-with-the-pi.md).
+
+1. Restart the Pi: it must play without a login. Note how long it takes.
+2. `sudo pkill -KILL midiweaver`: it must play again after about 2 seconds.
+3. Put a mistake in `setup.toml` and restart the service: `systemctl status` must show the error, and no new attempt. Correct it and restart again.
+4. Shut the Pi down while holding a key: the note must stop.
+
+Turn the service off before the next step: `sudo systemctl disable --now midiweaver@$USER`.
+
 ## 4. Latency
 This measures the time a MIDI message spends in the Pi, through two virtual ports: it leaves out USB and the synth. The target is under 2 ms at p99. Run it without `--log-events`.
 

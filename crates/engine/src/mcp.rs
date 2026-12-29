@@ -34,7 +34,9 @@ Before writing a configuration, call `read` without a file to list the documenta
 read docs/concepts.md and the reference pages you need: do not guess the format.
 You cannot see or hear anything: ask the person to play, turn or press, call `monitor` or \
 `try` at that moment, then ask what they hear.
-`send` and `try` can make instruments sound: say so before using them, and not during a concert.";
+`send` and `try` can make instruments sound: say so before using them, and not during a concert.
+MidiWeaver may already run as a system service: before `try`, ask the person to stop it with \
+`sudo systemctl stop midiweaver@<user>`, or notes are sent twice.";
 
 const PARSE_ERROR: i32 = -32700;
 const INVALID_REQUEST: i32 = -32600;

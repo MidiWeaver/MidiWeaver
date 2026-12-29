@@ -72,6 +72,7 @@ to = "synth"
 ```
 
 ## Next
+- To play without starting it by hand, [start it with the Pi](guides/start-with-the-pi.md).
 - [Concepts](concepts.md) explains how these files fit together.
 - The other examples, in `/usr/share/doc/midiweaver/examples`:
 

@@ -26,9 +26,13 @@ const SCAN: Duration = Duration::from_millis(500);
 /// How often potentiometers are read.
 const SAMPLE: Duration = Duration::from_millis(2);
 
+/// For a configuration with errors, `EX_CONFIG` of `sysexits.h`. The system
+/// service does not start again after it.
+const WRONG_CONFIGURATION: u8 = 78;
+
 pub fn run(dir: &Path, log_events: bool, limit: Option<Duration>) -> ExitCode {
     let Some(mut config) = crate::load(dir) else {
-        return ExitCode::FAILURE;
+        return ExitCode::from(WRONG_CONFIGURATION);
     };
     // A test with a time limit always starts in the same way.
     let resumed = match limit {
