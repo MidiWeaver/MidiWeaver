@@ -25,6 +25,9 @@ pub struct Setup {
     pub scenes: Vec<String>,
     /// The first active scene, if there are scenes.
     pub start: Option<usize>,
+    /// Whether to start with the scene that was active last, rather than with
+    /// `start`.
+    pub resume: bool,
     /// The controls that change the scene.
     pub triggers: Vec<Trigger>,
     pub selectors: Vec<Selector>,
@@ -84,6 +87,7 @@ const ADC_POSITIONS: u8 = 16;
 #[serde(deny_unknown_fields)]
 struct RawSetup {
     start: Option<Spanned<String>>,
+    resume: Option<Spanned<bool>>,
     #[serde(default)]
     selectors: BTreeMap<Spanned<String>, Spanned<RawTable>>,
     #[serde(default)]
@@ -166,6 +170,12 @@ pub(super) fn parse(
         }),
         _ => {}
     }
+    if let Some(resume) = &raw.resume
+        && *resume.get_ref()
+        && scenes.is_empty()
+    {
+        problems.warn(resume.span(), "`resume` has no effect: there is no scene");
+    }
     for (name, _) in &scenes {
         if [FROM, SCENES].contains(&name.get_ref().as_str()) {
             let reason = format!("a scene cannot be called `{}`", name.get_ref());
@@ -226,6 +236,7 @@ pub(super) fn parse(
         sends,
         scenes: scene_names,
         start,
+        resume: raw.resume.is_some_and(Spanned::into_inner),
         triggers,
         selectors: selectors.into_values().flatten().collect(),
     })

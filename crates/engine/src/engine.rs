@@ -1,12 +1,15 @@
 //! The real-time path: one thread that routes events and writes to the
 //! outputs. It never waits on anything but its events.
 
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
 use midiweaver_core::midi::Message;
 use midiweaver_core::router::{PortId, Router};
 use midiweaver_io::midi::Sink;
+
+use crate::state::SharedScene;
 
 pub enum Event {
     Midi(PortId, Message),
@@ -48,6 +51,8 @@ pub struct Engine {
     /// Entries are dropped rather than waiting for the printer.
     log: SyncSender<Log>,
     log_events: bool,
+    /// Where the active scene is stored for another thread.
+    active: Option<SharedScene>,
 }
 
 impl Engine {
@@ -63,7 +68,13 @@ impl Engine {
             bytes: Vec::with_capacity(1024),
             log,
             log_events,
+            active: None,
         }
+    }
+
+    /// Keeps `active` up to date from now on.
+    pub fn share_scene(&mut self, active: SharedScene) {
+        self.active = Some(active);
     }
 
     /// The state of a switch at startup: nothing is sent.
@@ -88,6 +99,9 @@ impl Engine {
         if let Some(scene) = self.router.scene()
             && before != Some(scene)
         {
+            if let Some(active) = &self.active {
+                active.store(scene, Ordering::Relaxed);
+            }
             let _ = self.log.try_send(Log::Scene(scene));
         }
     }
@@ -100,6 +114,7 @@ impl Engine {
             bytes,
             log,
             log_events,
+            ..
         } = self;
         let send = |to: PortId, message: &Message| {
             let output = &mut outputs[to.index()];
@@ -277,10 +292,13 @@ mod tests {
         let input = router.input("controller").unwrap();
         let (log, logged) = sync_channel(64);
         let mut engine = Engine::new(router, 1, log, false);
+        let active = SharedScene::default();
+        engine.share_scene(active.clone());
         for value in [127, 0, 127] {
             let press = Message::parse(&[0xB0, 33, value]).unwrap();
             engine.handle(Event::Midi(input, press), NOW);
         }
         assert_eq!(logged.try_iter().collect::<Vec<_>>(), [Log::Scene(1)]);
+        assert_eq!(active.load(Ordering::Relaxed), 1);
     }
 }

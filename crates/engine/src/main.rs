@@ -8,6 +8,7 @@ mod monitor;
 mod pots;
 mod run;
 mod send;
+mod state;
 mod switches;
 #[cfg(test)]
 mod test_support;

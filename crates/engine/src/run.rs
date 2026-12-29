@@ -17,29 +17,49 @@ use crate::devices::{Devices, Notice};
 use crate::engine::{Engine, Event, Log};
 use crate::monitor::{Clock, Movement, reading, state};
 use crate::pots::Pots;
+use crate::state::State;
 use crate::switches;
 
-/// How often plugged and unplugged devices are looked for.
+/// How often plugged and unplugged devices are looked for, and the active scene
+/// is saved.
 const SCAN: Duration = Duration::from_millis(500);
 /// How often potentiometers are read.
 const SAMPLE: Duration = Duration::from_millis(2);
 
 pub fn run(dir: &Path, log_events: bool, limit: Option<Duration>) -> ExitCode {
-    let Some(config) = crate::load(dir) else {
+    let Some(mut config) = crate::load(dir) else {
         return ExitCode::FAILURE;
     };
+    // A test with a time limit always starts in the same way.
+    let resumed = match limit {
+        None => State::resume(dir, &mut config.setup),
+        Some(_) => None,
+    };
+    let (mut state, problem) = resumed.unzip();
+    if let Some(problem) = problem.flatten() {
+        eprintln!("{problem}");
+    }
+    let active = state.as_ref().map(State::active);
     let outputs = config.hardware.outputs.len();
     let names = Names::new(&config);
-    crate::exit(drive(&config, limit, move |router, switches, events| {
+    let consume = move |router, switches, events: Receiver<Event>| {
         let (log, logged) = mpsc::sync_channel(1024);
         let printer = print(names, logged);
         let mut engine = Engine::new(router, outputs, log, log_events);
+        if let Some(active) = active {
+            engine.share_scene(active);
+        }
         for (input, closed) in switches {
             engine.init_switch(input, closed);
         }
         route(&mut engine, &events);
         drop(engine);
         let _ = printer.join();
+    };
+    crate::exit(drive(&config, limit, consume, || {
+        if let Some(Err(problem)) = state.as_mut().map(State::save) {
+            eprintln!("{problem}");
+        }
     }))
 }
 
@@ -48,10 +68,12 @@ pub fn run(dir: &Path, log_events: bool, limit: Option<Duration>) -> ExitCode {
 ///
 /// `consume` has a thread of its own. It receives the state of the switches at
 /// startup, for which there is no event, and must return at [`Event::Stop`].
+/// `housekeeping` is called regularly, away from it, and once at the end.
 pub fn drive(
     config: &Config,
     limit: Option<Duration>,
     consume: impl FnOnce(Router, Vec<(PortId, bool)>, Receiver<Event>) + Send + 'static,
+    mut housekeeping: impl FnMut(),
 ) -> Result<(), String> {
     let alsa = Alsa::new().map_err(|error| error.to_string())?;
     let mut signals = Signals::new([SIGINT, SIGTERM, SIGUSR1])
@@ -116,6 +138,7 @@ pub fn drive(
     let end = limit.map(|limit| Instant::now() + limit);
     while wait(&stopped, end) {
         report(&devices.scan());
+        housekeeping();
     }
 
     drop(stop_sampling);
@@ -125,6 +148,7 @@ pub fn drive(
     // The engine releases everything before the ports are closed.
     let _ = events.send(Event::Stop);
     consumer.join().map_err(|_| "the engine thread failed")?;
+    housekeeping();
     drop(devices);
     Ok(())
 }

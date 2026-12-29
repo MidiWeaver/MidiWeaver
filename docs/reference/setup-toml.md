@@ -48,7 +48,7 @@ Each key is an `on_off` input, and its value is the position it selects, 0..127,
 - A position that the patch does not have is an error, and so is a group with the name of an input. A group that nothing uses gives a warning.
 
 ## Scenes: `[[scenes.<name>.routes]]`
-Routes that are active only in this scene, with the same keys. `start = "<name>"`, at the top of the file, names the first scene; it is required as soon as there is one. See [Use scenes](../guides/scenes.md).
+Routes that are active only in this scene, with the same keys. `start = "<name>"`, at the top of the file, names the first scene; it is required as soon as there is one. With `resume = true`, also at the top, MidiWeaver [starts with the last active scene](../guides/scenes.md#start-again-after-a-power-cut) instead; the default is `false`. See [Use scenes](../guides/scenes.md).
 
 ## Settings to send: `[[send]]`
 Messages that prepare a device, such as the choice of a sound:

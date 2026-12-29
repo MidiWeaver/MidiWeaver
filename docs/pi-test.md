@@ -36,6 +36,7 @@ Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
 | `08-split` | play on both sides of middle C (60), then press the sustain pedal and turn the pitch wheel | the left hand plays an octave lower on channel 2; the pedal only holds the right hand, the wheel acts on both |
 | `09-buttons` | set the CC numbers of three buttons in `hardware.toml`; press each button, then a key | a major, a seventh, then a power chord; the buttons send nothing by themselves |
 | `10-settings` | set the CC numbers of two buttons in `hardware.toml`; play, press the second button, play, press the first one; then unplug the synth, plug it in again and play | each button changes the sound, the volume and the pan before the next note; the sound of the active scene is back after the synth is plugged in again |
+| `10-settings`, with `resume = true` under `start` | press the second button, wait a second, unplug the Pi, start it and `run` again | it starts with `scene chorus` and the sound of this scene |
 | `11-sounds` | set the CC numbers of three buttons in `hardware.toml`, and the two banks in `patches/sounds.toml`; press each button, then a key | three different sounds; the first and the third have the same program in two banks |
 
 ### Pots and switches
