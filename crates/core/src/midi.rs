@@ -1,5 +1,7 @@
 //! MIDI messages as they travel along a flow.
 
+use std::fmt;
+
 /// Channels are 1 to 16, data values 0 to 127.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
@@ -218,6 +220,56 @@ impl Message {
     }
 }
 
+/// For people. The channel comes last: `cc 16 = 90, channel 1`.
+impl fmt::Display for Message {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoteOn { note, velocity, .. } => {
+                write!(f, "note {note} on, velocity {velocity}")?;
+            }
+            Self::NoteOff { note, velocity, .. } => {
+                write!(f, "note {note} off, velocity {velocity}")?;
+            }
+            Self::PolyPressure { note, value, .. } => {
+                write!(f, "pressure of note {note} = {value}")?;
+            }
+            Self::ControlChange { number, value, .. } => write!(f, "cc {number} = {value}")?,
+            Self::ProgramChange { number, .. } => write!(f, "program {number}")?,
+            Self::ChannelPressure { value, .. } => write!(f, "aftertouch = {value}")?,
+            Self::PitchBend { value, .. } => write!(f, "pitchbend = {value}")?,
+            Self::TimeCode { data } => write!(f, "time code {data}")?,
+            Self::SongPosition { beats } => write!(f, "song position {beats}")?,
+            Self::SongSelect { song } => write!(f, "song {song}")?,
+            Self::TuneRequest => write!(f, "tune request")?,
+            Self::SysEx(bytes) => sysex(bytes, f)?,
+            Self::RealTime(message) => f.write_str(match message {
+                RealTime::Clock => "clock",
+                RealTime::Start => "start",
+                RealTime::Continue => "continue",
+                RealTime::Stop => "stop",
+                RealTime::Reset => "reset",
+            })?,
+        }
+        match self.channel() {
+            Some(channel) => write!(f, ", channel {channel}"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// The first bytes are enough to recognise a message, which can be very long.
+fn sysex(bytes: &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    const SHOWN: usize = 16;
+    f.write_str("sysex")?;
+    for byte in bytes.iter().take(SHOWN) {
+        write!(f, " {byte:02X}")?;
+    }
+    if bytes.len() > SHOWN {
+        write!(f, " ... ({} bytes)", bytes.len())?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,5 +335,23 @@ mod tests {
         ] {
             assert_eq!(Message::parse(bytes), None, "{bytes:?}");
         }
+    }
+    #[test]
+    fn messages_are_shown_to_people() {
+        let shown = |bytes: &[u8]| Message::parse(bytes).unwrap().to_string();
+        assert_eq!(
+            shown(&[0x99, 36, 101]),
+            "note 36 on, velocity 101, channel 10"
+        );
+        assert_eq!(shown(&[0x89, 36, 0]), "note 36 off, velocity 0, channel 10");
+        assert_eq!(shown(&[0xA0, 36, 5]), "pressure of note 36 = 5, channel 1");
+        assert_eq!(shown(&[0xB0, 16, 90]), "cc 16 = 90, channel 1");
+        assert_eq!(shown(&[0xC1, 4]), "program 4, channel 2");
+        assert_eq!(shown(&[0xD0, 7]), "aftertouch = 7, channel 1");
+        assert_eq!(shown(&[0xE0, 0, 0]), "pitchbend = -8192, channel 1");
+        assert_eq!(shown(&[0xF8]), "clock");
+        assert_eq!(shown(&[0xF0, 0x7E, 1, 0xF7]), "sysex F0 7E 01 F7");
+        let long = [&[0xF0][..], &[0; 30], &[0xF7]].concat();
+        assert!(shown(&long).ends_with(" 00 ... (32 bytes)"));
     }
 }

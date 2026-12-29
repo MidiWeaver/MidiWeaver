@@ -45,6 +45,24 @@ fn write(name: &str, hardware: &str, setup: &str, patch: &str) -> PathBuf {
     dir
 }
 
+#[test]
+fn the_hardware_can_be_read_without_a_setup() {
+    let dir = write("hardware_alone", HARDWARE, "", "");
+    fs::remove_file(dir.join("setup.toml")).unwrap();
+    let config = config::load_hardware(&dir).unwrap();
+    assert_eq!(config.hardware.inputs.len(), 3);
+    assert!(config.setup.flows.is_empty());
+
+    fs::write(
+        dir.join("hardware.toml"),
+        "[inputs.keys]\ntype = \"midi\"\n",
+    )
+    .unwrap();
+    let errors = config::load_hardware(&dir).unwrap_err();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].line, Some(1));
+}
+
 /// Errors as `file:line: reason`, without the directory.
 fn errors(name: &str, hardware: &str, setup: &str, patch: &str) -> Vec<String> {
     let dir = write(name, hardware, setup, patch);

@@ -13,7 +13,7 @@ use super::node::{Node, Setting, Slot};
 use super::patch::{Instance, Patch, Port, PortType};
 
 /// What the engine runs: each flow of each patch, between two devices.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Setup {
     /// In the order they run.
     pub flows: Vec<Flow>,
