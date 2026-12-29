@@ -1,0 +1,6 @@
+# Change `point` to move the split: 60 is middle C.
+[[routes]]
+from = "keyboard"
+use = "bass-split"
+params = { point = 60, bass = 2 }
+to = "synth"

@@ -39,6 +39,7 @@ to = "out"
 
 ## Good to know
 - Notes outside 0..127 are dropped. They are not moved to another octave.
+- To move only one part of the keyboard, place a [`split`](split.md) before.
 - If the transposition follows a control, a held key keeps its note until it is released, and so does its polyphonic aftertouch. The next key takes the new transposition.
 - Notes are moved on every channel. A drum machine would play other sounds: use a [`filter`](filter.md) before, and another flow for the drums.
 - To play the original note as well, use [`chord`](chord.md): `intervals = [0, 12]`.

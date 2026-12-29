@@ -491,7 +491,7 @@ fn scene_mistakes() {
 #[test]
 fn node_parameters() {
     for (i, (from, through, expected)) in [
-        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, transpose, range, curve, sum, diff, avg, mul, min, max, to_cc, to_note, to_program)"),
+        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, transpose, split, range, curve, sum, diff, avg, mul, min, max, to_cc, to_note, to_program)"),
         (
             "midi",
             r#"{ node = "chord", intervals = [0], cc = 1 }"#,
@@ -501,6 +501,21 @@ fn node_parameters() {
             "midi",
             r#"{ node = "chord", intervals = [] }"#,
             "`chord`: `intervals` must not be empty",
+        ),
+        (
+            "midi",
+            r#"{ node = "split" }"#,
+            "`split`: needs `first`, `below` or both",
+        ),
+        (
+            "midi",
+            r#"{ node = "split", below = 128 }"#,
+            "`split`: `below` must be an integer from 0 to 127",
+        ),
+        (
+            "midi",
+            r#"{ node = "split", first = 60, below = 48 }"#,
+            "`split`: `first` (60) must be lower than `below` (48)",
         ),
         (
             "midi",

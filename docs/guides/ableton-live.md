@@ -49,6 +49,7 @@ To control a knob of Live with a CC: click *MIDI*, at the top right, click the k
 | `03-chord` | record one key: the clip holds the three notes of the chord |
 | `05-live` | record while turning the knob: the kind of chord changes |
 | `07-combine` | map CC 7 to the volume of a track: the fader and the pedal both act on it |
+| `08-split` | record channel 1 and channel 2 on two tracks: one for each hand |
 
 The channel can be chosen under *MIDI From*: if your patches send on several channels, give each its own track.
 

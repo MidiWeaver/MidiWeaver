@@ -348,6 +348,20 @@ fn route(
 
     let instances = patch.instantiate(&values, problems);
     single_controls(&instances, &inputs, &name, &span, problems);
+    for flow in &instances {
+        for (node, zone) in flow.through.iter().enumerate() {
+            let mut uses = flow.uses.iter().filter(|(_, place, _)| *place == node);
+            // A control may close a zone while playing.
+            if !uses.any(|(param, ..)| controls.contains_key(param))
+                && let Err(reason) = zone.check_zone()
+            {
+                problems.add(
+                    span.clone(),
+                    format!("node `split` of patch `{name}`: {reason}"),
+                );
+            }
+        }
+    }
     let mut flows = Vec::new();
     for flow in instances {
         // An optional port may be left unconnected.

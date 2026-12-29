@@ -87,6 +87,18 @@ struct Flow {
     last: Option<(u16, u8)>,
     /// Only for a flow that combines several inputs.
     combined: Option<Combined>,
+    pressed: Pressed,
+}
+
+/// The settings that each key was pressed with. Its polyphonic pressure and its
+/// release take them again, to reach the note that it plays.
+#[derive(Debug, Default)]
+struct Pressed {
+    /// The live settings that decide the note, the zone or the channel, as
+    /// positions in `live`.
+    live: Vec<usize>,
+    /// For each key of each channel, the value of these settings.
+    values: Vec<Option<i8>>,
 }
 
 /// A flow that combines several inputs runs again when any of them moves.
@@ -210,6 +222,7 @@ impl Router {
                     .iter()
                     .any(|node| matches!(node, Node::Combine { .. }))
                     .then(Combined::default),
+                pressed: Pressed::default(),
             };
             flow.reserve();
             flow.update_ends();
@@ -377,6 +390,9 @@ impl Router {
     pub fn unplug(&mut self, input: PortId, mut send: impl FnMut(PortId, &Message)) {
         self.flows.tracker.release(input, &mut send);
         for flow in &mut self.flows.list {
+            if flow.origin.device == input {
+                flow.pressed.values.fill(None);
+            }
             if flow.origin.device == input
                 && let Some(combined) = &mut flow.combined
             {
@@ -541,8 +557,46 @@ impl Flow {
         });
     }
 
-    /// Makes room for the longest chord, so as not to allocate while playing.
+    /// Keeps the settings that a key is pressed with, or forgets them when it
+    /// is released.
+    fn remember(&mut self, key: (u8, u8), down: bool) {
+        for (i, live) in self.pressed.live.iter().enumerate() {
+            let live = &self.live[*live];
+            let mut value = 0;
+            let node = &mut self.through[live.node];
+            // Twice, to read the value and leave the setting as it was.
+            node.exchange(live.slot, &mut value);
+            node.exchange(live.slot, &mut { value });
+            self.pressed.values[Pressed::start(key) * self.pressed.live.len() + i] =
+                down.then_some(value);
+        }
+    }
+
+    /// Exchanges the current settings with those of a key that is down.
+    fn exchange(&mut self, key: (u8, u8)) {
+        for (i, live) in self.pressed.live.iter().enumerate() {
+            let live = &self.live[*live];
+            let place = Pressed::start(key) * self.pressed.live.len() + i;
+            if let Some(value) = &mut self.pressed.values[place] {
+                self.through[live.node].exchange(live.slot, value);
+            }
+        }
+    }
+
+    /// Makes room for the keys and for the longest chord, so as not to allocate
+    /// while playing.
     fn reserve(&mut self) {
+        if self.origin.control.is_none() {
+            let live = self.live.iter().enumerate().filter(|(_, live)| {
+                matches!(
+                    (live.slot, &self.through[live.node]),
+                    (Slot::Semitones | Slot::First | Slot::Below, _)
+                        | (Slot::Channel, Node::SetChannel { .. })
+                )
+            });
+            self.pressed.live = live.map(|(i, _)| i).collect();
+            self.pressed.values = vec![None; self.pressed.live.len() * 16 * 128];
+        }
         for live in &self.live {
             if let Node::Chord { intervals } = &mut self.through[live.node] {
                 let lengths = live.options.iter().flatten().map(|option| match option {
@@ -552,6 +606,13 @@ impl Flow {
                 intervals.reserve(lengths.max().unwrap_or(0));
             }
         }
+    }
+}
+
+impl Pressed {
+    /// The place of a key, from its channel and its note.
+    fn start((channel, note): (u8, u8)) -> usize {
+        usize::from(channel - 1) * 128 + usize::from(note)
     }
 }
 
@@ -722,6 +783,9 @@ impl Flows {
                 flow: index,
                 key,
             };
+            if let Event::Midi(Message::NoteOn { .. }) = event {
+                flow.remember(key, true);
+            }
             // The settings may have changed since the key was pressed, so its
             // notes are released as they were played.
             let released = match &signal {
@@ -735,8 +799,18 @@ impl Flows {
             if let Some(velocity) = released
                 && tracker.release_key(source, velocity, send)
             {
+                if let Event::Midi(_) = event {
+                    flow.remember(key, false);
+                }
                 continue;
             }
+            // Its pressure, and its release in the flows where it plays nothing,
+            // take the settings of its note on.
+            let pressed = match event {
+                Event::Midi(&Message::NoteOff { .. }) => Some(key),
+                Event::Midi(&Message::PolyPressure { channel, note, .. }) => Some((channel, note)),
+                _ => None,
+            };
             let mut pedal_up = match &signal {
                 Signal::Midi(message) => is_pedal_up(message),
                 Signal::OnOff(closed) => !closed,
@@ -751,17 +825,9 @@ impl Flows {
                 }
                 _ => None,
             };
-            // The pressure of a key goes to the note it plays, even if the
-            // transposition has changed since.
-            let pressed = match event {
-                Event::Midi(&Message::PolyPressure { channel, note, .. })
-                    if flow.live.iter().any(|live| live.slot == Slot::Semitones) =>
-                {
-                    let key = (channel, note);
-                    tracker.only_note(Source { key, ..source })
-                }
-                _ => None,
-            };
+            if let Some(key) = pressed {
+                flow.exchange(key);
+            }
             let (to, ends, last) = (flow.to, flow.ends, &mut flow.last);
             let muted = !active(flow.scene);
             let in_scene = flow.scene.is_some();
@@ -793,18 +859,6 @@ impl Flows {
                 if in_scene && useless {
                     return;
                 }
-                let moved;
-                let message = match (message, pressed) {
-                    (&Message::PolyPressure { value, .. }, Some((channel, note))) => {
-                        moved = Message::PolyPressure {
-                            channel,
-                            note,
-                            value,
-                        };
-                        &moved
-                    }
-                    _ => message,
-                };
                 // No node changes a message without a channel. A second copy
                 // from another flow would double the speed of a clock.
                 if message.channel().is_none() {
@@ -817,6 +871,14 @@ impl Flows {
                     send(to, message);
                 }
             });
+            if let Some(key) = pressed {
+                flow.exchange(key);
+            }
+            if released.is_some()
+                && let Event::Midi(_) = event
+            {
+                flow.remember(key, false);
+            }
             // For the same reason, on another channel.
             if pedal_up {
                 tracker.release_pedal(source, send);

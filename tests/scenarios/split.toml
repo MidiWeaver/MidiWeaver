@@ -1,0 +1,24 @@
+# A bass on the left hand, the keyboard as it is on the right hand.
+config = "examples/08-split"
+events = [
+  # Both sides of the split point.
+  { at = "0ms", from = "keyboard", note_on = [1, 59, 90] },
+  { at = "10ms", from = "keyboard", note_on = [1, 60, 80] },
+  # The pedal only holds the right hand, the wheel acts on both.
+  { at = "20ms", from = "keyboard", cc = [1, 64, 127] },
+  { at = "30ms", from = "keyboard", pitch_bend = [1, 100] },
+  # One clock, not one for each hand.
+  { at = "40ms", from = "keyboard", realtime = "clock" },
+  { at = "50ms", from = "keyboard", note_off = [1, 59, 0] },
+  { at = "60ms", from = "keyboard", note_off = [1, 60, 0] },
+]
+expect = [
+  { at = "0ms", to = "synth", note_on = [2, 47, 90] },
+  { at = "10ms", to = "synth", note_on = [1, 60, 80] },
+  { at = "20ms", to = "synth", cc = [1, 64, 127] },
+  { at = "30ms", to = "synth", pitch_bend = [2, 100] },
+  { at = "30ms", to = "synth", pitch_bend = [1, 100] },
+  { at = "40ms", to = "synth", realtime = "clock" },
+  { at = "50ms", to = "synth", note_off = [2, 47, 0] },
+  { at = "60ms", to = "synth", note_off = [1, 60, 0] },
+]
