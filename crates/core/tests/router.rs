@@ -204,6 +204,50 @@ fn split_keeps_the_keys_of_a_zone() {
 }
 
 #[test]
+fn velocity_changes_how_hard_notes_are_played() {
+    let play = |points: &[f64], out: &[f64], velocity| {
+        let node = Node::Velocity {
+            points: points.to_vec(),
+            out: out.to_vec(),
+        };
+        let note = |velocity| Message::NoteOn {
+            channel: 2,
+            note: 60,
+            velocity,
+        };
+        match through(vec![node], &note(velocity)) {
+            Some(Message::NoteOn {
+                channel: 2,
+                note: 60,
+                velocity,
+            }) => velocity,
+            other => panic!("{other:?}"),
+        }
+    };
+    for velocity in 1..=127 {
+        assert_eq!(play(&[0.0, 1.0], &[0.0, 1.0], velocity), velocity);
+        assert_eq!(play(&[0.0, 1.0], &[0.8, 0.8], velocity), 102);
+        // Never 0, which would mean note off, and never beyond 127.
+        assert_eq!(play(&[0.0, 1.0], &[-1.0, 0.0], velocity), 1);
+        assert_eq!(play(&[0.0, 1.0], &[1.0, 2.0], velocity), 127);
+    }
+    assert_eq!(play(&[0.0, 1.0], &[0.3, 1.0], 1), 39);
+    assert_eq!(play(&[0.0, 1.0], &[0.3, 1.0], 127), 127);
+    assert_eq!(play(&[0.0, 1.0], &[1.0, 0.0], 127), 1);
+    assert_eq!(play(&[0.0, 0.5, 1.0], &[0.0, 0.8, 1.0], 32), 51);
+
+    let half = Node::Velocity {
+        points: vec![0.0, 1.0],
+        out: vec![0.0, 0.5],
+    };
+    for message in samples(1) {
+        if !matches!(message, Message::NoteOn { .. }) {
+            assert_eq!(through(vec![half.clone()], &message), Some(message));
+        }
+    }
+}
+
+#[test]
 fn nodes_apply_in_order() {
     let nodes = |channel| {
         vec![

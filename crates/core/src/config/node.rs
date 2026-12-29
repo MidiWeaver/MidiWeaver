@@ -106,6 +106,12 @@ pub enum Node {
         /// 128 for the whole top of the keyboard.
         below: u8,
     },
+    /// Changes the velocity of the note ons, following points.
+    Velocity {
+        /// From 0 to 1, in increasing order.
+        points: Vec<f64>,
+        out: Vec<f64>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,7 +212,11 @@ impl Node {
                 *velocity = *number;
             }
             (Setting::Number(number), Slot::Out(i), Self::Range { out }) => out[i] = *number,
-            (Setting::Number(number), Slot::Out(i), Self::Curve { out, .. }) => out[i] = *number,
+            (
+                Setting::Number(number),
+                Slot::Out(i),
+                Self::Curve { out, .. } | Self::Velocity { out, .. },
+            ) => out[i] = *number,
             (Setting::Number(number), Slot::With(i), Self::Combine { with, .. }) => {
                 with[i].value = Some(*number);
             }
@@ -254,7 +264,7 @@ impl Node {
             }
             Self::ToProgram { .. } => TypeSet::of(&[ValueType::Selector]),
             Self::ToNote { .. } => TypeSet::of(&[ValueType::OnOff]),
-            Self::Chord { .. } => TypeSet::of(&[ValueType::Note]),
+            Self::Chord { .. } | Self::Velocity { .. } => TypeSet::of(&[ValueType::Note]),
         }
     }
 
@@ -271,7 +281,8 @@ impl Node {
             Self::SetChannel { .. }
             | Self::Chord { .. }
             | Self::Transpose { .. }
-            | Self::Split { .. } => accepted,
+            | Self::Split { .. }
+            | Self::Velocity { .. } => accepted,
             Self::Curve {
                 gives: Some(CurveType::Unipolar),
                 ..
@@ -300,7 +311,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 16] = [
+const NODES: [(&str, Read); 17] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -313,6 +324,9 @@ const NODES: [(&str, Read); 16] = [
             .map(|semitones| Node::Transpose { semitones })
     }),
     ("split", split),
+    ("velocity", |fields, _| {
+        points(fields, false).map(|(points, out)| Node::Velocity { points, out })
+    }),
     ("range", |fields, _| {
         range(fields).map(|out| Node::Range { out })
     }),
@@ -335,7 +349,7 @@ impl Node {
     pub(super) fn out(&self) -> &[f64] {
         match self {
             Self::Range { out } => out,
-            Self::Curve { out, .. } => out,
+            Self::Curve { out, .. } | Self::Velocity { out, .. } => out,
             _ => &[],
         }
     }
@@ -537,23 +551,7 @@ fn range(fields: &mut Fields) -> Option<[f64; 2]> {
 }
 
 fn curve(fields: &mut Fields) -> Option<Node> {
-    let mut list = |key: &str, read: fn(&Value) -> Option<f64>, range: &str| {
-        let value = fields.required(key)?;
-        let numbers: Option<Vec<f64>> = value
-            .get_ref()
-            .as_array()
-            .filter(|items| (2..=16).contains(&items.len()))
-            .and_then(|items| items.iter().map(read).collect());
-        if numbers.is_none() {
-            let reason = format!("`{key}` must be a list of 2 to 16 numbers{range}");
-            fields.error(value.span(), reason);
-        }
-        Some((numbers?, value.span()))
-    };
-    let (points, out) = (
-        list("in", signed_unit, " from -1 to 1"),
-        list("out", number, ""),
-    );
+    let points = points(fields, true);
     let gives = match fields.optional("as") {
         None => Some(None),
         Some(value) => {
@@ -569,10 +567,47 @@ fn curve(fields: &mut Fields) -> Option<Node> {
             gives.map(Some)
         }
     };
+    let ((points, out), gives) = points.zip(gives)?;
+    Some(Node::Curve { points, out, gives })
+}
+
+/// The points `in` and `out`. For a `control`, which may be bipolar, `in` is
+/// required. Otherwise it covers 0 to 1 by default.
+fn points(fields: &mut Fields, control: bool) -> Option<(Vec<f64>, Vec<f64>)> {
+    let mut list = |key: &str, read: fn(&Value) -> Option<f64>, range: &str| {
+        let value = if key == "in" && !control {
+            fields.optional(key)
+        } else {
+            Some(fields.required(key)?)
+        };
+        let Some(value) = value else {
+            return Some((vec![0.0, 1.0], 0..0));
+        };
+        let numbers: Option<Vec<f64>> = value
+            .get_ref()
+            .as_array()
+            .filter(|items| (2..=16).contains(&items.len()))
+            .and_then(|items| items.iter().map(read).collect());
+        if numbers.is_none() {
+            let reason = format!("`{key}` must be a list of 2 to 16 numbers{range}");
+            fields.error(value.span(), reason);
+        }
+        Some((numbers?, value.span()))
+    };
+    let (read, range): (fn(&Value) -> _, _) = if control {
+        (signed_unit, " from -1 to 1")
+    } else {
+        (unit, " from 0 to 1")
+    };
+    let (points, out) = (list("in", read, range), list("out", number, ""));
     let ((points, points_span), (out, out_span)) = points.zip(out)?;
     let (first, last) = (points[0], points[points.len() - 1]);
     if (first != 0.0 && first > -1.0) || last < 1.0 {
-        let reason = "`in` must start with 0, or -1 for a bipolar value, and end with 1";
+        let reason = if control {
+            "`in` must start with 0, or -1 for a bipolar value, and end with 1"
+        } else {
+            "`in` must start with 0 and end with 1"
+        };
         fields.error(points_span, reason);
         return None;
     }
@@ -589,11 +624,7 @@ fn curve(fields: &mut Fields) -> Option<Node> {
         fields.error(out_span, reason);
         return None;
     }
-    Some(Node::Curve {
-        points,
-        out,
-        gives: gives?,
-    })
+    Some((points, out))
 }
 
 /// `with` names one or several inputs, which [`Node::connect`] checks.
