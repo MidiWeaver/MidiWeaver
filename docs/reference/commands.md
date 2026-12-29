@@ -23,7 +23,7 @@ A line that starts with `warning:` is a probable mistake that does not prevent r
 
 ## run
 - It refuses to start if the configuration has errors.
-- A device that is missing is connected when you plug it in. When one is unplugged, its notes are released.
+- A device that is missing is connected when you plug it in. When one is unplugged, its notes, its sustain pedal, its pitch bend and its aftertouch are released.
 - `--log-events`, after the folder, prints every MIDI message received and sent. Leave it out when measuring latency.
 - **Panic**, which releases every note: `pkill -USR1 midiweaver` from another terminal.
 - Ctrl-C releases the notes, then stops.

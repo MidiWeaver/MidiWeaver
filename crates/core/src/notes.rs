@@ -1,5 +1,6 @@
-//! What the engine currently holds down on the outputs: notes and sustain
-//! pedals. A note off is sent only when nothing holds the note any more.
+//! What the engine currently holds down on the outputs: notes, sustain pedals,
+//! pitch bends and aftertouch. A note off is sent only when nothing holds the
+//! note any more.
 
 use crate::midi::Message;
 use crate::router::PortId;
@@ -27,6 +28,33 @@ struct Target {
     note: u8,
 }
 
+/// A message that belongs at 0 when nobody touches the control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Spring {
+    PitchBend,
+    ChannelPressure,
+}
+
+impl Spring {
+    pub const ALL: [Self; 2] = [Self::PitchBend, Self::ChannelPressure];
+
+    /// With the value of the message.
+    pub fn of(message: &Message) -> Option<(Self, i16)> {
+        match *message {
+            Message::PitchBend { value, .. } => Some((Self::PitchBend, value)),
+            Message::ChannelPressure { value, .. } => Some((Self::ChannelPressure, value.into())),
+            _ => None,
+        }
+    }
+
+    const fn at_rest(self, channel: u8) -> Message {
+        match self {
+            Self::PitchBend => Message::PitchBend { channel, value: 0 },
+            Self::ChannelPressure => Message::ChannelPressure { channel, value: 0 },
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Tracker {
     /// In the order the notes started.
@@ -35,6 +63,9 @@ pub(crate) struct Tracker {
     strikes: Vec<(Target, u8)>,
     /// Pedals that are down: output, channel and what holds them.
     sustain: Vec<(PortId, u8, Source)>,
+    /// For each output, channel and [`Spring`], in this order, what moved it
+    /// last. `None` when it is at 0.
+    bent: Vec<Option<Source>>,
     /// For each output, one bit per channel that received a message.
     used: Vec<u16>,
 }
@@ -46,6 +77,7 @@ impl Tracker {
             notes: Vec::with_capacity(1024),
             strikes: Vec::with_capacity(1024),
             sustain: Vec::with_capacity(64),
+            bent: vec![None; outputs * 16 * Spring::ALL.len()],
             used: vec![0; outputs],
         }
     }
@@ -54,6 +86,11 @@ impl Tracker {
     pub fn record(&mut self, output: PortId, source: Source, message: &Message) -> bool {
         if let Some(channel) = message.channel() {
             self.used[output.index()] |= 1 << (channel - 1);
+            if let Some((spring, value)) = Spring::of(message) {
+                let channel = output.index() * 16 + usize::from(channel - 1);
+                let place = channel * Spring::ALL.len() + spring as usize;
+                self.bent[place] = (value != 0).then_some(source);
+            }
         }
         match *message {
             Message::NoteOn { channel, note, .. } => {
@@ -115,6 +152,34 @@ impl Tracker {
     pub fn release(&mut self, input: PortId, send: &mut dyn FnMut(PortId, &Message)) {
         self.release_notes(|source| source.input == input, 0, send);
         self.release_pedals(|source| source.input == input, send);
+        self.straighten(|_, source| source.input == input, send);
+    }
+
+    /// Sends 0 wherever `control` still holds a pitch bend or an aftertouch.
+    pub fn release_spring(
+        &mut self,
+        spring: Spring,
+        control: Source,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) {
+        self.straighten(|moved, source| (moved, source) == (spring, control), send);
+    }
+
+    fn straighten(
+        &mut self,
+        matches: impl Fn(Spring, Source) -> bool,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) {
+        for (output, channels) in self.bent.chunks_mut(16 * Spring::ALL.len()).enumerate() {
+            for (channel, springs) in (1..=16).zip(channels.chunks_mut(Spring::ALL.len())) {
+                for (spring, held) in Spring::ALL.into_iter().zip(springs) {
+                    if held.is_some_and(|source| matches(spring, source)) {
+                        *held = None;
+                        send(PortId::new(output), &spring.at_rest(channel));
+                    }
+                }
+            }
+        }
     }
 
     /// Releases the notes started by a key. `false` if there is none.
@@ -196,6 +261,7 @@ impl Tracker {
             self.silence(target, 0, send);
         }
         self.sustain.clear();
+        self.straighten(|_, _| true, send);
 
         for (output, used) in self.used.iter().enumerate() {
             for channel in (1..=16).filter(|channel| used & (1 << (channel - 1)) != 0) {

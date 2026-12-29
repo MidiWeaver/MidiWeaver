@@ -133,4 +133,4 @@ A MIDI OUT socket wired to the Pi. See [MIDI DIN output](../hardware/midi-din-ou
 Two outputs cannot use the same port.
 
 ## Panic
-`panic = "<name of a switch>"`, at the top of the file, before any `[...]`. Closing this switch releases every note.
+`panic = "<name of a switch>"`, at the top of the file, before any `[...]`. Closing this switch releases every note, and resets the sustain pedal, the pitch bend and the channel aftertouch.
