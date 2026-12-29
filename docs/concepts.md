@@ -110,7 +110,7 @@ The knob `chord_knob` sends nothing by itself: it changes the chord played by th
 Nodes in `through` run in the order they are written. Flows run side by side: each one receives its own copy of the events.
 
 ## Values are normalised
-**Inside the engine and in patches, a quantity is always between 0.0 and 1.0, or between -1.0 and 1.0. The MIDI scale only exists at the input and at the output.**
+**Inside the engine and in patches, a quantity goes from 0.0 to 1.0, or from -1.0 to 1.0. The MIDI scale only exists at the input and at the output.**
 
 Quantities are converted, identifiers are not:
 
@@ -123,7 +123,8 @@ Any quantity can therefore drive any other, whether it comes from a potentiomete
 
 - A MIDI value that no node changes comes out exactly as it went in.
 - `to_note` takes its `velocity` between 0 and 1. Its default stays equivalent to MIDI velocity 100. A note on never goes out with velocity 0, which would mean note off.
-- The [`range`](nodes/range.md) node narrows a movement within 0..1, for example `out = [0.2, 0.8]`.
+- The [`range`](nodes/range.md) node narrows a movement, for example `out = [0.2, 0.8]`, or stretches it.
+- Between two nodes, a value may go beyond 1 or below 0. It is limited only when it becomes MIDI, so nothing is lost on the way: a value doubled then halved is unchanged.
 - [MIDI messages](reference/midi-messages.md) gives the range and the type of every message and CC.
 
 ## Types

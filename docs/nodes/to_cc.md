@@ -40,4 +40,6 @@ to = "out"
 For this alone, the [system patch](../reference/system-patches.md) `to_cc` is enough.
 
 ## Good to know
+A value beyond its usual range is limited: a `numeric` above 1 gives 127.
+
 A potentiometer sends a CC only when the MIDI value changes and the pot has moved by at least its `deadband`: see [MCP3008](../hardware/mcp3008.md#configuration).

@@ -9,7 +9,7 @@ Maps a value through points joined by straight lines. It changes the response of
 | Key | Values | Default | `"$name"` |
 |---|---|---|---|
 | `in` | 2 to 16 numbers in increasing order, from 0 to 1, or from -1 to 1 for a `bipolar` | required | no |
-| `out` | the result at each point of `in`, from 0 to 1, or from -1 to 1 for a `bipolar` result | required | each element |
+| `out` | the result at each point of `in`: as many numbers, usually from 0 to 1, or from -1 to 1 for a `bipolar` result | required | each element |
 | `as` | `"numeric"`, `"bipolar"` | the type received | no |
 
 `in` covers the whole travel: it starts with 0, or -1 for a `bipolar`, and ends with 1.
@@ -67,3 +67,5 @@ to = "out"
 - To only narrow or reverse a movement, [`range`](range.md) is shorter.
 - `as` is needed to change the type, because the numbers do not tell: 0.5 is CC 64 as a `numeric`, and CC 96 as a `bipolar`.
 - For a rounder curve, add points.
+- A value received beyond the ends of `in` gives the result of the nearest end.
+- As with [`range`](range.md), a result may go beyond the usual values, and a number beyond 10 gives a warning.

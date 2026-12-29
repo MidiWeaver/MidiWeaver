@@ -1,6 +1,6 @@
 # range
 
-Maps a movement onto a smaller one, or reverses it.
+Narrows, stretches or reverses a movement.
 
 **Handles** `numeric`, `on_off` (read as 0 or 1) and `bipolar`. **Gives** `numeric`, or `bipolar` if it receives `bipolar`. Other values pass unchanged.
 
@@ -8,7 +8,9 @@ Maps a movement onto a smaller one, or reverses it.
 
 | Key | Values | Default | `"$name"` |
 |---|---|---|---|
-| `out` | two numbers: the results for both ends of the travel. From 0 to 1, or from -1 to 1 for a `bipolar` | required | each element |
+| `out` | two numbers: the results for both ends of the travel | required | each element |
+
+The results usually go from 0 to 1, or from -1 to 1 for a `bipolar`, but may go beyond.
 
 ## Example
 A knob that only covers the middle of the range:
@@ -33,7 +35,9 @@ to = "out"
 |---|---|
 | `[0.2, 0.8]` | from 20 % to 80 % |
 | `[1, 0]` | reversed |
-| `[0, 0.5]` | half the travel |
+| `[0, 0.5]` | from 0 to 50 % |
+| `[0, 2]` | reaches the maximum halfway |
+| `[-0.5, 1]` | stays at the minimum for the first third |
 
 ## With a bipolar value
 **The centre always gives 0.** Each side has its own scale, so a pitch wheel at rest never detunes the synthesizer, and a centred pan stays centred.
@@ -41,6 +45,7 @@ to = "out"
 | `out`, for a `bipolar` | Effect |
 |---|---|
 | `[-0.5, 0.5]` | half as strong |
+| `[-2, 2]` | twice as strong, full effect halfway |
 | `[1, -1]` | reversed |
 | `[-0.2, 1]` | little effect downwards, full effect upwards |
 | `[0, 1]` | only acts upwards |
@@ -63,5 +68,7 @@ to = "out"
 
 ## Good to know
 - Values are from 0 to 1, not from 0 to 127: see [Values are normalised](../concepts.md#values-are-normalised). MIDI value 100 is about 0.79.
-- A negative number is an error if the value received is not `bipolar`. To turn a `numeric` into a `bipolar`, or the reverse, use [`curve`](curve.md).
+- A result beyond the usual values is not limited here, but by the node that makes MIDI: another node may bring it back first.
+- A number beyond 10 gives a warning, because it is probably a MIDI value written by mistake.
+- A negative number does not make a `bipolar`. To turn a `numeric` into a `bipolar`, or the reverse, use [`curve`](curve.md).
 - After `range`, a switch is a number: `to_note` no longer accepts it.

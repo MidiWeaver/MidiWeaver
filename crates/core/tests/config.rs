@@ -473,18 +473,13 @@ fn node_parameters() {
         ),
         (
             "numeric",
-            r#"{ node = "range", out = [0, 1.5] }"#,
-            "`range`: `out` must be two numbers from 0 to 1, or from -1 to 1 for a bipolar value",
+            r#"{ node = "range", out = [0, 0.5, 1] }"#,
+            "`range`: `out` must be two numbers",
         ),
         (
             "bipolar",
-            r#"{ node = "range", out = [-1.5, 1] }"#,
-            "`range`: `out` must be two numbers from 0 to 1, or from -1 to 1 for a bipolar value",
-        ),
-        (
-            "numeric",
-            r#"{ node = "range", out = [-0.5, 1] }"#,
-            "`range`: `out` cannot be negative, because it receives numeric 0..1",
+            r#"{ node = "range", out = [-inf, 1] }"#,
+            "`range`: `out` must be two numbers",
         ),
         (
             "numeric",
@@ -513,11 +508,6 @@ fn node_parameters() {
         ),
         (
             "numeric",
-            r#"{ node = "curve", in = [0, 1], out = [0, 127] }"#,
-            "`curve`: `out` must be a list of 2 to 16 numbers from -1 to 1",
-        ),
-        (
-            "numeric",
             r#"{ node = "curve", in = [0, 1], out = [0, 1], as = "selector" }"#,
             "`curve`: `as` must be numeric or bipolar",
         ),
@@ -530,16 +520,6 @@ fn node_parameters() {
             "bipolar",
             r#"{ node = "curve", in = [0, 1], out = [0, 1] }"#,
             "`curve`: `in` must start with -1, because it receives numeric -1..1",
-        ),
-        (
-            "numeric",
-            r#"{ node = "curve", in = [0, 1], out = [-1, 1] }"#,
-            "`curve`: `out` cannot be negative, because it receives numeric 0..1",
-        ),
-        (
-            "bipolar",
-            r#"{ node = "curve", in = [-1, 1], out = [-1, 1], as = "numeric" }"#,
-            "`curve`: `out` cannot be negative with `as = \"numeric\"`",
         ),
         (
             "midi",

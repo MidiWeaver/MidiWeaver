@@ -218,6 +218,11 @@ fn port(
     })
 }
 
+/// Probably a MIDI value written by mistake.
+fn is_large(number: f64) -> bool {
+    number.abs() > 10.0
+}
+
 impl Patch {
     /// Checks the flows without any route. Returns the names of the inputs,
     /// outputs and parameters they use.
@@ -261,17 +266,25 @@ impl Patch {
             let mut raw = raw.clone();
             let span = raw.span();
             let node = scope.resolve(raw.get_mut(), problems).and_then(|uses| {
-                let negative = uses.iter().any(|(name, slot)| {
-                    matches!(slot, Slot::Out(_)) && self.params[name].may_be_negative()
-                });
+                let large = uses
+                    .iter()
+                    .filter(|(_, slot)| matches!(slot, Slot::Out(_)))
+                    .flat_map(|(name, _)| self.params[name].numbers())
+                    .any(is_large);
                 used.extend(uses.into_iter().map(|(name, _)| name));
-                node::parse(raw, problems).map(|(name, node)| (name, node, negative))
+                node::parse(raw, problems).map(|(name, node)| (name, node, large))
             });
-            let Some((name, node, negative)) = node else {
+            let Some((name, node, large)) = node else {
                 // The types after a wrong node are unknown.
                 types = None;
                 continue;
             };
+            if large || node.out().iter().any(|number| is_large(*number)) {
+                let reason = format!(
+                    "node `{name}`: `out` has a number beyond 10: the usual values go up to 1, not 127"
+                );
+                problems.warn(span.clone(), reason);
+            }
             let Some(input) = types else { continue };
             let output = node.output(input);
             types = None;
@@ -281,7 +294,7 @@ impl Patch {
                     node.accepts()
                 );
                 problems.add(span, reason);
-            } else if let Err(reason) = node.check(input, negative) {
+            } else if let Err(reason) = node.check(input) {
                 problems.add(span, format!("node `{name}`: {reason}"));
             } else if output.is_empty() {
                 problems.add(span, format!("node `{name}` lets nothing through"));
