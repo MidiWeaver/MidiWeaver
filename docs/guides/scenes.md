@@ -53,12 +53,15 @@ A knob wired to the Pi is read at startup, so its position decides the first sce
 | Routes outside scenes | continue without interruption |
 | Routes of the old scene | stop, and receive nothing new |
 | Keys and sustain pedal still held | the notes continue; releasing them follows the old route |
+| Pitch wheel or aftertouch still held | keeps its last value in the old route, which returns to 0 with the control |
 | Parameters that follow a control | take its position at once |
 | Potentiometers and selectors used as inputs | send nothing until they are turned |
 | The change itself | sends no message |
 
 The event that changes the scene is handled by the new scene.
 
-**Only notes and the sustain pedal are released.** Another CC sent by the old scene, such as an effect turned on by a button still held, keeps its last value in the synthesizer.
+**Only notes, the sustain pedal, the pitch bend and the channel aftertouch are released.** Another CC sent by the old scene, such as an effect turned on by a button still held, keeps its last value in the synthesizer.
+
+A potentiometer used as a pitch wheel does not come back to the centre by itself: the channel of the old scene stays out of tune until the potentiometer reaches the centre, or until a [panic](../reference/hardware-toml.md#panic).
 
 `midiweaver run` prints the name of the scene at startup and at each change.

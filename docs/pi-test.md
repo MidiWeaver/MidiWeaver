@@ -53,7 +53,7 @@ Report the model of the Pi and what the socket was connected to.
 ## 3. No stuck note
 With `03-chord`, hold keys while doing each of these. No note must keep sounding.
 
-1. Unplug the keyboard, then plug it back: the notes stop, then the keyboard works again.
+1. Unplug the keyboard while holding a key and the pitch wheel, then plug it back: the note stops, then the keyboard works again, in tune.
 2. From another terminal, `pkill -USR1 midiweaver` (panic).
 3. Stop the engine with Ctrl-C.
 

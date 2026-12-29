@@ -61,7 +61,7 @@ through = [
 to = "out"
 ```
 
-Unlike a wheel, a potentiometer does not come back to the centre by itself.
+Unlike a wheel, a potentiometer does not come back to the centre by itself. [Scenes](../guides/scenes.md#what-happens-at-the-change) says what it means when the scene changes.
 
 ## Good to know
 - To bend downwards with a pedal or a button, place [`range`](range.md) before: `out = [0, -1]`.

@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::config::{Config, ControlMessage, Input, Node, Operation, Reads, Setting, Slot};
 use crate::midi::Message;
 use crate::node::{self, Signal};
-use crate::notes::{SUSTAIN, Source, Tracker};
+use crate::notes::{SUSTAIN, Source, Spring, Tracker};
 use crate::switch::Switch;
 
 /// Position of an input or output name in alphabetical order.
@@ -385,13 +385,15 @@ impl Router {
             .dispatch(input, (0, 0), Event::Switch(closed), send);
     }
 
-    /// Releases the notes and pedals that `input` holds, when its device is
-    /// unplugged.
+    /// Releases the notes, pedals, pitch bends and aftertouch that `input`
+    /// holds, when its device is unplugged.
     pub fn unplug(&mut self, input: PortId, mut send: impl FnMut(PortId, &Message)) {
         self.flows.tracker.release(input, &mut send);
         for flow in &mut self.flows.list {
             if flow.origin.device == input {
                 flow.pressed.values.fill(None);
+                // A pitch bend that was reset here must be able to come back.
+                flow.last = None;
             }
             if flow.origin.device == input
                 && let Some(combined) = &mut flow.combined
@@ -410,8 +412,8 @@ impl Router {
         }
     }
 
-    /// Releases every note, then resets sustain and sounding notes on every
-    /// channel used since startup. Also meant to run when the engine stops.
+    /// Releases every note, pitch bend and aftertouch, then resets sustain and
+    /// sounding notes on every channel used since startup. Also meant to run when the engine stops.
     pub fn panic(&mut self, mut send: impl FnMut(PortId, &Message)) {
         self.flows.tracker.panic(&mut send);
     }
@@ -539,6 +541,9 @@ impl Flow {
         }
         if is_pedal_up(&message) {
             tracker.release_pedal(source, send);
+        }
+        if let Some((spring, 0)) = Spring::of(&message) {
+            tracker.release_spring(spring, source, send);
         }
         combined.last = Some(message);
     }
@@ -816,6 +821,11 @@ impl Flows {
                 Signal::OnOff(closed) => !closed,
                 _ => false,
             };
+            // The pitch bend or aftertouch that is back to 0.
+            let mut at_rest = match &signal {
+                Signal::Midi(message) => Spring::of(message),
+                _ => None,
+            };
             // The reading and deadband of what is finer than most messages:
             // values that give the same one again are not sent.
             let fine = match event {
@@ -847,6 +857,7 @@ impl Flows {
                     *last = Some((raw, value));
                 }
                 pedal_up |= is_pedal_up(message);
+                at_rest = Spring::of(message).or(at_rest);
                 // The flows of the other scenes only keep up with the controls.
                 if muted {
                     return;
@@ -885,6 +896,9 @@ impl Flows {
             // For the same reason, on another channel.
             if pedal_up {
                 tracker.release_pedal(source, send);
+            }
+            if let Some((spring, 0)) = at_rest {
+                tracker.release_spring(spring, source, send);
             }
         }
     }

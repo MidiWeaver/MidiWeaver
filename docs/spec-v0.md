@@ -114,9 +114,10 @@ As a result, `range`, `curve`, the calculations and the `to_` nodes on a `midi` 
 - The flows of inactive scenes keep up with their controls without sending: their parameters are up to date, and once active they do not send the position of a pot, on/off CC or selector until it changes.
 - `run` prints the name of the scene at startup and at each change.
 - SysEx, system common and real-time messages pass through flows without `filter`. When several flows bring the same one to an output, it is sent once: a doubled clock would run twice as fast. Incoming Active Sensing is never forwarded.
-- Panic: note off for all tracked notes, then CC 64 = 0 and CC 123 = 0 on every channel used since startup, for each output. It also runs when the engine stops. It does not send CC 120 (All Sound Off), which would cut the end of the sounds. After a crash, the new engine does not know which channels the previous one used.
+- Panic: note off for all tracked notes, 0 for every pitch bend and channel aftertouch that is not at 0, then CC 64 = 0 and CC 123 = 0 on every channel used since startup, for each output. It also runs when the engine stops. It does not send CC 120 (All Sound Off), which would cut the end of the sounds. After a crash, the new engine does not know which channels the previous one used.
 - A device missing at startup is not an error: warn, and connect it when it appears. An ambiguous match at startup is an error; on reconnection it is logged and that device stays disconnected.
-- Device unplugged: release the notes it started, and send CC 64 = 0 where it held the sustain pedal and no other input does. Reconnect automatically.
+- The last control that moved the pitch bend or the channel aftertouch of a channel holds it until it is back to 0. When this control returns to 0, 0 is also sent wherever it still holds one: in the previous scene, or on the channel used before a parameter changed. Other CCs keep their last value.
+- Device unplugged: release the notes it started, send 0 for the pitch bends and channel aftertouch it holds, and send CC 64 = 0 where it held the sustain pedal and no other input does. Reconnect automatically.
 - Invalid configuration: refuse to start with a clear message.
 
 ## Testing
