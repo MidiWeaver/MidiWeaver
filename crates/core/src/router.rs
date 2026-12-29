@@ -52,6 +52,7 @@ enum Kind {
 
 #[derive(Debug)]
 struct Flows {
+    selectors: Vec<Selector>,
     /// The active scene.
     scene: Option<usize>,
     triggers: Vec<Trigger>,
@@ -60,6 +61,17 @@ struct Flows {
     /// The outputs that have received the message being handled, if it has no
     /// channel.
     served: Vec<PortId>,
+}
+
+/// Buttons that act together as a selector.
+#[derive(Debug)]
+struct Selector {
+    /// Comes after those of the inputs. Flows and settings read it as a device.
+    id: PortId,
+    /// With the position that each selects.
+    buttons: Vec<(Origin, u8)>,
+    /// The position that the event being handled selects.
+    pressed: Option<u8>,
 }
 
 /// A control that changes the scene.
@@ -147,6 +159,8 @@ enum Event<'a> {
         deadband: u16,
     },
     Switch(bool),
+    /// A button of a [`Selector`] was pressed.
+    Position(u8),
 }
 
 impl Router {
@@ -173,8 +187,18 @@ impl Router {
         let outputs: Vec<String> = config.hardware.outputs.keys().cloned().collect();
         let input_id = |name: &str| inputs.iter().position(|(n, _)| n == name).map(PortId);
 
+        let groups = &config.setup.selectors;
         // A valid configuration only names known ports.
         let find_origin = |name: &str, positions| {
+            if let Some(group) = groups.iter().position(|group| group.name == name) {
+                return Some(Origin {
+                    device: PortId(inputs.len() + group),
+                    control: None,
+                    positions,
+                    state: None,
+                    raw: None,
+                });
+            }
             let (device, control) = match config.hardware.inputs.get(name) {
                 Some(Input::Control {
                     source,
@@ -236,9 +260,21 @@ impl Router {
             })
         });
         let triggers = triggers.collect();
+        let selectors = groups.iter().enumerate().map(|(i, group)| {
+            let buttons = group.buttons.iter();
+            Selector {
+                id: PortId(inputs.len() + i),
+                buttons: buttons
+                    .filter_map(|(name, position)| Some((find_origin(name, None)?, *position)))
+                    .collect(),
+                pressed: None,
+            }
+        });
+        let selectors = selectors.collect();
         let panic = config.hardware.panic.as_deref().and_then(input_id);
         Self {
             flows: Flows {
+                selectors,
                 scene: config.setup.start,
                 triggers,
                 list,
@@ -332,8 +368,14 @@ impl Router {
     pub fn init_switch(&mut self, input: PortId, closed: bool) {
         if let Some((_, Kind::Switch(switch))) = self.inputs.get_mut(input.0) {
             switch.reset(closed);
+            for selector in &mut self.flows.selectors {
+                selector.read(input, Event::Switch(closed));
+            }
             for flow in &mut self.flows.list {
                 flow.follow(input, Event::Switch(closed));
+                for (selector, event) in pressed(&self.flows.selectors) {
+                    flow.follow(selector, event);
+                }
                 flow.receive(input, Event::Switch(closed));
             }
         }
@@ -405,7 +447,12 @@ impl Router {
         // Its buttons may be in another state when it comes back.
         let flows = self.flows.list.iter_mut().map(|flow| &mut flow.origin);
         let triggers = self.flows.triggers.iter_mut();
-        for origin in flows.chain(triggers.map(|trigger| &mut trigger.origin)) {
+        let selectors = self.flows.selectors.iter_mut();
+        let buttons = selectors.flat_map(|selector| &mut selector.buttons);
+        for origin in flows
+            .chain(triggers.map(|trigger| &mut trigger.origin))
+            .chain(buttons.map(|(origin, _)| origin))
+        {
             if origin.device == input {
                 origin.state = None;
             }
@@ -417,6 +464,24 @@ impl Router {
     pub fn panic(&mut self, mut send: impl FnMut(PortId, &Message)) {
         self.flows.tracker.panic(&mut send);
     }
+}
+
+impl Selector {
+    fn read(&mut self, input: PortId, event: Event<'_>) {
+        self.pressed = None;
+        for (origin, position) in &mut self.buttons {
+            if origin.device == input && matches!(origin.signal(event), Some(Signal::OnOff(true))) {
+                self.pressed = Some(*position);
+            }
+        }
+    }
+}
+
+/// What the event being handled gives to the selectors that it changes.
+fn pressed<'a>(selectors: &[Selector]) -> impl Iterator<Item = (PortId, Event<'a>)> {
+    selectors
+        .iter()
+        .filter_map(|selector| Some((selector.id, Event::Position(selector.pressed?))))
 }
 
 impl Trigger {
@@ -683,6 +748,9 @@ impl Origin {
                 }
             },
             (Event::Switch(closed), _) => Some(Signal::OnOff(closed)),
+            (Event::Position(position), _) => (position < self.positions?
+                && self.changed(position))
+            .then_some(Signal::Position(position)),
         }
     }
 
@@ -753,9 +821,14 @@ impl Flows {
         event: Event<'_>,
         send: &mut dyn FnMut(PortId, &Message),
     ) {
+        for selector in &mut self.selectors {
+            selector.read(input, event);
+        }
         for trigger in &mut self.triggers {
-            if let Some(scene) = trigger.selected(input, event) {
-                self.scene = Some(scene);
+            for (input, event) in pressed(&self.selectors).chain([(input, event)]) {
+                if let Some(scene) = trigger.selected(input, event) {
+                    self.scene = Some(scene);
+                }
             }
         }
         let current = self.scene;
@@ -771,6 +844,9 @@ impl Flows {
         let pedal_elsewhere = tracker.holds_pedal(elsewhere);
         for (index, flow) in self.list.iter_mut().enumerate() {
             let moved = flow.follow(input, event);
+            for (selector, event) in pressed(&self.selectors) {
+                flow.follow(selector, event);
+            }
             if flow.combined.is_some() {
                 if flow.receive(input, event) || moved {
                     let active = active(flow.scene);
@@ -778,9 +854,13 @@ impl Flows {
                 }
                 continue;
             }
-            if flow.origin.device != input {
-                continue;
-            }
+            // A flow that reads a selector gets its position instead.
+            let device = flow.origin.device;
+            let (input, key, event) = match pressed(&self.selectors).find(|(id, _)| *id == device) {
+                Some((id, position)) => (id, (0, 0), position),
+                None if device == input => (input, key, event),
+                None => continue,
+            };
             let Some(signal) = flow.origin.signal(event) else {
                 continue;
             };

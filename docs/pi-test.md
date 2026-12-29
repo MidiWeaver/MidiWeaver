@@ -34,6 +34,7 @@ Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
 | `06-scenes` | set the CC numbers of two buttons in `hardware.toml`; hold a key, press the second button, press another key, release both; press the first button | single notes, then chords, then single notes again; the held note does not change; nothing keeps sounding |
 | `07-combine` | set the CC numbers of a fader and of a pedal in `hardware.toml`; move the fader, then the pedal, then both | CC 7 follows the fader alone, then the pedal lowers it; both have an effect from then on |
 | `08-split` | play on both sides of middle C (60), then press the sustain pedal and turn the pitch wheel | the left hand plays an octave lower on channel 2; the pedal only holds the right hand, the wheel acts on both |
+| `09-buttons` | set the CC numbers of three buttons in `hardware.toml`; press each button, then a key | a major, a seventh, then a power chord; the buttons send nothing by themselves |
 
 ### Pots and switches
 With `02-gpio`, check the two default filters:

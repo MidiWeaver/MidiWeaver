@@ -26,7 +26,7 @@ through = [{ node = "to_program", channel = 1 }]
 to = "out"
 ```
 
-The knob must be a selector in `hardware.toml`, with `as = "selector"`.
+The knob must be a selector in `hardware.toml`, with `as = "selector"`. For one button per sound, use a [group of buttons](../reference/setup-toml.md#buttons-that-choose-selectors).
 
 ## Good to know
 - Position 0 sends program 0, which many synthesizers display as 1.

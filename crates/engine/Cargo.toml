@@ -45,6 +45,8 @@ assets = [
     ["../../examples/07-combine/patches/*.toml", "usr/share/doc/midiweaver/examples/07-combine/patches/", "644"],
     ["../../examples/08-split/*.toml", "usr/share/doc/midiweaver/examples/08-split/", "644"],
     ["../../examples/08-split/patches/*.toml", "usr/share/doc/midiweaver/examples/08-split/patches/", "644"],
+    ["../../examples/09-buttons/*.toml", "usr/share/doc/midiweaver/examples/09-buttons/", "644"],
+    ["../../examples/09-buttons/patches/*.toml", "usr/share/doc/midiweaver/examples/09-buttons/patches/", "644"],
     ["../../examples/latency/*.toml", "usr/share/doc/midiweaver/examples/latency/", "644"],
 ]
 

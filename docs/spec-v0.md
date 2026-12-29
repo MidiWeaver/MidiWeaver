@@ -48,6 +48,8 @@ Optional `panic = "<switch name>"` at top level.
 - `from` replaces `inputs` when the patch has a single input; `to` replaces `outputs` when it has a single output.
 - `params`: values for the parameters of the patch. For a `unipolar`, `bipolar` or `selector` parameter, the name of an input makes it follow that input, which must have this type (an `on_off` input also gives 0 or 1 to a `unipolar` parameter).
 
+`[selectors]` groups buttons: `<name> = { <input> = <position>, ... }`. Each input is `on_off`; positions are 0..127, may have gaps, and may be shared by several inputs. The group is a `selector`, and its name can be used wherever `setup.toml` takes the name of a `selector` input. It cannot be the name of an input, and a group cannot contain another. A position beyond those of the patch, or of `scenes`, is an error. A group that is never used gives a warning.
+
 Routes can also belong to a scene, `[[scenes.<scene>.routes]]`; `start = "<scene>"` is then required and names the first scene. Routes outside scenes are always active and run first, then those of the active scene, each group in file order; within a route, flows run in file order. Each flow receives its own copy of each event.
 
 `[controls]` has one optional key, `scene`, in one of two forms:
@@ -104,6 +106,7 @@ As a result, `range`, `curve`, the calculations and the `to_` nodes on a `midi` 
 - CC inputs: `unipolar` = value / 127. `bipolar` goes from -1 to 1 with 64 at 0. `on_off` is on from 64, and reports changes only. `selector` divides the 128 values into equal zones, and reports changes only. A MIDI value converted and sent unchanged keeps its value.
 - An adc used as a selector divides its 1024 values into equal zones. It leaves a position once past the border by `deadband`; 0 and 1023 are exempt. More than 16 positions give a warning.
 - At startup each pot sends its position. Switches send nothing, but parameters that follow them, and calculations, take their state. A switch closed at startup does not select its scene.
+- A button of a group in `[selectors]` selects its position when it turns on; the last one pressed decides. The group reports changes only. The scene and the parameters that follow it are updated before the flows run for the same event, and each flow runs in its usual order. A switch closed at startup gives its position to the parameters only.
 - Debounce: a switch change is sent at once, further changes are ignored for `debounce_ms`, then the current state is sent if it differs.
 - A switch is closed = 1, open = 0 for `range` and `to_cc`.
 - The `panic` switch triggers panic when it closes, then its flows run as usual.
