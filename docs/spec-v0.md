@@ -64,7 +64,7 @@ A patch name contains letters, digits, `-` and `_`. `thru`, `set_channel`, `to_c
 - `[params]`: `<name> = { type = "<type>", default = <value> }`. Types: `unipolar` 0..1, `bipolar` -1..1, `channel` 1..16, `note` and `cc` 0..127, `semitones` -127..127, `intervals`, and `selector`, which has `options`, a list of 1 to 128 values, and whose value is a position in it, from 0. `unipolar`, `bipolar` and `selector` must have a `default`; a route must give a value to parameters without one.
 - `[[flows]]`: `from` (an input of the patch), optional `through` (node list) and `to` (an output of the patch).
 
-In a node, `"$name"` stands for the value of a parameter of the type the key takes. It can replace `channel`, `note`, `first`, `below`, `root`, `cc`, `velocity`, `semitones` and `intervals`, and elements of `channels`, of `except_cc`, of the `cc` list and of `out`. Every option of a selector must fit.
+In a node, `"$name"` stands for the value of a parameter of the type the key takes. It can replace `channel`, `note`, `first`, `below`, `root`, `cc`, `velocity`, `semitones` and `intervals`, and elements of `channels`, of `except_channels`, of `except_cc`, of the `cc` list and of `out`. Every option of a selector must fit.
 
 Every input and output that is not optional must be connected. Flows with an unconnected end are ignored, but a route needs at least one flow. An input, output or parameter that no flow uses gives a warning.
 
@@ -78,7 +78,7 @@ Only `filter` drops by choice.
 
 | Node | Parameters | Behaviour |
 |---|---|---|
-| `filter` | `type` (one of note, cc, pitchbend, program, aftertouch), `channels` list (default: all), `cc` list (default: all, needs `type = "cc"`), `except_cc` list (not with `cc` nor another `type`); at least one | keeps channel messages that match every parameter; drops everything else, SysEx and real-time included. `except_cc` drops these CCs; alone, it lets everything else through |
+| `filter` | `type` (note, cc, pitchbend, program, aftertouch, clock or sysex; one or a list), `channels` list, `cc` list (needs cc in `type`), and the same with `except_`: `except_type`, `except_channels`, `except_cc`; at least one, and not a key with its `except_` | keeps the messages that match every key without `except_` and none of the others. `cc` and `except_cc` only concern CCs. `channels` drops the messages without a channel, unless `type` names them. `clock` is clock, start, continue, stop and song position. The other system messages have no type: `type` drops them |
 | `set_channel` | `channel` 1..16 | changes channel messages only |
 | `range` | `out = [min, max]`, usually within 0..1, or -1..1 for a bipolar value | maps a unipolar or on/off value to a unipolar value, and a bipolar value to a bipolar one, whose centre stays 0; `min` may be larger than `max` |
 | `curve` | `in` and `out`, lists of 2 to 16 numbers, optional `as` | maps a unipolar, on/off or bipolar value through points joined by straight lines. `in` goes from 0 (-1 for a bipolar value) to 1, strictly increasing. The type is kept, unless `as` is `unipolar` or `bipolar` |

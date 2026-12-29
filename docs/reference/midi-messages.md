@@ -34,7 +34,7 @@ In the status byte, `n` is the channel. A CC, a channel pressure, a pitch bend a
 | Pitch Bend | `En` | position | -8192..8191 | `bipolar` | -1.0..1.0 | 14 bits; sent as 0..16383, 8192 being the centre |
 
 ## System messages
-They have no channel and no type. Routes pass them on, unless they have a `filter` that keeps something else.
+They have no channel, and give no value to a control. Routes pass them on, unless they have a [`filter`](../nodes/filter.md) that keeps something else, or drops `clock` or `sysex`.
 
 | Message | Status | Passed on |
 |---|---|---|

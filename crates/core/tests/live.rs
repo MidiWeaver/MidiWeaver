@@ -68,6 +68,19 @@ through = [{ node = "scale", root = "$root", intervals = "$scale" }]
 to = "out"
 "#;
 
+const DRUMS: &str = r#"
+[inputs]
+keys = "midi"
+[outputs]
+out = "midi"
+[params]
+drums = { type = "selector", options = [1, 10], default = 1 }
+[[flows]]
+from = "keys"
+through = [{ node = "filter", except_channels = ["$drums"] }]
+to = "out"
+"#;
+
 const FORCE: &str = r#"
 [inputs]
 keys = "midi"
@@ -152,6 +165,7 @@ fn write(name: &str, setup: &str) -> PathBuf {
         ("split", SPLIT),
         ("force", FORCE),
         ("tune", TUNE),
+        ("drums", DRUMS),
         ("hit", HIT),
         ("fade", FADE),
         ("width", WIDTH),
@@ -500,6 +514,21 @@ fn a_held_key_stays_in_its_scale() {
         play("keys", note_off(1, 59, 0)),
         vec![note_off(1, 60, 0); 3]
     );
+}
+
+#[test]
+fn a_held_key_is_released_after_its_channel_is_dropped() {
+    let mut router = router("drums", &route("drums", "keys", "drums = \"part\""));
+    let mut play = |from, message| handle(&mut router, from, &message);
+
+    assert_eq!(play("keys", note_on(10, 36, 90)), []);
+    assert_eq!(play("keys", note_on(1, 60, 90)), [note_on(1, 60, 90)]);
+    // Channel 1 is now the one to drop.
+    assert_eq!(play("desk", cc(1, 2, 127)), []);
+    assert_eq!(play("desk", cc(1, 2, 0)), []);
+    assert_eq!(play("keys", note_on(1, 62, 90)), []);
+    assert_eq!(play("keys", note_off(1, 60, 0)), [note_off(1, 60, 0)]);
+    assert_eq!(play("keys", note_on(10, 36, 90)), [note_on(10, 36, 90)]);
 }
 
 #[test]

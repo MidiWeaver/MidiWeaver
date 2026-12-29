@@ -73,4 +73,4 @@ to = "out"
 - Two keys may play the same note, such as C and C♯ in C major. It sounds until the last one is released.
 - If the scale follows a control, a held key keeps its note until it is released, and so does its polyphonic aftertouch. The next key takes the new scale.
 - The pitch wheel still goes between the notes of the scale.
-- Notes are moved on every channel. A drum machine would play other sounds: use a [`filter`](filter.md) before, and another flow for the drums.
+- Notes are moved on every channel. A drum machine would play other sounds: use a [`filter`](filter.md) with `except_channels = [10]` before, and another flow for the drums.

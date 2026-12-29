@@ -2,8 +2,10 @@
 
 use std::borrow::Cow;
 
-use crate::config::{CurveType, Degrees, MessageType, Node, Operand, Operation, Outside};
-use crate::midi::Message;
+use crate::config::{
+    CurveType, Degrees, MessageType, Node, Operand, Operation, Outside, Selection,
+};
+use crate::midi::{Message, RealTime};
 
 /// What travels between two nodes.
 #[derive(Debug)]
@@ -42,16 +44,8 @@ impl Signal<'_> {
 /// passes unchanged. Does not allocate: only channel messages are copied.
 pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Signal<'a>)) {
     match node {
-        Node::Filter {
-            message,
-            channels,
-            cc,
-            except_cc,
-        } => match signal {
-            Signal::Midi(midi) if is_one_of(except_cc.as_deref(), &midi) => {}
-            // `except_cc` alone lets the rest through.
-            _ if message.is_none() && channels.is_none() && cc.is_none() => next(signal),
-            Signal::Midi(midi) if !keeps(*message, channels.as_deref(), cc.as_deref(), &midi) => {}
+        Node::Filter { keep, except } => match signal {
+            Signal::Midi(midi) if !keeps(keep, &midi) || drops(except, &midi) => {}
             _ => next(signal),
         },
         Node::SetChannel { channel: new } => match signal {
@@ -344,37 +338,64 @@ fn chord<'a>(intervals: &[i8], message: Cow<'a, Message>, next: &mut dyn FnMut(C
     }
 }
 
-fn is_one_of(numbers: Option<&[u8]>, message: &Message) -> bool {
-    numbers.is_some_and(|numbers| {
-        matches!(message, Message::ControlChange { number, .. } if numbers.contains(number))
+/// `None` for what a filter cannot name.
+const fn type_of(message: &Message) -> Option<MessageType> {
+    Some(match message {
+        Message::NoteOn { .. } | Message::NoteOff { .. } => MessageType::Note,
+        Message::ControlChange { .. } => MessageType::Cc,
+        Message::PitchBend { .. } => MessageType::PitchBend,
+        Message::ProgramChange { .. } => MessageType::Program,
+        Message::PolyPressure { .. } | Message::ChannelPressure { .. } => MessageType::Aftertouch,
+        Message::SongPosition { .. }
+        | Message::RealTime(
+            RealTime::Clock | RealTime::Start | RealTime::Continue | RealTime::Stop,
+        ) => MessageType::Clock,
+        Message::SysEx(_) => MessageType::SysEx,
+        Message::TimeCode { .. }
+        | Message::SongSelect { .. }
+        | Message::TuneRequest
+        | Message::RealTime(RealTime::Reset) => return None,
     })
 }
 
-/// A filter keeps only channel messages that match all its parameters.
-fn keeps(
-    kind: Option<MessageType>,
-    channels: Option<&[u8]>,
-    cc: Option<&[u8]>,
-    message: &Message,
-) -> bool {
-    let Some(channel) = message.channel() else {
+fn has_type(types: &[MessageType], message: &Message) -> bool {
+    type_of(message).is_some_and(|kind| types.contains(&kind))
+}
+
+/// Whether a message matches every setting of `keep` that applies to it.
+fn keeps(keep: &Selection, message: &Message) -> bool {
+    if let Some(types) = &keep.types
+        && !has_type(types, message)
+    {
         return false;
-    };
-    let kind_matches = match kind {
-        None => true,
-        Some(MessageType::Note) => {
-            matches!(message, Message::NoteOn { .. } | Message::NoteOff { .. })
+    }
+    if let Some(channels) = &keep.channels
+        && !match message.channel() {
+            Some(channel) => channels.contains(&channel),
+            // Only if its type is asked for.
+            None => keep.types.is_some(),
         }
-        Some(MessageType::Cc) => matches!(message, Message::ControlChange { .. }),
-        Some(MessageType::PitchBend) => matches!(message, Message::PitchBend { .. }),
-        Some(MessageType::Program) => matches!(message, Message::ProgramChange { .. }),
-        Some(MessageType::Aftertouch) => matches!(
-            message,
-            Message::PolyPressure { .. } | Message::ChannelPressure { .. }
-        ),
-    };
-    let cc_matches = cc.is_none() || is_one_of(cc, message);
-    kind_matches && cc_matches && channels.is_none_or(|list| list.contains(&channel))
+    {
+        return false;
+    }
+    match (&keep.cc, message) {
+        (Some(cc), Message::ControlChange { number, .. }) => cc.contains(number),
+        _ => true,
+    }
+}
+
+/// Whether a message matches any setting of `except`.
+fn drops(except: &Selection, message: &Message) -> bool {
+    let holds =
+        |list: &Option<Vec<u8>>, number| list.as_ref().is_some_and(|list| list.contains(&number));
+    except
+        .types
+        .as_ref()
+        .is_some_and(|types| has_type(types, message))
+        || message
+            .channel()
+            .is_some_and(|channel| holds(&except.channels, channel))
+        || matches!(message, Message::ControlChange { number, .. } if holds(&except.cc, *number))
 }
 
 #[cfg(test)]

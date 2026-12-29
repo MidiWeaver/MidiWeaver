@@ -76,13 +76,9 @@ pub struct Operand {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     Filter {
-        message: Option<MessageType>,
-        /// `None` keeps every channel.
-        channels: Option<Vec<u8>>,
-        /// `None` keeps every controller.
-        cc: Option<Vec<u8>>,
-        /// Controllers to drop. Alone, it lets every other message through.
-        except_cc: Option<Vec<u8>>,
+        /// What passes, unless `except` drops it.
+        keep: Selection,
+        except: Selection,
     },
     SetChannel {
         channel: u8,
@@ -154,6 +150,14 @@ pub enum Node {
     },
 }
 
+/// The messages that a filter names. `None` when it does not give the setting.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Selection {
+    pub types: Option<Vec<MessageType>>,
+    pub channels: Option<Vec<u8>>,
+    pub cc: Option<Vec<u8>>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageType {
     Note,
@@ -162,6 +166,25 @@ pub enum MessageType {
     Program,
     /// Channel and polyphonic pressure.
     Aftertouch,
+    /// The tempo, start, stop, and position in the song.
+    Clock,
+    SysEx,
+}
+
+impl MessageType {
+    const NAMES: [(&str, Self); 7] = [
+        ("note", Self::Note),
+        ("cc", Self::Cc),
+        ("pitchbend", Self::PitchBend),
+        ("program", Self::Program),
+        ("aftertouch", Self::Aftertouch),
+        ("clock", Self::Clock),
+        ("sysex", Self::SysEx),
+    ];
+
+    const fn has_channel(self) -> bool {
+        !matches!(self, Self::Clock | Self::SysEx)
+    }
 }
 
 /// A place in a node that a parameter can fill. A number is a position in a
@@ -180,6 +203,7 @@ pub enum Slot {
     Out(usize),
     Channels(usize),
     Ccs(usize),
+    ExceptChannels(usize),
     ExceptCcs(usize),
     /// An input of the patch, never a parameter.
     With(usize),
@@ -201,6 +225,7 @@ impl Slot {
             ("out", Some(i)) => Self::Out(i),
             ("channels", Some(i)) => Self::Channels(i),
             ("cc", Some(i)) => Self::Ccs(i),
+            ("except_channels", Some(i)) => Self::ExceptChannels(i),
             ("except_cc", Some(i)) => Self::ExceptCcs(i),
             _ => return None,
         })
@@ -239,16 +264,39 @@ impl Node {
                 Setting::Id(id),
                 Slot::Channels(i),
                 Self::Filter {
-                    channels: Some(list),
+                    keep:
+                        Selection {
+                            channels: Some(list),
+                            ..
+                        },
                     ..
                 },
             )
-            | (Setting::Id(id), Slot::Ccs(i), Self::Filter { cc: Some(list), .. })
+            | (
+                Setting::Id(id),
+                Slot::Ccs(i),
+                Self::Filter {
+                    keep: Selection { cc: Some(list), .. },
+                    ..
+                },
+            )
+            | (
+                Setting::Id(id),
+                Slot::ExceptChannels(i),
+                Self::Filter {
+                    except:
+                        Selection {
+                            channels: Some(list),
+                            ..
+                        },
+                    ..
+                },
+            )
             | (
                 Setting::Id(id),
                 Slot::ExceptCcs(i),
                 Self::Filter {
-                    except_cc: Some(list),
+                    except: Selection { cc: Some(list), .. },
                     ..
                 },
             ) => list[i] = *id,
@@ -328,15 +376,24 @@ impl Node {
     }
 
     /// The types after this node, which passes what it does not accept.
-    pub(super) const fn output(&self, input: TypeSet) -> TypeSet {
+    pub(super) fn output(&self, input: TypeSet) -> TypeSet {
         let accepted = input.intersection(self.accepts());
         let passed = input.difference(self.accepts());
         let produced = match self {
-            Self::Filter { message, .. } => match message {
-                None => accepted,
-                Some(MessageType::Note) => accepted.intersection(TypeSet::of(&[ValueType::Note])),
-                Some(_) => accepted.intersection(TypeSet::of(&[ValueType::Midi])),
-            },
+            Self::Filter { keep, except } => {
+                let passes = |message| {
+                    keep.types.as_ref().is_none_or(|t| t.contains(&message))
+                        && !except.types.as_ref().is_some_and(|t| t.contains(&message))
+                };
+                let mut left = accepted;
+                if !passes(MessageType::Note) {
+                    left = left.difference(TypeSet::of(&[ValueType::Note]));
+                }
+                if keep.types.as_deref() == Some(&[MessageType::Note]) {
+                    left = left.difference(TypeSet::of(&[ValueType::Midi]));
+                }
+                left
+            }
             Self::SetChannel { .. }
             | Self::Chord { .. }
             | Self::Transpose { .. }
@@ -578,65 +635,111 @@ fn channel(fields: &mut Fields) -> Option<u8> {
 }
 
 fn filter(fields: &mut Fields, span: Range<usize>) -> Option<Node> {
-    let raw_type = fields.optional("type");
-    let raw_channels = fields.optional("channels");
-    let raw_cc = fields.optional("cc");
-    let raw_except = fields.optional("except_cc");
-    if raw_type.is_none() && raw_channels.is_none() && raw_cc.is_none() && raw_except.is_none() {
-        fields.error(span, "needs `type`, `channels`, `cc` or `except_cc`");
-        return None;
-    }
-    let given = (
-        raw_type.is_some(),
-        raw_channels.is_some(),
-        raw_cc.as_ref().map(Spanned::span),
-        raw_except.as_ref().map(Spanned::span),
-    );
-
-    let message = fields.string("type", raw_type).and_then(|text| {
-        let message = match text.get_ref().as_str() {
-            "note" => MessageType::Note,
-            "cc" => MessageType::Cc,
-            "pitchbend" => MessageType::PitchBend,
-            "program" => MessageType::Program,
-            "aftertouch" => MessageType::Aftertouch,
-            other => {
-                let reason = format!(
-                    "unknown type `{other}` (expected note, cc, pitchbend, program or aftertouch)"
-                );
-                fields.error(text.span(), reason);
-                return None;
-            }
+    let mut selection = |types, channels, cc| {
+        let spans = [types, channels, cc].map(|key| fields.span_of(key));
+        let raw = [types, channels, cc].map(|key| fields.optional(key));
+        let [raw_types, raw_channels, raw_cc] = raw;
+        let selection = Selection {
+            types: message_types(fields, types, raw_types),
+            channels: fields.integers(channels, raw_channels, 1..=16),
+            cc: fields.integers(cc, raw_cc, 0..=127),
         };
-        Some(message)
-    });
-    let channels = fields.integers("channels", raw_channels, 1..=16);
-    let cc = fields.integers("cc", raw_cc, 0..=127);
-    let except_cc = fields.integers("except_cc", raw_except, 0..=127);
+        let valid = [
+            selection.types.is_some(),
+            selection.channels.is_some(),
+            selection.cc.is_some(),
+        ] == spans.each_ref().map(Option::is_some);
+        (selection, spans, valid)
+    };
+    let (keep, kept, keep_valid) = selection("type", "channels", "cc");
+    let (except, dropped, except_valid) = selection("except_type", "except_channels", "except_cc");
+    if kept.iter().chain(&dropped).all(Option::is_none) {
+        let reason =
+            "needs `type`, `channels`, `cc`, `except_type`, `except_channels` or `except_cc`";
+        fields.error(span, reason);
+        return None;
+    }
+    if !keep_valid || !except_valid {
+        return None;
+    }
 
-    if let Some(cc_span) = given.2.clone()
-        && (!given.0 || message.is_some_and(|m| m != MessageType::Cc))
+    // Each setting must have an effect.
+    let [kept_type, kept_channels, kept_cc] = kept;
+    let [except_type, except_channels, except_cc] = dropped;
+    for (key, kept, except) in [
+        ("type", &kept_type, &except_type),
+        ("channels", &kept_channels, &except_channels),
+        ("cc", &kept_cc, &except_cc),
+    ] {
+        if let (Some(_), Some(except)) = (kept, except) {
+            let reason = format!("`{key}` and `except_{key}` cannot be used together");
+            fields.error(except.clone(), reason);
+            return None;
+        }
+    }
+    let types = keep.types.as_deref();
+    if let Some(cc) = kept_cc
+        && !types.is_some_and(|types| types.contains(&MessageType::Cc))
     {
-        fields.error(cc_span, "`cc` needs `type = \"cc\"`");
+        fields.error(cc, "`cc` needs \"cc\" in `type`");
         return None;
     }
-    if let Some(except_span) = given.3.clone()
-        && (given.2.is_some() || message.is_some_and(|m| m != MessageType::Cc))
+    if let Some(cc) = except_cc {
+        let dropped = except.types.as_deref().unwrap_or_default();
+        if dropped.contains(&MessageType::Cc) {
+            fields.error(cc, "`except_type` already drops every CC");
+            return None;
+        }
+        if types.is_some_and(|types| !types.contains(&MessageType::Cc)) {
+            fields.error(cc, "`type` already drops every CC");
+            return None;
+        }
+    }
+    if let Some((key, channels)) = kept_channels
+        .map(|span| ("channels", span))
+        .or(except_channels.map(|span| ("except_channels", span)))
+        && types.is_some_and(|types| !types.iter().any(|t| t.has_channel()))
     {
-        let reason = "`except_cc` cannot be used with `cc` or with a `type` other than \"cc\"";
-        fields.error(except_span, reason);
+        let reason = format!("`{key}` has no effect: clock and sysex have no channel");
+        fields.error(channels, reason);
         return None;
     }
-    let valid = message.is_some() == given.0
-        && channels.is_some() == given.1
-        && cc.is_some() == given.2.is_some()
-        && except_cc.is_some() == given.3.is_some();
-    valid.then_some(Node::Filter {
-        message,
-        channels,
-        cc,
-        except_cc,
-    })
+    Some(Node::Filter { keep, except })
+}
+
+/// One type or a list of them.
+fn message_types(
+    fields: &mut Fields,
+    key: &str,
+    value: Option<Spanned<Value>>,
+) -> Option<Vec<MessageType>> {
+    let value = value?;
+    let span = value.span();
+    let texts = match value.get_ref() {
+        Value::Array(items) => items.iter().map(Value::as_str).collect(),
+        one => one.as_str().map(|text| vec![text]),
+    };
+    let Some(texts) = texts.filter(|texts| !texts.is_empty()) else {
+        fields.error(span, format!("`{key}` must be a type or a list of types"));
+        return None;
+    };
+    let mut types = Vec::new();
+    for text in texts {
+        let found = MessageType::NAMES.iter().find(|(name, _)| *name == text);
+        let reason = match found {
+            Some((_, found)) if !types.contains(found) => {
+                types.push(*found);
+                continue;
+            }
+            Some(_) => format!("`{key}` contains `{text}` twice"),
+            None => format!(
+                "unknown type `{text}` (expected note, cc, pitchbend, program, aftertouch, clock or sysex)"
+            ),
+        };
+        fields.error(span, reason);
+        return None;
+    }
+    Some(types)
 }
 
 fn range(fields: &mut Fields) -> Option<[f64; 2]> {

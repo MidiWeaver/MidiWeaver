@@ -90,7 +90,7 @@ channel = 1
 - `aftertouch` is the pressure of the whole channel. The pressure of each key (polyphonic) cannot be a control.
 - `program` gives its own number as the position: program 2 is position 2, counting from 0. A program beyond the last position does nothing.
 - `on_off` and `selector` report changes only.
-- The message also stays in the messages of its device.
+- The message also stays in the messages of its device. To leave it out, use [`filter`](../nodes/filter.md) with `except_type`.
 
 ### type = "adc"
 A potentiometer. See [MCP3008](../hardware/mcp3008.md).
