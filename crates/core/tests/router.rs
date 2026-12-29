@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use midiweaver_core::config::{self, MessageType, Node};
+use midiweaver_core::config::{self, Degrees, MessageType, Node, Outside};
 use midiweaver_core::midi::{Message, RealTime};
 use midiweaver_core::router::Router;
 
@@ -243,6 +243,83 @@ fn velocity_changes_how_hard_notes_are_played() {
     for message in samples(1) {
         if !matches!(message, Message::NoteOn { .. }) {
             assert_eq!(through(vec![half.clone()], &message), Some(message));
+        }
+    }
+}
+
+#[test]
+fn scale_keeps_notes_in_the_scale() {
+    let scale = |root, intervals: &[i8], outside| {
+        vec![Node::Scale {
+            root,
+            degrees: Degrees::new(intervals),
+            outside,
+        }]
+    };
+    let messages = |note| {
+        [
+            Message::NoteOn {
+                channel: 2,
+                note,
+                velocity: 90,
+            },
+            Message::NoteOff {
+                channel: 2,
+                note,
+                velocity: 5,
+            },
+            Message::PolyPressure {
+                channel: 2,
+                note,
+                value: 70,
+            },
+        ]
+    };
+    let major = [0, 2, 4, 5, 7, 9, 11];
+    let pentatonic = [0, 3, 5, 7, 10];
+    for (root, intervals, note, moved) in [
+        // C major: a sharp is as near to both sides, and goes down.
+        (60, &major[..], 60, 60),
+        (60, &major, 61, 60),
+        (60, &major, 66, 65),
+        (60, &major, 71, 71),
+        // Only the name of the root counts.
+        (0, &major, 61, 60),
+        (120, &major, 61, 60),
+        // D major
+        (62, &major, 60, 59),
+        (62, &major, 61, 61),
+        // A minor pentatonic: B is nearer to C than to A.
+        (69, &pentatonic, 71, 72),
+        (69, &pentatonic, 70, 69),
+        // No note below or above: the other side.
+        (1, &[0], 0, 1),
+        (0, &[0], 127, 120),
+        (0, &[11], 5, 11),
+        // Any octave of an interval is the same.
+        (60, &[-1, 14], 62, 62),
+        (60, &[-1, 14], 59, 59),
+    ] {
+        for (message, moved) in messages(note).into_iter().zip(messages(moved)) {
+            let dropped = (message == moved).then(|| message.clone());
+            assert_eq!(
+                through(scale(root, intervals, Outside::Move), &message),
+                Some(moved),
+                "{root} {intervals:?} {note}"
+            );
+            assert_eq!(
+                through(scale(root, intervals, Outside::Drop), &message),
+                dropped
+            );
+        }
+    }
+    for message in samples(1) {
+        if !matches!(
+            message,
+            Message::NoteOn { .. } | Message::NoteOff { .. } | Message::PolyPressure { .. }
+        ) {
+            let kept = through(scale(60, &[1], Outside::Drop), &message);
+            assert_eq!(kept, Some(message));
         }
     }
 }

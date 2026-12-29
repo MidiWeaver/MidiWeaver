@@ -9,6 +9,7 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`chord`](chord.md) | plays several notes for each note | notes | notes |
 | [`transpose`](transpose.md) | moves notes up or down | `midi` | `midi` |
 | [`split`](split.md) | keeps the keys of one zone of the keyboard | `midi` | `midi` |
+| [`scale`](scale.md) | keeps notes in a scale | `midi` | `midi` |
 | [`velocity`](velocity.md) | changes how hard notes are played | notes | notes |
 | [`range`](range.md) | narrows, stretches or reverses a movement | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` for a `bipolar` |
 | [`curve`](curve.md) | follows points: other response, neutral zone, change of type | `unipolar`, `on_off`, `bipolar` | the type received, or `as` |

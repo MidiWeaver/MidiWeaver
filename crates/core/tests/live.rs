@@ -54,6 +54,20 @@ through = [{ node = "transpose", semitones = "$octave" }, { node = "transpose", 
 to = "out"
 "#;
 
+const TUNE: &str = r#"
+[inputs]
+keys = "midi"
+[outputs]
+out = "midi"
+[params]
+root = { type = "selector", options = [60, 62], default = 0 }
+scale = { type = "selector", options = [[0, 2, 4, 5, 7, 9, 11], [0, 3, 5, 7, 10]], default = 0 }
+[[flows]]
+from = "keys"
+through = [{ node = "scale", root = "$root", intervals = "$scale" }]
+to = "out"
+"#;
+
 const FORCE: &str = r#"
 [inputs]
 keys = "midi"
@@ -137,6 +151,7 @@ fn write(name: &str, setup: &str) -> PathBuf {
         ("shift", SHIFT),
         ("split", SPLIT),
         ("force", FORCE),
+        ("tune", TUNE),
         ("hit", HIT),
         ("fade", FADE),
         ("width", WIDTH),
@@ -454,6 +469,37 @@ fn a_knob_sets_how_hard_the_next_notes_are_played() {
     // The velocity of the release is not changed.
     assert_eq!(play("keys", note_off(1, 60, 70)), [note_off(1, 60, 70)]);
     assert_eq!(play("keys", note_off(1, 62, 70)), [note_off(1, 62, 70)]);
+}
+
+#[test]
+fn a_held_key_stays_in_its_scale() {
+    let setup = route("tune", "keys", "root = \"part\", scale = \"kind\"");
+    let mut router = router("tune", &setup);
+    let pressure = |note, value| Message::PolyPressure {
+        channel: 1,
+        note,
+        value,
+    };
+    let mut play = |from, message| handle(&mut router, from, &message);
+
+    // C major. Both keys play the same note, which the last one releases.
+    assert_eq!(play("keys", note_on(1, 64, 90)), [note_on(1, 64, 90)]);
+    assert_eq!(play("keys", note_on(1, 60, 90)), [note_on(1, 60, 90)]);
+    assert_eq!(play("keys", note_on(1, 61, 90)), [note_on(1, 60, 90)]);
+    assert_eq!(play("keys", note_off(1, 60, 0)), []);
+    // D minor pentatonic
+    assert_eq!(play("desk", cc(1, 1, 127)), []);
+    assert_eq!(play("desk", cc(1, 2, 127)), []);
+    assert_eq!(play("keys", pressure(64, 20)), [pressure(64, 20)]);
+    assert_eq!(play("keys", note_on(1, 66, 90)), [note_on(1, 65, 90)]);
+    assert_eq!(play("keys", note_on(1, 59, 90)), [note_on(1, 60, 90)]);
+    assert_eq!(play("keys", note_off(1, 64, 0)), [note_off(1, 64, 0)]);
+    // A note off for each of the three note ons.
+    assert_eq!(play("keys", note_off(1, 61, 0)), []);
+    assert_eq!(
+        play("keys", note_off(1, 59, 0)),
+        vec![note_off(1, 60, 0); 3]
+    );
 }
 
 #[test]
