@@ -18,6 +18,16 @@ The first explains mistakes, with the file and the line. The second prints every
 - `run` says that it is waiting for it: compare `device` with the names printed by `midiweaver ports`. It is connected as soon as it appears.
 - `run` says that several ports match: write a longer part of the name, or [add a `usb_` key](../hardware/usb-midi.md#devices-with-the-same-name).
 
+## A DIN output is silent
+`run --log-events` prints `out` lines, but the device receives nothing:
+
+- Check the wiring of the [socket](../hardware/midi-din-out.md#wiring), pins 4 and 5 first: they are easily swapped.
+- The cable must go to the MIDI **IN** of the device.
+- Run `cat /proc/cmdline`: it must not contain `console=ttyAMA0`. Otherwise, the Pi sends its own text to the socket: [turn the login shell off](../hardware/midi-din-out.md#enable-the-serial-port).
+- On Pi 3, 3+ and 4, run `ls -l /dev/serial0`: it must lead to `ttyAMA0`. Otherwise, `disable-bt` is missing.
+
+`run` says that `/dev/ttyAMA0` does not exist, or cannot be used: go through [the same steps](../hardware/midi-din-out.md#enable-the-serial-port) again.
+
 ## Which CC does my knob send?
 Take the name of the device from `aconnect -l`, then turn the knob:
 

@@ -120,7 +120,17 @@ A switch or a button. Gives an `on_off`, on when closed. See [MCP23017](../hardw
 All the switches of a chip share the same `interrupt`; two chips cannot.
 
 ## Outputs: `[outputs.<name>]`
-`type = "midi"`, with the same keys as a MIDI input.
+### type = "midi"
+A MIDI device, with the same keys as a [MIDI input](#type--midi).
+
+### type = "midi_din"
+A MIDI OUT socket wired to the Pi. See [MIDI DIN output](../hardware/midi-din-out.md).
+
+| Key | Values | Default |
+|---|---|---|
+| `port` | a serial port, such as `"ttyAMA0"` | `"ttyAMA0"` |
+
+Two outputs cannot use the same port.
 
 ## Panic
 `panic = "<name of a switch>"`, at the top of the file, before any `[...]`. Closing this switch releases every note.

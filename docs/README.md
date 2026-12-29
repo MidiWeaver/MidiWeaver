@@ -18,6 +18,7 @@ You describe this in a few text files, without programming.
 ## Guides
 - [Change a setting while playing](guides/live-control.md)
 - [Use scenes](guides/scenes.md)
+- [Send to Ableton Live](guides/ableton-live.md)
 - [Solve a problem](guides/troubleshooting.md)
 
 ## Reference
@@ -32,6 +33,7 @@ You describe this in a few text files, without programming.
 ## Hardware
 - [Overview](hardware/README.md): what is supported, on which Pi
 - [USB MIDI devices](hardware/usb-midi.md)
+- [MIDI DIN output](hardware/midi-din-out.md)
 - [Potentiometers, with an MCP3008](hardware/mcp3008.md)
 - [Switches, with an MCP23017](hardware/mcp23017.md)
 

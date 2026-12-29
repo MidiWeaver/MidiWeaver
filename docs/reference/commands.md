@@ -10,7 +10,7 @@
 A folder holds [`hardware.toml`](hardware-toml.md), [`setup.toml`](setup-toml.md) and, if needed, a `patches` folder.
 
 ## ports
-*Inputs* are devices that send MIDI, *outputs* those that receive it. A device can be in both lists and have several ports. `Midi Through` is a virtual port of Linux. The `usb_` lines are explained in [Devices with the same name](../hardware/usb-midi.md#devices-with-the-same-name).
+*Inputs* are devices that send MIDI, *outputs* those that receive it. A device can be in both lists and have several ports. `Midi Through` is a virtual port of Linux. A [DIN output](../hardware/midi-din-out.md) is not listed. The `usb_` lines are explained in [Devices with the same name](../hardware/usb-midi.md#devices-with-the-same-name).
 
 ## check
 Prints each problem with its file, line and reason:

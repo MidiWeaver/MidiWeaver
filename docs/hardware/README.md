@@ -5,12 +5,13 @@
 | Component | For | Connects by |
 |---|---|---|
 | [USB MIDI devices](usb-midi.md) | keyboards, controllers, synthesizers | USB |
+| [MIDI DIN output](midi-din-out.md) | a synthesizer, a drum machine or a computer | serial port |
 | [MCP3008](mcp3008.md) | up to 8 potentiometers | SPI |
 | [MCP23017](mcp23017.md) | up to 14 switches | I2C |
 
 MidiWeaver supports the Raspberry Pi 3, 3+, 4 and 5, with Raspberry Pi OS 64-bit (Bookworm or later). The 40-pin header and the pins used are the same on all of them.
 
-The MCP3008 and the MCP23017 are independent: build one, the other or both. Each has its own [KiCad schematic](../../hardware/README.md).
+The DIN output, the MCP3008 and the MCP23017 are independent: build those you need. Each has its own [KiCad schematic](../../hardware/README.md).
 
 ## Before wiring
 - Power the Pi off.
@@ -21,4 +22,4 @@ The MCP3008 and the MCP23017 are independent: build one, the other or both. Each
 In the wiring tables, numbers in parentheses are physical pins, of the DIP package or of the Pi header.
 
 ## Not supported yet
-MIDI sockets (DIN) wired to the Pi, encoders, screens and LEDs. For DIN devices, use a USB-to-MIDI interface.
+MIDI IN sockets (DIN) wired to the Pi, encoders, screens and LEDs. To receive from a DIN device, use a USB-to-MIDI interface.
