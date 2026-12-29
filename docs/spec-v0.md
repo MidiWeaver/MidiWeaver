@@ -29,7 +29,7 @@ An unknown key, node or input name is an error.
 `[inputs.<name>]` with `type`:
 - `midi`: `device`, a case-insensitive part of the ALSA port name (without its `client:port` numbers). Optional `usb_id` ("vendor:product"), `usb_serial` and `usb_path`, which `midiweaver ports` prints; every key given must match. A port whose whole name equals `device` wins over partial matches. If several ports still match, it is an error that lists them.
 - `adc`: `chip = "mcp3008"`, `bus = "spi0.0"`, `channel` 0..7, optional `deadband` (raw units, default 4), optional `as`: `numeric` (default) or `selector`.
-- `cc`: one CC of a MIDI input. `source` (the name of a `midi` input), `channel`, `cc`, optional `as`: `numeric` (default), `bipolar`, `on_off` or `selector`. The CC also remains in the messages of its source.
+- `cc`: one CC of a MIDI input. `source` (the name of a `midi` input), `channel`, `cc`, optional `as`: `numeric`, `bipolar`, `on_off` or `selector`. Its default depends on the CC ([midi-messages.md](midi-messages.md#control-changes)); a few CCs have none and need `as`. The CC also remains in the messages of its source.
 - `switch`: `chip = "mcp23017"`, `bus = "i2c-1"`, `address` (default 0x20), `pin` GPA0..GPA6 or GPB0..GPB6, `interrupt` GPIO0..GPIO27 (the Pi GPIO wired to INTA, which also signals port B), optional `debounce_ms` (default 10). All switches of a chip share the same `interrupt`; two chips cannot. Active low with internal pull-up.
 
 `[outputs.<name>]`: `type = "midi"`, `device`. Outputs identify their port with the same keys as `midi` inputs.

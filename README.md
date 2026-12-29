@@ -6,6 +6,7 @@ MidiWeaver combines and transforms incoming MIDI streams and physical inputs (GP
 
 - Design: [docs/design.md](docs/design.md)
 - Setups, routes and reusable patches: [docs/patches.md](docs/patches.md)
+- MIDI messages and CCs, with their types: [docs/midi-messages.md](docs/midi-messages.md)
 - First milestone: [docs/spec-v0.md](docs/spec-v0.md)
 - Wiring: [docs/hardware.md](docs/hardware.md)
 - USB MIDI devices: [docs/midi-usb.md](docs/midi-usb.md)

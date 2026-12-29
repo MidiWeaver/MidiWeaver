@@ -390,6 +390,8 @@ enum Found {
     Unknown,
     /// `None` when its type is not known, because its definition is wrong.
     Known(Option<PortType>),
+    /// A CC, whose type can be chosen.
+    Cc(PortType),
     /// A potentiometer declared as a selector.
     AdcSelector,
 }
@@ -403,7 +405,10 @@ fn find_input(names: Option<&Names>, name: &str) -> Found {
         Some(Some(Input::Adc { selector: true, .. })) => Found::AdcSelector,
         Some(input) => {
             let types = input.as_ref().map(Input::produces);
-            Found::Known(types.and_then(PortType::of))
+            match (input, types.and_then(PortType::of)) {
+                (Some(Input::Cc { .. }), Some(kind)) => Found::Cc(kind),
+                (_, kind) => Found::Known(kind),
+            }
         }
     }
 }
@@ -538,7 +543,8 @@ impl Ends<'_> {
     }
 }
 
-/// Whether what `hardware.toml` says of `source` fits `owner`, which expects a type and a number of positions.
+/// Whether what `hardware.toml` says of `source` fits `owner`, which expects
+/// a type and a number of positions.
 fn check_source(
     owner: &str,
     (expected, positions): (PortType, Option<u8>),
@@ -553,14 +559,18 @@ fn check_source(
             return;
         }
         Found::Known(None) => return,
-        Found::Known(Some(kind)) => kind,
+        Found::Known(Some(kind)) | Found::Cc(kind) => kind,
         Found::AdcSelector => PortType::Selector,
     };
     if !expected.accepts(kind) {
         let reason = format!(
-            "{owner} expects {}, but `{source}` is {}",
+            "{owner} expects {}, but `{source}` is {}{}",
             expected.name(),
-            kind.name()
+            kind.name(),
+            match found {
+                Found::Cc(_) if expected != PortType::Midi => ": `as` in hardware.toml changes it",
+                _ => "",
+            }
         );
         problems.add(span, reason);
     } else if let Found::AdcSelector = found

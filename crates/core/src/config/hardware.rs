@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use toml::Spanned;
 
+use super::controllers::default_reads;
 use super::fields::{Fields, Problems, RawTable};
 use crate::value::{TypeSet, ValueType};
 
@@ -53,6 +54,17 @@ pub enum Reads {
     Bipolar,
     OnOff,
     Selector,
+}
+
+impl Reads {
+    pub(super) const fn name(self) -> &'static str {
+        match self {
+            Self::Numeric => "numeric",
+            Self::Bipolar => "bipolar",
+            Self::OnOff => "on_off",
+            Self::Selector => "selector",
+        }
+    }
 }
 
 impl Input {
@@ -316,7 +328,8 @@ fn adc(fields: &mut Fields) -> Option<Input> {
     let deadband = fields.optional("deadband");
     let has_deadband = deadband.is_some();
     let deadband = fields.integer("deadband", deadband, 0..=1023);
-    let reads = reads(fields, &[Reads::Numeric, Reads::Selector]);
+    let reads = reads(fields, &[Reads::Numeric, Reads::Selector])
+        .map(|reads| reads.unwrap_or(Reads::Numeric));
     chip?;
     Some(Input::Adc {
         bus: bus?,
@@ -335,6 +348,7 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
     let channel = fields.required("channel");
     let channel = fields.integer("channel", channel, 1..=16);
     let number = fields.required("cc");
+    let number_span = number.as_ref().map(Spanned::span);
     let number = fields.integer("cc", number, 0..=127);
     let reads = reads(
         fields,
@@ -344,36 +358,44 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
             Reads::OnOff,
             Reads::Selector,
         ],
-    );
+    )?;
+    let reads = match reads {
+        Some(reads) => reads,
+        None => match default_reads(number?) {
+            Ok(reads) => reads,
+            Err(name) => {
+                let reason = format!(
+                    "CC {} ({name}) is not the position of a control: say how to read it with `as`",
+                    number?
+                );
+                fields.error(number_span?, reason);
+                return None;
+            }
+        },
+    };
     Some(Input::Cc {
         source: source?.into_inner(),
         channel: channel?,
         number: number?,
-        reads: reads?,
+        reads,
     })
 }
 
-/// The optional key `as`.
-fn reads(fields: &mut Fields, allowed: &[Reads]) -> Option<Reads> {
-    let name = |reads: Reads| match reads {
-        Reads::Numeric => "numeric",
-        Reads::Bipolar => "bipolar",
-        Reads::OnOff => "on_off",
-        Reads::Selector => "selector",
-    };
+/// The optional key `as`. The outer `None` means it is wrong.
+fn reads(fields: &mut Fields, allowed: &[Reads]) -> Option<Option<Reads>> {
     let Some(value) = fields.optional("as") else {
-        return Some(Reads::Numeric);
+        return Some(None);
     };
     let text = fields.string("as", Some(value))?;
     let found = allowed
         .iter()
         .copied()
-        .find(|reads| name(*reads) == text.get_ref());
+        .find(|reads| reads.name() == text.get_ref());
     if found.is_none() {
-        let names: Vec<_> = allowed.iter().map(|reads| name(*reads)).collect();
+        let names: Vec<_> = allowed.iter().map(|reads| reads.name()).collect();
         fields.error(text.span(), format!("`as` must be {}", names.join(" or ")));
     }
-    found
+    found.map(Some)
 }
 
 fn switch(fields: &mut Fields, chips: &mut Vec<SwitchChip>) -> Option<Input> {

@@ -182,7 +182,7 @@ A knob on a MIDI controller can do the same job as a potentiometer wired to the 
 | `on_off` | on from 64 | pedal, button |
 | `selector` | equal zones, as many as the patch asks for | choosing a sound or a chord |
 
-Without `as`, a CC is `numeric`. `relative`, for encoders, will come later: brands encode it in different ways.
+`as` is optional: each CC has a default type, which suits its MIDI meaning. The sustain pedal (CC 64) is `on_off`, pan (CC 10) is `bipolar`, and most others are `numeric`. [midi-messages.md](midi-messages.md#control-changes) lists them all. Write `as` when your controller uses the number for something else, such as a fader that sends CC 64. `relative`, for encoders, will come later: brands encode it in different ways.
 
 A named control can be used in two ways. To tell them apart, ask: **if I turn the knob without playing anything, is a message sent?**
 

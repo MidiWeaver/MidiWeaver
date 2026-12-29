@@ -43,7 +43,7 @@ midiweaver run ~/merge --log-events
 - Potentiometers and switches: see [hardware.md](hardware.md).
 
 ## Use a knob or a button
-A knob, fader or button that sends a CC can be named in `hardware.toml` and used like a wired one. `aseqdump` shows its channel and number; it counts channels from 0, MidiWeaver from 1. The example `04-controls` shows a knob, a button and a program selector; [patches.md](patches.md#using-a-cc-as-a-control) explains the choices.
+A knob, fader or button that sends a CC can be named in `hardware.toml` and used like a wired one. `aseqdump` shows its channel and number; it counts channels from 0, MidiWeaver from 1. Its number gives it a default type ([midi-messages.md](midi-messages.md#control-changes)); if it does not suit your knob or button, add `as`. The example `04-controls` shows a knob, a button and a program selector; [patches.md](patches.md#using-a-cc-as-a-control) explains the choices.
 
 ## Devices with the same name
 Under each port of a USB device, `midiweaver ports` prints lines such as these (values made up):
