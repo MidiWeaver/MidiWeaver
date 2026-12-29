@@ -21,9 +21,10 @@ channel = 1
 program = 4
 cc = { 10 = 0.0, 91 = 0.2 }         # pan to the centre, a little reverb
 
-# The values have the type of their CC: bank 0/2, pan to the left, reverb.
+# The bank as in most manuals: MSB, then LSB. Then pan to the left, more reverb.
 [[scenes.chorus.send]]
 to = "synth"
 channel = 1
+bank = [0, 2]
 program = 48
-cc = { 0 = 0, 32 = 2, 10 = -0.5, 91 = 0.6 }
+cc = { 10 = -0.5, 91 = 0.6 }

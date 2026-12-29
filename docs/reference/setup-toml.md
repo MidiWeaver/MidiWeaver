@@ -62,16 +62,18 @@ cc = { 91 = 0.3 }
 [[scenes.chorus.send]]
 to = "synth"
 channel = 1
+bank = [63, 2]
 program = 12
-cc = { 0 = 63, 32 = 2, 7 = 0.8 }
+cc = { 7 = 0.8 }
 ```
 
 | Key | Value | Required |
 |---|---|---|
 | `to` | an output or a list of outputs | yes |
 | `channel` | 1..16 | yes |
-| `program` | 0..127, counting from 0 | one of the two |
-| `cc` | a table from CC numbers to values | one of the two |
+| `bank` | 0..16383, or a pair such as `[63, 2]`, as in [`to_program`](../nodes/to_program.md#banks) | at least one of the three |
+| `program` | 0..127, counting from 0 | |
+| `cc` | a table from CC numbers to values | |
 
 Each CC takes a value of its [default type](midi-messages.md#control-changes):
 
@@ -80,12 +82,12 @@ Each CC takes a value of its [default type](midi-messages.md#control-changes):
 | `unipolar` | 0.0..1.0 | `7 = 0.8` |
 | `bipolar` | -1.0..1.0, 0.0 being the centre | `10 = -0.5` |
 | `on_off` | `true` or `false`; also 0.0..1.0, for a half-pedal | `64 = false` |
-| `selector` | a position, 0..127 | `0 = 63` |
+| `selector` | an error: CC 0 and 32 are the two parts of `bank` | |
 | none | an error: these CCs are not settings | |
 
 - `[[send]]` is sent when the output is connected: at startup, and each time the device is plugged in again.
 - `[[scenes.<name>.send]]` is sent at the same moments if the scene is active, after `[[send]]`, and each time a control selects the scene, even if it is already active.
-- In each block, the bank comes first (CC 0, then 32), then the program, then the other CCs by number. Blocks are sent in file order.
+- In each block, the bank comes first (sent as CC 0, then CC 32), then the program, then the other CCs by number. Blocks are sent in file order.
 - A scene may have routes, settings, or both.
 
 See [Prepare the synthesizer](../guides/scenes.md#prepare-the-synthesizer).

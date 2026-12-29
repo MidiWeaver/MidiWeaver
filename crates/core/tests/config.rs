@@ -509,10 +509,16 @@ fn panic_must_be_a_switch() {
 fn send_mistakes() {
     for (name, send, expected) in [
         ("ok", "to = \"synth\"\nchannel = 1\nprogram = 0", ""),
+        ("bank_only", "to = \"synth\"\nchannel = 1\nbank = 8066", ""),
+        (
+            "bank",
+            "to = \"synth\"\nchannel = 1\nbank = [63]",
+            "setup.toml:7: send: `bank` must be a number from 0 to 16383 or a pair such as [63, 2]",
+        ),
         (
             "empty",
             "to = \"synth\"\nchannel = 1\ncc = {}",
-            "setup.toml:4: send: nothing to send: give a `program` or a `cc`",
+            "setup.toml:4: send: nothing to send: give a `bank`, a `program` or a `cc`",
         ),
         (
             "missing",
@@ -521,8 +527,8 @@ fn send_mistakes() {
         ),
         (
             "key",
-            "to = \"synth\"\nchannel = 1\nbank = 3",
-            "setup.toml:7: unknown field `bank`, expected one of `to`, `channel`, `program`, `cc`",
+            "to = \"synth\"\nchannel = 1\nbanks = 3",
+            "setup.toml:7: unknown field `banks`, expected one of `to`, `channel`, `bank`, `program`, `cc`",
         ),
         (
             "output",
@@ -552,7 +558,7 @@ fn send_mistakes() {
     let setup = "start = \"a\"\n[[scenes.a.send]]\nto = \"synth\"\nchannel = 1\n";
     assert_eq!(
         errors("send_scene", HARDWARE, setup, ""),
-        ["setup.toml:2: send of scene `a`: nothing to send: give a `program` or a `cc`"]
+        ["setup.toml:2: send of scene `a`: nothing to send: give a `bank`, a `program` or a `cc`"]
     );
 }
 

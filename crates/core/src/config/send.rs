@@ -9,8 +9,9 @@ use toml::{Spanned, Value};
 use super::controllers::default_reads;
 use super::fields::{Fields, Problems, RawTable};
 use super::hardware::{Names, Reads};
+use super::params::bank;
 use crate::midi::Message;
-use crate::node::{bipolar_to_midi, to_midi};
+use crate::node::{bank_parts, bipolar_to_midi, to_midi};
 
 /// Messages for one output, in the order they are sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +27,7 @@ pub struct Send {
 pub(super) struct RawSend {
     to: Option<Spanned<Value>>,
     channel: Option<Spanned<Value>>,
+    bank: Option<Spanned<Value>>,
     program: Option<Spanned<Value>>,
     cc: Option<Spanned<RawTable>>,
 }
@@ -41,6 +43,7 @@ pub(super) fn send(
     let RawSend {
         to,
         channel,
+        bank: raw_bank,
         program,
         cc,
     } = raw.into_inner();
@@ -51,14 +54,20 @@ pub(super) fn send(
     let mut fields = Fields::new(RawTable::new(), span.clone(), owner, problems);
 
     let empty = cc.as_ref().is_none_or(|cc| cc.get_ref().is_empty());
-    if program.is_none() && empty {
-        fields.error(span.clone(), "nothing to send: give a `program` or a `cc`");
+    if raw_bank.is_none() && program.is_none() && empty {
+        let reason = "nothing to send: give a `bank`, a `program` or a `cc`";
+        fields.error(span.clone(), reason);
     }
     if channel.is_none() {
         fields.error(span.clone(), "missing key `channel`");
     }
     let channel = fields.integer("channel", channel, 1..=16);
     let program = fields.integer("program", program, 0..=127);
+    let number = raw_bank.as_ref().and_then(|value| bank(value.get_ref()));
+    if let (Some(value), None) = (raw_bank, number) {
+        let reason = "`bank` must be a number from 0 to 16383 or a pair such as [63, 2]";
+        fields.error(value.span(), reason);
+    }
     let mut values = BTreeMap::new();
     for (number, value) in cc.into_iter().flat_map(Spanned::into_inner) {
         let Some(cc) = controller(number.get_ref()) else {
@@ -89,14 +98,13 @@ pub(super) fn send(
     };
     // The bank first, because a synthesizer takes it into account when it
     // receives the program, which may in turn reset the other settings.
-    let bank = [0, 32].map(|cc| values.remove_entry(&cc));
     let control = |(number, value)| Message::ControlChange {
         channel,
         number,
         value,
     };
     let program = program.map(|number| Message::ProgramChange { channel, number });
-    let bank = bank.into_iter().flatten().map(control);
+    let bank = number.into_iter().flat_map(bank_parts).map(control);
     let messages: Vec<Message> = bank
         .chain(program)
         .chain(values.into_iter().map(control))
@@ -142,13 +150,9 @@ fn midi_value(cc: u8, value: &Value) -> Result<u8, String> {
             on_off.or(within(0.0).map(to_midi)),
             "true, false or a number from 0.0 to 1.0",
         ),
-        Reads::Selector => (
-            value
-                .as_integer()
-                .and_then(|position| u8::try_from(position).ok())
-                .filter(|position| *position < 128),
-            "a position, from 0 to 127",
-        ),
+        Reads::Selector => {
+            return Err(format!("CC {cc} is a part of the bank: use `bank`"));
+        }
     };
     midi.ok_or_else(|| format!("CC {cc} must be {expected}"))
 }
@@ -192,7 +196,6 @@ mod tests {
         );
         assert_eq!([false, true].map(|v| boolean(64, v)), [Ok(0), Ok(127)]);
         assert_eq!(float(64, 0.5), Ok(64));
-        assert_eq!(integer(0, 63), Ok(63));
 
         for (result, reason) in [
             (integer(7, 100), "CC 7 must be a number from 0.0 to 1.0"),
@@ -204,8 +207,8 @@ mod tests {
                 integer(64, 127),
                 "CC 64 must be true, false or a number from 0.0 to 1.0",
             ),
-            (float(0, 0.5), "CC 0 must be a position, from 0 to 127"),
-            (integer(32, 128), "CC 32 must be a position, from 0 to 127"),
+            (integer(0, 63), "CC 0 is a part of the bank: use `bank`"),
+            (integer(32, 2), "CC 32 is a part of the bank: use `bank`"),
             (
                 integer(123, 0),
                 "CC 123 (All Notes Off) is not a setting: it cannot be sent",
