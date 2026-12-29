@@ -261,3 +261,8 @@ fn scenes() {
 fn settings() {
     run("settings.toml");
 }
+
+#[test]
+fn sounds() {
+    run("sounds.toml");
+}

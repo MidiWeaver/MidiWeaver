@@ -22,7 +22,8 @@ pub use hardware::{
     Bank, ControlMessage, Hardware, Input, Output, Reads, SpiBus, SwitchChip, SwitchPin, UsbKeys,
 };
 pub use node::{
-    CurveType, Degrees, MessageType, Node, Operand, Operation, Outside, Selection, Setting, Slot,
+    BankChoice, CurveType, Degrees, MessageType, Node, Operand, Operation, Outside, Selection,
+    Setting, Slot,
 };
 use patch::{Patch, SYSTEM};
 pub use send::Send;

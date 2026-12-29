@@ -1,0 +1,25 @@
+# Each button selects a bank and a program, sent together. The first and the
+# third have the same program in two banks.
+config = "examples/11-sounds"
+events = [
+  { at = "0ms", from = "controller", cc = [1, 32, 127] },
+  { at = "10ms", from = "controller", cc = [1, 32, 0] },
+  { at = "20ms", from = "keyboard", note_on = [1, 60, 90] },
+  { at = "30ms", from = "controller", cc = [1, 34, 127] },
+  { at = "40ms", from = "controller", cc = [1, 34, 0] },
+  { at = "50ms", from = "keyboard", note_off = [1, 60, 0] },
+  { at = "60ms", from = "controller", cc = [1, 33, 127] },
+]
+expect = [
+  { at = "0ms", to = "synth", cc = [1, 0, 0] },
+  { at = "0ms", to = "synth", cc = [1, 32, 0] },
+  { at = "0ms", to = "synth", program = [1, 12] },
+  { at = "20ms", to = "synth", note_on = [1, 60, 90] },
+  { at = "30ms", to = "synth", cc = [1, 0, 0] },
+  { at = "30ms", to = "synth", cc = [1, 32, 1] },
+  { at = "30ms", to = "synth", program = [1, 12] },
+  { at = "50ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "60ms", to = "synth", cc = [1, 0, 0] },
+  { at = "60ms", to = "synth", cc = [1, 32, 0] },
+  { at = "60ms", to = "synth", program = [1, 48] },
+]

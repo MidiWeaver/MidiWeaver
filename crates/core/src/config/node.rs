@@ -5,8 +5,8 @@ use std::ops::Range;
 use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable};
-use super::params::{number, signed_unit, unit};
-use super::patch::PortType;
+use super::params::{bank, number, signed_unit, unit};
+use super::patch::{Port, PortType};
 use crate::value::{TypeSet, ValueType};
 
 const BIPOLAR: TypeSet = TypeSet::of(&[ValueType::Bipolar]);
@@ -72,6 +72,14 @@ pub struct Operand {
     pub value: Option<f64>,
 }
 
+/// The banks among which an input of the patch chooses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BankChoice {
+    pub input: String,
+    /// The one of each position.
+    pub options: Vec<u16>,
+}
+
 /// Channels are 1 to 16, as in the files.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
@@ -123,6 +131,11 @@ pub enum Node {
     },
     ToProgram {
         channel: u8,
+        /// Sent before the program. `None` if there is none, or if the control
+        /// that chooses it has not moved yet. 14 bits, which only become two
+        /// messages when they are sent.
+        bank: Option<u16>,
+        choice: Option<BankChoice>,
     },
     Chord {
         intervals: Vec<i8>,
@@ -200,6 +213,7 @@ pub enum Slot {
     First,
     Below,
     Root,
+    Bank,
     Out(usize),
     Channels(usize),
     Ccs(usize),
@@ -222,6 +236,7 @@ impl Slot {
             ("first", None) => Self::First,
             ("below", None) => Self::Below,
             ("root", None) => Self::Root,
+            ("bank", None) => Self::Bank,
             ("out", Some(i)) => Self::Out(i),
             ("channels", Some(i)) => Self::Channels(i),
             ("cc", Some(i)) => Self::Ccs(i),
@@ -241,6 +256,7 @@ pub enum Setting {
     Number(f64),
     Intervals(Vec<i8>),
     Semitones(i8),
+    Bank(u16),
 }
 
 impl Node {
@@ -256,7 +272,7 @@ impl Node {
                 | Self::ToNote { channel, .. }
                 | Self::ToPitchBend { channel }
                 | Self::ToAftertouch { channel }
-                | Self::ToProgram { channel },
+                | Self::ToProgram { channel, .. },
             ) => *channel = *id,
             (Setting::Id(id), Slot::Note, Self::ToNote { note, .. }) => *note = *id,
             (Setting::Id(id), Slot::Cc, Self::ToCc { cc, .. }) => *cc = *id,
@@ -319,6 +335,9 @@ impl Node {
             }
             (Setting::Semitones(new), Slot::Semitones, Self::Transpose { semitones }) => {
                 *semitones = *new;
+            }
+            (Setting::Bank(new), Slot::Bank | Slot::With(_), Self::ToProgram { bank, .. }) => {
+                *bank = Some(*new);
             }
             (Setting::Id(id), Slot::First, Self::Split { first, .. }) => *first = *id,
             (Setting::Id(id), Slot::Below, Self::Split { below, .. }) => *below = *id,
@@ -466,9 +485,7 @@ const NODES: [(&str, Read); 20] = [
     ("to_aftertouch", |fields, _| {
         channel(fields).map(|channel| Node::ToAftertouch { channel })
     }),
-    ("to_program", |fields, _| {
-        channel(fields).map(|channel| Node::ToProgram { channel })
-    }),
+    ("to_program", |fields, _| to_program(fields)),
 ];
 
 impl Node {
@@ -493,26 +510,68 @@ impl Node {
     }
 
     /// The other inputs it reads.
-    pub(super) fn with(&self) -> &[Operand] {
-        match self {
-            Self::Combine { with, .. } => with,
-            _ => &[],
-        }
+    pub(super) fn with(&self) -> impl Iterator<Item = &str> {
+        let (with, choice) = match self {
+            Self::Combine { with, .. } => (with.as_slice(), None),
+            Self::ToProgram { choice, .. } => (&[][..], choice.as_ref()),
+            _ => (&[][..], None),
+        };
+        let with = with.iter().map(|operand| operand.input.as_str());
+        with.chain(choice.map(|choice| choice.input.as_str()))
     }
 
-    /// Checks the inputs named by `with`, whose types `kind` gives, and finds
-    /// the type of the result for a node that receives `input`.
+    /// Whether it runs again when one of its other inputs moves.
+    pub(crate) fn is_combined(&self) -> bool {
+        self.with().next().is_some()
+    }
+
+    /// What each position of its other input gives, if that is a selector.
+    pub(super) fn options(&self) -> Option<Vec<Setting>> {
+        let Self::ToProgram {
+            choice: Some(choice),
+            ..
+        } = self
+        else {
+            return None;
+        };
+        Some(choice.options.iter().copied().map(Setting::Bank).collect())
+    }
+
+    /// Checks the other inputs, which `port` describes, and finds the type of
+    /// the result for a node that receives `input`.
     pub(super) fn connect(
         &mut self,
         input: TypeSet,
-        kind: impl Fn(&str) -> Option<PortType>,
+        port: impl Fn(&str) -> Option<Port>,
     ) -> Result<(), String> {
+        if let Self::ToProgram {
+            choice:
+                Some(BankChoice {
+                    input: name,
+                    options,
+                }),
+            ..
+        } = self
+        {
+            let port = port(name).ok_or_else(|| format!("`bank`: unknown input `{name}`"))?;
+            return match port.positions.map(usize::from) {
+                None => Err(format!(
+                    "`bank`: input `{name}` is {} (expected selector)",
+                    port.kind.name()
+                )),
+                Some(positions) if positions != options.len() => Err(format!(
+                    "`bank`: input `{name}` has {positions} positions, but `options` has {} banks",
+                    options.len()
+                )),
+                Some(_) => Ok(()),
+            };
+        }
         let Self::Combine { with, bipolar, .. } = self else {
             return Ok(());
         };
         *bipolar = !input.intersection(BIPOLAR).is_empty();
         for Operand { input: name, .. } in with {
-            match kind(name) {
+            match port(name).map(|port| port.kind) {
                 None => return Err(format!("`with`: unknown input `{name}`")),
                 Some(PortType::Bipolar) => *bipolar = true,
                 Some(PortType::Unipolar | PortType::OnOff) => {}
@@ -857,6 +916,58 @@ fn combine(fields: &mut Fields, operation: Operation) -> Option<Node> {
         operation,
         with: names.iter().map(operand).collect(),
         bipolar: false,
+    })
+}
+
+fn to_program(fields: &mut Fields) -> Option<Node> {
+    let channel = channel(fields);
+    let (bank, choice) = match fields.optional("bank") {
+        None => (None, None),
+        Some(value) => match (bank(value.get_ref()), value.get_ref()) {
+            (Some(bank), _) => (Some(bank), None),
+            (None, Value::Table(table)) => match bank_choice(table) {
+                Ok(choice) => (None, Some(choice)),
+                Err(reason) => {
+                    fields.error(value.span(), format!("`bank`: {reason}"));
+                    return None;
+                }
+            },
+            _ => {
+                let reason = "`bank` must be a number from 0 to 16383, a pair such as [63, 2], or a table with `from` and `options`";
+                fields.error(value.span(), reason);
+                return None;
+            }
+        },
+    };
+    Some(Node::ToProgram {
+        channel: channel?,
+        bank,
+        choice,
+    })
+}
+
+/// An input of the patch, which [`Node::connect`] checks, and the bank of each
+/// of its positions.
+fn bank_choice(table: &toml::Table) -> Result<BankChoice, String> {
+    if let Some(key) = table
+        .keys()
+        .find(|key| !["from", "options"].contains(&key.as_str()))
+    {
+        return Err(format!("unknown key `{key}` (expected from or options)"));
+    }
+    let input = table.get("from").and_then(Value::as_str);
+    let input = input.ok_or("`from` must be the name of an input")?;
+    let options = table
+        .get("options")
+        .and_then(Value::as_array)
+        .filter(|options| (2..=128).contains(&options.len()))
+        .ok_or("`options` must be a list of 2 to 128 banks")?;
+    let options: Option<Vec<u16>> = options.iter().map(bank).collect();
+    Ok(BankChoice {
+        input: input.to_owned(),
+        options: options.ok_or(
+            "each of `options` must be a number from 0 to 16383 or a pair such as [63, 2]",
+        )?,
     })
 }
 

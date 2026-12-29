@@ -20,10 +20,11 @@ pub(super) enum Kind {
     Cc,
     Semitones,
     Intervals,
+    Bank,
 }
 
 impl Kind {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Unipolar,
         Self::Bipolar,
         Self::Channel,
@@ -31,6 +32,7 @@ impl Kind {
         Self::Cc,
         Self::Semitones,
         Self::Intervals,
+        Self::Bank,
     ];
 
     const fn name(self) -> &'static str {
@@ -43,6 +45,7 @@ impl Kind {
             Self::Cc => "cc",
             Self::Semitones => "semitones",
             Self::Intervals => "intervals",
+            Self::Bank => "bank",
         }
     }
 
@@ -55,6 +58,7 @@ impl Kind {
             Self::Note | Self::Cc => "an integer from 0 to 127",
             Self::Semitones => "an integer from -127 to 127",
             Self::Intervals => "a list of different integers from -127 to 127",
+            Self::Bank => "a number from 0 to 16383 or a pair such as [63, 2]",
         }
     }
 
@@ -76,6 +80,7 @@ impl Kind {
                     && items.iter().all(|item| integer(item, -127, 127))
                     && (1..items.len()).all(|i| !items[..i].contains(&items[i]))
             }),
+            Self::Bank => bank(value).is_some(),
         }
     }
 
@@ -88,6 +93,7 @@ impl Kind {
             Slot::Out(_) | Slot::With(_) => Self::Number,
             Slot::Semitones => Self::Semitones,
             Slot::Intervals => Self::Intervals,
+            Slot::Bank => Self::Bank,
         }
     }
 
@@ -115,7 +121,21 @@ impl Kind {
                 .map(|item| item.as_integer()?.try_into().ok())
                 .collect::<Option<_>>()
                 .map(Setting::Intervals),
+            Self::Bank => bank(value).map(Setting::Bank),
         }
+    }
+}
+
+/// The number of a bank, or the two parts that manuals often call MSB and LSB.
+pub(super) fn bank(value: &Value) -> Option<u16> {
+    let part = |value: &Value, size: u16| {
+        let number = u16::try_from(value.as_integer()?).ok()?;
+        (number < size).then_some(number)
+    };
+    match value.as_array().map(Vec::as_slice) {
+        None => part(value, 1 << 14),
+        Some([coarse, fine]) => Some(part(coarse, 1 << 7)? << 7 | part(fine, 1 << 7)?),
+        Some(_) => None,
     }
 }
 
@@ -176,7 +196,7 @@ impl Param {
             Type::Plain(kind)
         } else {
             let reason = format!(
-                "unknown type `{name}` (expected unipolar, bipolar, selector, channel, note, cc, semitones or intervals)"
+                "unknown type `{name}` (expected unipolar, bipolar, selector, channel, note, cc, semitones, intervals or bank)"
             );
             fields.error(name_span, reason);
             return None;

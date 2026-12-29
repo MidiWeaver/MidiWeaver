@@ -59,6 +59,7 @@ The flows of an optional input or output that is not connected are ignored. At l
 | `cc` | 0..127 | optional | no |
 | `semitones` | -127..127 | optional | no, but a `selector` of semitones can |
 | `intervals` | a list of semitones, such as `[0, 4, 7]` | optional | no, but a `selector` of lists can |
+| `bank` | 0..16383, or a pair such as `[63, 2]`: see [`to_program`](../nodes/to_program.md#banks) | optional | no, but a `selector` of banks can |
 
 Without a `default`, the route must give the value. `on_off` parameters do not exist yet: no node has such a setting.
 
@@ -68,7 +69,7 @@ In a node, write `"$name"` in place of a value. The page of each [node](../nodes
 
 | Key | Value | Default |
 |---|---|---|
-| `from` | an input of the patch; nodes such as [`mul`](../nodes/mul.md) can use others | required |
+| `from` | an input of the patch; nodes such as [`mul`](../nodes/mul.md) and [`to_program`](../nodes/to_program.md#banks) can use others | required |
 | `through` | a list of [nodes](../nodes/README.md), run in order | none: everything passes |
 | `to` | an output of the patch | required |
 

@@ -69,10 +69,10 @@ A patch name contains letters, digits, `-` and `_`. `thru`, `set_channel`, `to_c
 
 - `[inputs]`: `<name> = "<type>"` or `{ type = "<type>", optional = true }`. `unipolar` and `bipolar` are the numeric types. Types: `midi`, `unipolar` (also accepts `on_off`, read as 0 or 1), `bipolar`, `on_off` (such as a switch), and `selector`, which must have `positions`, 2..128.
 - `[outputs]`: the same, with the type `midi` only.
-- `[params]`: `<name> = { type = "<type>", default = <value> }`. Types: `unipolar` 0..1, `bipolar` -1..1, `channel` 1..16, `note` and `cc` 0..127, `semitones` -127..127, `intervals`, and `selector`, which has `options`, a list of 1 to 128 values, and whose value is a position in it, from 0. `unipolar`, `bipolar` and `selector` must have a `default`; a route must give a value to parameters without one.
+- `[params]`: `<name> = { type = "<type>", default = <value> }`. Types: `unipolar` 0..1, `bipolar` -1..1, `channel` 1..16, `note` and `cc` 0..127, `semitones` -127..127, `intervals`, `bank` (0..16383, or a pair of 0..127, coarse then fine: 128 × coarse + fine), and `selector`, which has `options`, a list of 1 to 128 values, and whose value is a position in it, from 0. `unipolar`, `bipolar` and `selector` must have a `default`; a route must give a value to parameters without one.
 - `[[flows]]`: `from` (an input of the patch), optional `through` (node list) and `to` (an output of the patch).
 
-In a node, `"$name"` stands for the value of a parameter of the type the key takes. It can replace `channel`, `note`, `first`, `below`, `root`, `cc`, `velocity`, `semitones` and `intervals`, and elements of `channels`, of `except_channels`, of `except_cc`, of the `cc` list and of `out`. Every option of a selector must fit.
+In a node, `"$name"` stands for the value of a parameter of the type the key takes. It can replace `channel`, `note`, `first`, `below`, `root`, `cc`, `velocity`, `semitones`, `intervals` and `bank`, and elements of `channels`, of `except_channels`, of `except_cc`, of the `cc` list and of `out`. Every option of a selector must fit.
 
 Every input and output that is not optional must be connected. Flows with an unconnected end are ignored, but a route needs at least one flow. An input, output or parameter that no flow uses gives a warning.
 
@@ -94,7 +94,7 @@ Only `filter` drops by choice.
 | `to_cc` | `cc`, `channel` | unipolar, on/off or bipolar value (0 becomes 64) to Control Change |
 | `to_pitchbend` | `channel` | unipolar, on/off or bipolar value to Pitch Bend, on 14 bits, 0 being the centre for all of them |
 | `to_aftertouch` | `channel` | unipolar or on/off value to Channel Pressure |
-| `to_program` | `channel` | selector position to Program Change, position 0 being program 0 |
+| `to_program` | `channel`, optional `bank`: a bank, or `{ from = "<input>", options = [<bank>, ...] }` with a selector input of the patch and one bank for each of its positions | selector position to Program Change, position 0 being program 0. A bank is sent just before, as CC 0 then CC 32 |
 | `to_note` | `note`, `channel`, `velocity` 0..1 (default: MIDI velocity 100) | on: note on; off: note off |
 | `chord` | `intervals`, e.g. `[0, 4, 7]`, without duplicates | one note on/off per interval; results outside 0..127 are dropped |
 | `scale` | `root` 0..127, `intervals` as for `chord`, optional `outside`: `move` (default) or `drop` | keeps notes and polyphonic aftertouch in the scale, in every octave: a note outside it moves to the nearest one, the lower of two, or is dropped |
@@ -109,6 +109,7 @@ As a result, `range`, `curve`, the calculations and the `to_` nodes on a `midi` 
 - Between nodes, a value may go beyond its usual range; it is limited when it becomes MIDI. In the `out` of `range`, `curve` and `velocity`, a number beyond 10 gives a warning.
 - ADC value = raw / 1023. MIDI value = round(value * 127). A CC, an aftertouch or a pitch bend is sent only when its MIDI value changes and the raw value moved by at least `deadband` since the last one. The deadband is ignored when the new value is the one sent with the pot at either end (0 and 127 without `range`), or the centre of a pitch bend.
 - A flow with a calculation (`sum` to `max`) runs again each time one of its inputs moves, with the last value of the others. An input whose value is not known yet is left out; `diff` gives nothing until the value it receives is known. Nodes before the first calculation apply to the value of `from` only. A CC is sent only when it differs from the last one sent by the flow. A pot counts as moved once its raw value has moved by at least `deadband`, or reaches either end. Each input of such a flow is connected to one control; several is an error.
+- A `to_program` whose `bank` has a `from` sends the bank and the program each time either changes, once for each event. Without a known bank, the program is sent alone; without a known program, nothing is sent.
 - CC inputs: `unipolar` = value / 127. `bipolar` goes from -1 to 1 with 64 at 0. `on_off` is on from 64, and reports changes only. `selector` divides the 128 values into equal zones, and reports changes only. A MIDI value converted and sent unchanged keeps its value.
 - Note inputs: `on_off` reports changes only, whatever the velocity. `unipolar` = velocity / 127.
 - An adc used as a selector divides its 1024 values into equal zones. It leaves a position once past the border by `deadband`; 0 and 1023 are exempt. More than 16 positions give a warning.
