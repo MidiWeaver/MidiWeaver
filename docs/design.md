@@ -70,3 +70,6 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
 - A printed circuit board in `hardware/`, once the wiring is validated on a Pi. KiCad schematics, one per component, are there from v0 on. Hardware sources are licensed under CERN-OHL-S-2.0.
 - Other nodes: echo, note_length, smooth, rate_limit, clock_divide, scale-aware chords, release velocity.
 - Node graph view, MIDI 2.0, Bluetooth.
+
+## Open questions
+- **14-bit CCs.** MIDI pairs each CC from 0 to 31 with the one 32 numbers higher, which adds 7 bits of precision. Nothing is decided: neither whether to support them, nor how. Many devices use CCs 33 to 63 for other settings, so a pair can never be assumed. In the engine these values are already a single number from 0 to 1, so only the inputs and the outputs would change. The bank, CC 0 and 32, is a separate case that is already handled: it is a number, and needs both parts.
