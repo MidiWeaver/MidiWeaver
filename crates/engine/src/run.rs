@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use midiweaver_core::config::Config;
-use midiweaver_core::router::Router;
+use midiweaver_core::router::{PortId, Router};
 use midiweaver_io::midi::Alsa;
 use midiweaver_io::{expander, spi};
 use signal_hook::consts::{SIGINT, SIGTERM, SIGUSR1};
@@ -15,11 +15,12 @@ use signal_hook::iterator::Signals;
 
 use crate::devices::{Devices, Notice};
 use crate::engine::{Engine, Event, Log};
+use crate::monitor::{Movement, reading, state};
 use crate::pots::Pots;
 use crate::switches;
 
 /// How often plugged and unplugged devices are looked for.
-const SCAN: Duration = Duration::from_millis(500);
+pub const SCAN: Duration = Duration::from_millis(500);
 /// How often potentiometers are read.
 const SAMPLE: Duration = Duration::from_millis(2);
 
@@ -27,29 +28,40 @@ pub fn run(dir: &Path, log_events: bool) -> ExitCode {
     let Some(config) = crate::load(dir) else {
         return ExitCode::FAILURE;
     };
-    match start(&config, log_events) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("{error}");
-            ExitCode::FAILURE
+    let outputs = config.hardware.outputs.len();
+    let names = Names::new(&config);
+    crate::exit(drive(&config, move |router, switches, events| {
+        let (log, logged) = mpsc::sync_channel(1024);
+        let printer = print(names, logged);
+        let mut engine = Engine::new(router, outputs, log, log_events);
+        for (input, closed) in switches {
+            engine.init_switch(input, closed);
         }
-    }
+        route(&mut engine, &events);
+        drop(engine);
+        let _ = printer.join();
+    }))
 }
 
-fn start(config: &Config, log_events: bool) -> Result<(), String> {
+/// Connects the devices of a configuration and passes on what they do, until a
+/// signal asks to stop.
+///
+/// `consume` has a thread of its own. It receives the state of the switches at
+/// startup, for which there is no event, and must return at [`Event::Stop`].
+pub fn drive(
+    config: &Config,
+    consume: impl FnOnce(Router, Vec<(PortId, bool)>, Receiver<Event>) + Send + 'static,
+) -> Result<(), String> {
     let alsa = Alsa::new().map_err(|error| error.to_string())?;
     let mut signals = Signals::new([SIGINT, SIGTERM, SIGUSR1])
         .map_err(|error| format!("cannot handle signals: {error}"))?;
 
     let router = Router::new(config);
     let (events, received) = mpsc::channel();
-    let (log, logged) = mpsc::sync_channel(1024);
     let mut pots = Pots::new(config, &router, spi::open)?;
     let mut chips = switches::open(config, &router, expander::open, expander::open_interrupt)?;
-    let printer = print(config, logged);
 
     let mut devices = Devices::new(alsa, config, &router, events.clone());
-    let mut engine = Engine::new(router, config.hardware.outputs.len(), log, log_events);
     let notices = devices.scan();
     report(&notices);
     if notices.iter().any(|n| matches!(n, Notice::Ambiguous(..))) {
@@ -57,12 +69,11 @@ fn start(config: &Config, log_events: bool) -> Result<(), String> {
     }
 
     // Switches that are closed at startup send nothing.
+    let mut closed = Vec::new();
     for chip in &mut chips {
-        for (input, closed) in chip.start()? {
-            engine.init_switch(input, closed);
-        }
+        closed.extend(chip.start()?);
     }
-    let engine = thread::spawn(move || route(&mut engine, &received));
+    let consumer = thread::spawn(move || consume(router, closed, received));
     // These threads mostly sleep on their interrupt, and end with the process.
     for mut chip in chips {
         let changes = events.clone();
@@ -111,9 +122,8 @@ fn start(config: &Config, log_events: bool) -> Result<(), String> {
         .map_err(|_| "the potentiometer thread failed")?;
     // The engine releases everything before the ports are closed.
     let _ = events.send(Event::Stop);
-    engine.join().map_err(|_| "the engine thread failed")?;
+    consumer.join().map_err(|_| "the engine thread failed")?;
     drop(devices);
-    let _ = printer.join();
     Ok(())
 }
 
@@ -144,26 +154,102 @@ fn report(notices: &[Notice]) {
     }
 }
 
+/// What the printer needs from the configuration.
+struct Names {
+    /// Port ids follow the alphabetical order of the names, as these do. With
+    /// the potentiometers, which readings are worth a line.
+    inputs: Vec<(String, Option<Movement>)>,
+    outputs: Vec<String>,
+    scenes: Vec<String>,
+    start: Option<usize>,
+}
+
+impl Names {
+    fn new(config: &Config) -> Self {
+        let inputs = config.hardware.inputs.iter();
+        Self {
+            inputs: inputs
+                .map(|(name, input)| (name.clone(), Movement::of(input)))
+                .collect(),
+            outputs: config.hardware.outputs.keys().cloned().collect(),
+            scenes: config.setup.scenes.clone(),
+            start: config.setup.start,
+        }
+    }
+
+    /// A line to print, or an error.
+    fn describe(&mut self, entry: Log) -> Option<Result<String, String>> {
+        let outputs = &self.outputs;
+        Some(Ok(match entry {
+            Log::Received(id, message) => {
+                format!("in  {}: {message}", self.inputs[id.index()].0)
+            }
+            Log::Read(id, raw) => {
+                let (name, movement) = &mut self.inputs[id.index()];
+                if !movement.as_mut()?.moved(raw) {
+                    return None;
+                }
+                format!("in  {name}: {}", reading(raw))
+            }
+            Log::Switched(id, closed) => {
+                format!("in  {}: {}", self.inputs[id.index()].0, state(closed))
+            }
+            Log::Sent(id, message) => format!("out {}: {message}", outputs[id.index()]),
+            Log::Scene(scene) => format!("scene {}", self.scenes[scene]),
+            Log::SendFailed(id, error) => {
+                let name = &outputs[id.index()];
+                return Some(Err(format!("output {name}: cannot send: {error}")));
+            }
+        }))
+    }
+}
+
 /// Prints away from the real-time thread. Ends with the engine.
-fn print(config: &Config, logged: Receiver<Log>) -> thread::JoinHandle<()> {
-    // Port ids follow the alphabetical order of the names, as these maps do.
-    let inputs: Vec<String> = config.hardware.inputs.keys().cloned().collect();
-    let outputs: Vec<String> = config.hardware.outputs.keys().cloned().collect();
-    let scenes = config.setup.scenes.clone();
-    let start = config.setup.start;
+fn print(mut names: Names, logged: Receiver<Log>) -> thread::JoinHandle<()> {
     thread::spawn(move || {
-        if let Some(scene) = start {
-            println!("scene {}", scenes[scene]);
+        if let Some(scene) = names.start {
+            println!("scene {}", names.scenes[scene]);
         }
         for entry in logged {
-            match entry {
-                Log::Received(id, message) => println!("in  {}: {message:?}", inputs[id.index()]),
-                Log::Sent(id, message) => println!("out {}: {message:?}", outputs[id.index()]),
-                Log::Scene(scene) => println!("scene {}", scenes[scene]),
-                Log::SendFailed(id, error) => {
-                    eprintln!("output {}: cannot send: {error}", outputs[id.index()]);
-                }
+            match names.describe(entry) {
+                Some(Ok(line)) => println!("{line}"),
+                Some(Err(error)) => eprintln!("{error}"),
+                None => {}
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use midiweaver_core::midi::Message;
+
+    use super::*;
+    use crate::test_support::config;
+
+    #[test]
+    fn log_entries_are_printed_with_the_names_of_the_ports() {
+        let config = config("02-gpio");
+        let router = Router::new(&config);
+        let mut names = Names::new(&config);
+        let pot = router.input("pot").unwrap();
+        let button = router.input("button").unwrap();
+        let synth = router.output("synth").unwrap();
+        let mut line = |entry| names.describe(entry);
+        let ok = |text: &str| Some(Ok(text.to_owned()));
+
+        assert_eq!(line(Log::Read(pot, 512)), ok("in  pot: raw 512, 0.50"));
+        // Noise, below the deadband.
+        assert_eq!(line(Log::Read(pot, 514)), None);
+        assert_eq!(line(Log::Switched(button, true)), ok("in  button: on"));
+        let cc = Message::parse(&[0xB0, 91, 64]).unwrap();
+        assert_eq!(
+            line(Log::Sent(synth, cc)),
+            ok("out synth: cc 91 = 64, channel 1")
+        );
+        assert_eq!(
+            line(Log::SendFailed(synth, "broken".into())),
+            Some(Err("output synth: cannot send: broken".into()))
+        );
+    }
 }

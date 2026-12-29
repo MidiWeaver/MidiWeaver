@@ -25,6 +25,10 @@ pub enum Event {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Log {
     Received(PortId, Message),
+    /// A raw reading of a potentiometer, noise included.
+    Read(PortId, u16),
+    /// A switch closed or opened, bounces included.
+    Switched(PortId, bool),
     Sent(PortId, Message),
     SendFailed(PortId, String),
     /// The active scene changed.
@@ -139,10 +143,15 @@ impl Engine {
             }
             _ => {}
         }
-        if self.log_events
-            && let Event::Midi(input, message) = &event
-        {
-            let _ = self.log.try_send(Log::Received(*input, message.clone()));
+        let entry = match &event {
+            _ if !self.log_events => None,
+            Event::Midi(input, message) => Some(Log::Received(*input, message.clone())),
+            Event::Adc(input, raw) => Some(Log::Read(*input, *raw)),
+            Event::Switch(input, closed) => Some(Log::Switched(*input, *closed)),
+            _ => None,
+        };
+        if let Some(entry) = entry {
+            let _ = self.log.try_send(entry);
         }
         let before = self.router.scene();
         let running = self.route(event, now);
@@ -226,6 +235,22 @@ mod tests {
             logged.try_iter().collect::<Vec<_>>(),
             [Log::SendFailed(output, "broken".into())]
         );
+    }
+
+    #[test]
+    fn what_the_inputs_receive_is_logged_on_demand() {
+        for wanted in [true, false] {
+            let router = Router::new(&config("02-gpio"));
+            let pot = router.input("pot").unwrap();
+            let button = router.input("button").unwrap();
+            let (log, logged) = sync_channel(64);
+            let mut engine = Engine::new(router, 1, log, wanted);
+            engine.handle(Event::Adc(pot, 512), NOW);
+            engine.handle(Event::Switch(button, true), NOW);
+            let all = [Log::Read(pot, 512), Log::Switched(button, true)];
+            let expected = if wanted { &all[..] } else { &[] };
+            assert_eq!(logged.try_iter().collect::<Vec<_>>(), expected);
+        }
     }
 
     #[test]
