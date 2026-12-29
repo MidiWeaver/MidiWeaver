@@ -108,7 +108,7 @@ As a result, `range`, `curve`, the calculations, `to_cc`, `to_note` and `to_prog
 - The scene changes before the flows run for the same event, and sends nothing by itself. A key, switch or sustain pedal held during the change is released through the old scene, and this release is not sent through the new one. Other messages go to the active scene only.
 - The flows of inactive scenes keep up with their controls without sending: their parameters are up to date, and once active they do not send the position of a pot, on/off CC or selector until it changes.
 - `run` prints the name of the scene at startup and at each change.
-- SysEx, system common and real-time messages pass through flows without `filter`. Incoming Active Sensing is never forwarded.
+- SysEx, system common and real-time messages pass through flows without `filter`. When several flows bring the same one to an output, it is sent once: a doubled clock would run twice as fast. Incoming Active Sensing is never forwarded.
 - Panic: note off for all tracked notes, then CC 64 = 0 and CC 123 = 0 on every channel used since startup, for each output. It also runs when the engine stops. It does not send CC 120 (All Sound Off), which would cut the end of the sounds. After a crash, the new engine does not know which channels the previous one used.
 - A device missing at startup is not an error: warn, and connect it when it appears. An ambiguous match at startup is an error; on reconnection it is logged and that device stays disconnected.
 - Device unplugged: release the notes it started, and send CC 64 = 0 where it held the sustain pedal and no other input does. Reconnect automatically.

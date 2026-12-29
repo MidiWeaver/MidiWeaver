@@ -57,6 +57,9 @@ struct Flows {
     triggers: Vec<Trigger>,
     list: Vec<Flow>,
     tracker: Tracker,
+    /// The outputs that have received the message being handled, if it has no
+    /// channel.
+    served: Vec<PortId>,
 }
 
 /// A control that changes the scene.
@@ -227,6 +230,7 @@ impl Router {
                 triggers,
                 list,
                 tracker: Tracker::new(outputs.len()),
+                served: Vec::with_capacity(outputs.len()),
             },
             inputs,
             outputs,
@@ -690,6 +694,8 @@ impl Flows {
         let current = self.scene;
         let active = |scene: Option<usize>| scene.is_none() || scene == current;
         let tracker = &mut self.tracker;
+        let served = &mut self.served;
+        served.clear();
         // A key or pedal pressed in another scene is released there only.
         let elsewhere = |source: Source| {
             (source.input, source.key) == (input, key) && !active(self.list[source.flow].scene)
@@ -799,6 +805,14 @@ impl Flows {
                     }
                     _ => message,
                 };
+                // No node changes a message without a channel. A second copy
+                // from another flow would double the speed of a clock.
+                if message.channel().is_none() {
+                    if served.contains(&to) {
+                        return;
+                    }
+                    served.push(to);
+                }
                 if tracker.record(to, source, message) {
                     send(to, message);
                 }

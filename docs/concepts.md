@@ -107,7 +107,7 @@ params = { chord = "chord_knob", bass_channel = 3 }
 
 The knob `chord_knob` sends nothing by itself: it changes the chord played by the next key. [Change a setting while playing](guides/live-control.md) explains it.
 
-Nodes in `through` run in the order they are written. Flows run side by side: each one receives its own copy of the events. A flow starts from one input, but a node can calculate with others: see [Combine several controls](guides/combine-controls.md).
+Nodes in `through` run in the order they are written. Flows run side by side: each one receives its own copy of the events. A message without a channel, such as the clock or SysEx, is still sent only once to each output. A flow starts from one input, but a node can calculate with others: see [Combine several controls](guides/combine-controls.md).
 
 ## Values are normalised
 **Inside the engine and in patches, a quantity goes from 0.0 to 1.0, or from -1.0 to 1.0. The MIDI scale only exists at the input and at the output.**
