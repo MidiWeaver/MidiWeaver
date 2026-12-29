@@ -24,12 +24,22 @@ pub struct Setup {
     pub start: Option<usize>,
     /// The controls that change the scene.
     pub triggers: Vec<Trigger>,
+    pub selectors: Vec<Selector>,
+}
+
+/// Buttons that act together as a selector.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Selector {
+    /// Used like the name of an input, and different from all of them.
+    pub name: String,
+    /// Names of inputs, with the position that each selects.
+    pub buttons: Vec<(String, u8)>,
 }
 
 /// A control that changes the scene.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trigger {
-    /// Name of an input.
+    /// Name of an input or of a selector.
     pub control: String,
     /// The scene of each position of a selector, or the only one of a button.
     pub scenes: Vec<usize>,
@@ -39,6 +49,7 @@ pub struct Trigger {
 pub struct Flow {
     /// `None` when it is always active.
     pub scene: Option<usize>,
+    /// Name of an input or of a selector.
     pub from: String,
     /// How many positions the input has, if it is a selector.
     pub positions: Option<u8>,
@@ -53,7 +64,7 @@ pub struct Flow {
 /// value it has in the node.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Live {
-    /// Name of an input.
+    /// Name of an input or of a selector.
     pub control: String,
     /// Position of the node in the flow.
     pub node: usize,
@@ -70,6 +81,8 @@ const ADC_POSITIONS: u8 = 16;
 #[serde(deny_unknown_fields)]
 struct RawSetup {
     start: Option<Spanned<String>>,
+    #[serde(default)]
+    selectors: BTreeMap<Spanned<String>, Spanned<RawTable>>,
     #[serde(default)]
     controls: RawControls,
     #[serde(default)]
@@ -111,6 +124,19 @@ pub(super) fn parse(
     problems: &mut Problems,
 ) -> Option<Setup> {
     let raw: RawSetup = super::deserialize(text, problems)?;
+    let selector_names: Vec<_> = raw.selectors.keys().cloned().collect();
+    let selectors: BTreeMap<String, Option<Selector>> = raw
+        .selectors
+        .into_iter()
+        .map(|(name, buttons)| {
+            let selector = group(&name, buttons, &selector_names, names, problems);
+            (name.into_inner(), selector)
+        })
+        .collect();
+    let sources = Sources {
+        names,
+        selectors: &selectors,
+    };
 
     let mut scenes: Vec<_> = raw.scenes.into_iter().collect();
     scenes.sort_by_key(|(name, _)| name.span().start);
@@ -141,7 +167,7 @@ pub(super) fn parse(
     let position = |name: &str| scenes.iter().position(|(n, _)| n.get_ref() == name);
     let start = raw.start.and_then(|start| position(start.get_ref()));
     let triggers = raw.controls.scene.map_or_else(Vec::new, |control| {
-        triggers(control, &position, names, problems)
+        triggers(control, &position, sources, problems)
     });
     for (i, (name, _)) in scenes.iter().enumerate() {
         if start != Some(i) && !triggers.iter().any(|trigger| trigger.scenes.contains(&i)) {
@@ -165,13 +191,83 @@ pub(super) fn parse(
     }
     let mut flows = Vec::new();
     for (scene, raw) in routes {
-        flows.extend(route(scene, raw, names, library, problems).unwrap_or_default());
+        flows.extend(route(scene, raw, sources, library, problems).unwrap_or_default());
+    }
+    for name in selector_names {
+        let used = |control: &String| control == name.get_ref();
+        let in_flow = |flow: &Flow| used(&flow.from) || flow.live.iter().any(|l| used(&l.control));
+        // A route with an error has no flow.
+        if problems.errors.is_empty()
+            && !flows.iter().any(in_flow)
+            && !triggers.iter().any(|trigger| used(&trigger.control))
+        {
+            let reason = format!("selector `{}` is never used", name.get_ref());
+            problems.warn(name.span(), reason);
+        }
     }
     Some(Setup {
         flows,
         scenes: scene_names,
         start,
         triggers,
+        selectors: selectors.into_values().flatten().collect(),
+    })
+}
+
+/// A group of `[selectors]`: the position that each button selects.
+fn group(
+    name: &Spanned<String>,
+    buttons: Spanned<RawTable>,
+    selectors: &[Spanned<String>],
+    names: Option<&Names>,
+    problems: &mut Problems,
+) -> Option<Selector> {
+    let before = problems.errors.len();
+    let owner = format!("selector `{}`", name.get_ref());
+    if names.is_some_and(|names| names.inputs.contains_key(name.get_ref())) {
+        let reason = format!("{owner}: an input of hardware.toml already has this name");
+        problems.add(name.span(), reason);
+    }
+    if buttons.get_ref().is_empty() {
+        problems.add(buttons.span(), format!("{owner}: it has no button"));
+    }
+    let hardware = Sources {
+        names,
+        selectors: &BTreeMap::new(),
+    };
+    let mut positions = Vec::new();
+    for (button, position) in buttons.into_inner() {
+        if selectors.contains(&button) {
+            let reason = format!(
+                "{owner}: `{}` is a selector, not a button",
+                button.get_ref()
+            );
+            problems.add(button.span(), reason);
+            continue;
+        }
+        check_source(
+            &owner,
+            (PortType::OnOff, None),
+            "input",
+            (button.get_ref(), find_input(hardware, button.get_ref())),
+            button.span(),
+            problems,
+        );
+        let number = position.get_ref().as_integer().filter(|n| *n < 128);
+        match number.and_then(|n| u8::try_from(n).ok()) {
+            Some(number) => positions.push((button.into_inner(), number)),
+            None => problems.add(
+                position.span(),
+                format!(
+                    "{owner}: `{}` must be a position, from 0 to 127",
+                    button.get_ref()
+                ),
+            ),
+        }
+    }
+    (problems.errors.len() == before).then(|| Selector {
+        name: name.get_ref().clone(),
+        buttons: positions,
     })
 }
 
@@ -184,7 +280,7 @@ const SCENES: &str = "scenes";
 fn triggers(
     control: Spanned<RawTable>,
     position: &dyn Fn(&str) -> Option<usize>,
-    names: Option<&Names>,
+    sources: Sources,
     problems: &mut Problems,
 ) -> Vec<Trigger> {
     let span = control.span();
@@ -201,7 +297,7 @@ fn triggers(
         return selector(
             Fields::new(table, span, owner.into(), problems),
             position,
-            names,
+            sources,
         )
         .into_iter()
         .collect();
@@ -231,7 +327,7 @@ fn triggers(
             &format!("{owner}, scene `{}`,", scene.get_ref()),
             (PortType::OnOff, None),
             "input",
-            (name, find_input(names, name)),
+            (name, find_input(sources, name)),
             button.span(),
             problems,
         );
@@ -246,7 +342,7 @@ fn triggers(
 fn selector(
     mut fields: Fields,
     position: &dyn Fn(&str) -> Option<usize>,
-    names: Option<&Names>,
+    sources: Sources,
 ) -> Option<Trigger> {
     let from = fields.required(FROM);
     let from = fields.string(FROM, from);
@@ -278,7 +374,7 @@ fn selector(
         &owner,
         (PortType::Selector, scenes.len().try_into().ok()),
         "input",
-        (from.get_ref(), find_input(names, from.get_ref())),
+        (from.get_ref(), find_input(sources, from.get_ref())),
         from.span(),
         problems,
     );
@@ -291,7 +387,7 @@ fn selector(
 fn route(
     scene: Option<usize>,
     raw: Spanned<RawRoute>,
-    names: Option<&Names>,
+    sources: Sources,
     library: &mut Library,
     problems: &mut Problems,
 ) -> Option<Vec<Flow>> {
@@ -324,7 +420,7 @@ fn route(
             what: "input",
             short: "from",
             long: "inputs",
-            find: &|name| find_input(names, name),
+            find: &|name| find_input(sources, name),
         },
         &patch.inputs,
         raw.from,
@@ -335,13 +431,13 @@ fn route(
             what: "output",
             short: "to",
             long: "outputs",
-            find: &|name| find_output(names, name),
+            find: &|name| find_output(sources.names, name),
         },
         &patch.outputs,
         raw.to,
         raw.outputs,
     );
-    let (values, controls) = values(patch, &name, raw.params, names, &span, problems);
+    let (values, controls) = values(patch, &name, raw.params, sources, &span, problems);
     if problems.errors.len() > before {
         return None;
     }
@@ -438,7 +534,15 @@ fn single_controls(
     }
 }
 
-/// What `hardware.toml` says of a name.
+/// What can control a route.
+#[derive(Clone, Copy)]
+struct Sources<'a> {
+    names: Option<&'a Names>,
+    /// Those whose definition is wrong are `None`.
+    selectors: &'a BTreeMap<String, Option<Selector>>,
+}
+
+/// What `hardware.toml` or `[selectors]` says of a name.
 #[derive(Clone, Copy)]
 enum Found {
     Unknown,
@@ -448,10 +552,19 @@ enum Found {
     Control(PortType, &'static [Reads]),
     /// A potentiometer declared as a selector.
     AdcSelector,
+    /// A group of buttons, with the highest position that they select.
+    Buttons(u8),
 }
 
-fn find_input(names: Option<&Names>, name: &str) -> Found {
-    let Some(names) = names else {
+fn find_input(sources: Sources, name: &str) -> Found {
+    if let Some(selector) = sources.selectors.get(name) {
+        let positions = selector.iter().flat_map(|selector| &selector.buttons);
+        return match positions.map(|(_, position)| *position).max() {
+            Some(last) => Found::Buttons(last),
+            None => Found::Known(None),
+        };
+    }
+    let Some(names) = sources.names else {
         return Found::Known(None);
     };
     match names.inputs.get(name) {
@@ -616,7 +729,7 @@ fn check_source(
         }
         Found::Known(None) => return,
         Found::Known(Some(kind)) | Found::Control(kind, _) => kind,
-        Found::AdcSelector => PortType::Selector,
+        Found::AdcSelector | Found::Buttons(_) => PortType::Selector,
     };
     if !expected.accepts(kind) {
         let reason = format!(
@@ -640,6 +753,14 @@ fn check_source(
             "{owner} has {positions} positions: more than {ADC_POSITIONS} are hard to reach with the potentiometer `{source}`"
         );
         problems.warn(span, reason);
+    } else if let Found::Buttons(last) = found
+        && let Some(positions) = positions.filter(|n| *n <= last)
+    {
+        let reason = format!(
+            "{owner} has {positions} positions, from 0 to {}, but `{source}` selects {last}",
+            positions - 1
+        );
+        problems.add(span, reason);
     }
 }
 
@@ -649,7 +770,7 @@ fn values(
     patch: &Patch,
     name: &str,
     given: RawTable,
-    names: Option<&Names>,
+    sources: Sources,
     route: &Range<usize>,
     problems: &mut Problems,
 ) -> (BTreeMap<String, Value>, BTreeMap<String, String>) {
@@ -670,7 +791,7 @@ fn values(
                 &owner,
                 (kind, param.positions()),
                 "input",
-                (control, find_input(names, control)),
+                (control, find_input(sources, control)),
                 value.span(),
                 problems,
             );

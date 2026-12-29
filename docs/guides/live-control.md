@@ -53,6 +53,22 @@ to = "synth"
 
 `params = { chord = 1 }` would choose the second chord once and for all.
 
+## Buttons instead of a knob
+Several buttons can choose together, each with its own option. Give them a name in `setup.toml`, with the position of each, counting from 0:
+
+```toml
+[selectors]
+chord_choice = { button_a = 0, button_b = 2 }
+
+[[routes]]
+from = "keyboard"
+use = "chords"
+params = { chord = "chord_choice" }
+to = "synth"
+```
+
+Button A plays the first chord of `options`, button B the third. The last button pressed decides; releasing it changes nothing. Each button is an `on_off` input: a [switch](../hardware/mcp23017.md) or a CC. The example `09-buttons` does this. See [`[selectors]`](../reference/setup-toml.md#buttons-that-choose-selectors).
+
 ## What to expect
 - Turning the knob sends nothing: the next key plays the new chord.
 - A key already held is released with the notes it started, so none gets stuck.

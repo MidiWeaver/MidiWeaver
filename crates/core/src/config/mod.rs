@@ -24,7 +24,7 @@ pub use node::{
     CurveType, Degrees, MessageType, Node, Operand, Operation, Outside, Selection, Setting, Slot,
 };
 use patch::{Patch, SYSTEM};
-pub use setup::{Flow, Live, Setup, Trigger};
+pub use setup::{Flow, Live, Selector, Setup, Trigger};
 
 /// A complete, valid configuration.
 #[derive(Clone, Debug, PartialEq)]

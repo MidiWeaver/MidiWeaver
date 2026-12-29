@@ -84,3 +84,4 @@ to = "synth"
 | `06-scenes` | buttons that change the scene |
 | `07-combine` | a pedal that takes a part of the volume set by a fader |
 | `08-split` | a bass on the left hand |
+| `09-buttons` | buttons that each choose a chord |

@@ -42,6 +42,8 @@ scene = { verse = "button_1", chorus = "button_2" }
 scene = { from = "scene_knob", scenes = ["verse", "chorus", "verse", "bridge"] }
 ```
 
+**A [group of buttons](../reference/setup-toml.md#buttons-that-choose-selectors)** is a selector too. Use it when several buttons select the same scene, or when the same choice also drives something else.
+
 **Program changes** can do it too: with an input of type [`program`](../reference/hardware-toml.md#type--pitchbend-aftertouch-or-program) as the selector, program 0 selects the first scene of the list, program 1 the second, and so on.
 
 A knob wired to the Pi is read at startup, so its position decides the first scene rather than `start`.

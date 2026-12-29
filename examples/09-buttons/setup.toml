@@ -1,0 +1,10 @@
+# Three buttons act as a selector. Each gives a position, counted from 0:
+# here major, seventh and power chords.
+[selectors]
+chord_choice = { button_a = 0, button_b = 2, button_c = 3 }
+
+[[routes]]
+from = "keyboard"
+use = "chords"
+params = { chord = "chord_choice" }
+to = "synth"

@@ -1,0 +1,14 @@
+# Plays a chord for each key: major, minor, seventh or power chord.
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+[params]
+chord = { type = "selector", options = [[0, 4, 7], [0, 3, 7], [0, 4, 7, 10], [0, 7]], default = 0 }
+
+[[flows]]
+from = "keys"
+through = [{ node = "chord", intervals = "$chord" }]
+to = "out"
