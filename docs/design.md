@@ -40,7 +40,7 @@ v0 is written. It is done once the examples run on a real Pi with no stuck note,
 
 The goal of v1: a musician installs MidiWeaver and uses it on stage without writing TOML or using a terminal. In this order:
 
-0. **Test tools**, which also help to finish v0.
+0. **Test tools**, which also help to finish v0. Done.
    - Commands: `midiweaver monitor` prints what the inputs receive, `midiweaver send` sends a message.
    - `midiweaver mcp`: an MCP server, so that an assistant can guide a test or write a configuration. It is a thin layer over the commands and `check`. It runs over SSH and opens no network port. It is never part of the real-time path, and is not meant to run during a concert.
 1. **Stage.**

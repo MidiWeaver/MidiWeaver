@@ -3,6 +3,7 @@
 mod devices;
 mod engine;
 mod latency;
+mod mcp;
 mod monitor;
 mod pots;
 mod run;
@@ -10,6 +11,7 @@ mod send;
 mod switches;
 #[cfg(test)]
 mod test_support;
+mod tools;
 
 use std::env;
 use std::ffi::OsString;
@@ -26,7 +28,8 @@ usage: midiweaver check <dir>
        midiweaver monitor [<dir>] [--for <seconds>]
        midiweaver send <to> <message> <numbers>
        midiweaver run <dir> [--log-events] [--for <seconds>]
-       midiweaver latency <send to> <receive from>";
+       midiweaver latency <send to> <receive from>
+       midiweaver mcp <dir>";
 
 fn main() -> ExitCode {
     let mut args: Vec<OsString> = env::args_os().skip(1).collect();
@@ -52,6 +55,7 @@ fn main() -> ExitCode {
         [command, to, from] if command == "latency" => {
             latency::latency(&to.to_string_lossy(), &from.to_string_lossy())
         }
+        [command, dir] if command == "mcp" => mcp::mcp(Path::new(dir)),
         _ => usage(),
     }
 }

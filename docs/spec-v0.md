@@ -25,6 +25,7 @@ CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kep
 - `midiweaver monitor [<dir>]`: print what every MIDI device sends, or what the inputs of `hardware.toml` receive, without routing. With a folder, it ends with the noise of the potentiometers and the bounces of the switches.
 - `midiweaver send <to> <message> <numbers>`: send one message; a note is released after half a second.
 - `midiweaver latency <send to> <receive from>`: send 1000 probe messages to a port and time their return on another, to measure the engine through a loopback ([pi-test.md](pi-test.md)).
+- `midiweaver mcp <dir>`: an MCP server on the standard input and output. Its tools run the commands above in separate processes, and read and write the files of `<dir>`, keeping the previous versions ([assistant.md](guides/assistant.md)).
 - SIGUSR1 triggers panic.
 
 An unknown key, node or input name is an error.
