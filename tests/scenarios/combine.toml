@@ -1,0 +1,20 @@
+# A pedal takes a part of the volume set by a fader.
+config = "examples/07-combine"
+events = [
+  # Alone until the pedal moves.
+  { at = "0ms", from = "controller", cc = [1, 16, 100] },
+  # 100 / 127 * 64 / 127 * 127 = 50.4
+  { at = "10ms", from = "keyboard", cc = [1, 11, 64] },
+  { at = "20ms", from = "controller", cc = [1, 16, 127] },
+  { at = "30ms", from = "controller", cc = [1, 16, 0] },
+  # Still 0: nothing to send.
+  { at = "40ms", from = "keyboard", cc = [1, 11, 127] },
+  { at = "50ms", from = "controller", cc = [1, 16, 90] },
+]
+expect = [
+  { at = "0ms", to = "synth", cc = [1, 7, 100] },
+  { at = "10ms", to = "synth", cc = [1, 7, 50] },
+  { at = "20ms", to = "synth", cc = [1, 7, 64] },
+  { at = "30ms", to = "synth", cc = [1, 7, 0] },
+  { at = "50ms", to = "synth", cc = [1, 7, 90] },
+]

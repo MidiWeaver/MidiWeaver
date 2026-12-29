@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
-use crate::config::{Config, ControlMessage, Input, Node, Reads, Setting, Slot};
+use crate::config::{Config, ControlMessage, Input, Node, Operation, Reads, Setting, Slot};
 use crate::midi::Message;
 use crate::node::{self, Signal};
 use crate::notes::{SUSTAIN, Source, Tracker};
@@ -82,6 +82,18 @@ struct Flow {
     /// Raw reading and value of the last CC sent for a potentiometer or a pitch
     /// bend, or that would have been sent if the scene were active.
     last: Option<(u16, u8)>,
+    /// Only for a flow that combines several inputs.
+    combined: Option<Combined>,
+}
+
+/// A flow that combines several inputs runs again when any of them moves.
+#[derive(Debug, Default)]
+struct Combined {
+    /// The last value from the input of the flow, and whether it is bipolar.
+    first: Option<(f64, bool)>,
+    /// The last message sent, or that would have been sent if the scene were
+    /// active.
+    last: Option<Message>,
 }
 
 /// A setting that follows a control.
@@ -106,6 +118,8 @@ struct Origin {
     positions: Option<u8>,
     /// Last state of an on/off control or position of a selector.
     state: Option<u8>,
+    /// Last reading of a potentiometer that is combined with other inputs.
+    raw: Option<u16>,
 }
 
 /// What an input receives.
@@ -160,6 +174,7 @@ impl Router {
                 control,
                 positions,
                 state: None,
+                raw: None,
             })
         };
 
@@ -187,6 +202,11 @@ impl Router {
                 to,
                 ends: [None; 2],
                 last: None,
+                combined: flow
+                    .through
+                    .iter()
+                    .any(|node| matches!(node, Node::Combine { .. }))
+                    .then(Combined::default),
             };
             flow.reserve();
             flow.update_ends();
@@ -291,12 +311,13 @@ impl Router {
     }
 
     /// The state of a switch at startup: nothing is sent, but the settings that
-    /// follow it take its state.
+    /// follow it take its state, and so do the calculations.
     pub fn init_switch(&mut self, input: PortId, closed: bool) {
         if let Some((_, Kind::Switch(switch))) = self.inputs.get_mut(input.0) {
             switch.reset(closed);
             for flow in &mut self.flows.list {
                 flow.follow(input, Event::Switch(closed));
+                flow.receive(input, Event::Switch(closed));
             }
         }
     }
@@ -351,6 +372,14 @@ impl Router {
     /// unplugged.
     pub fn unplug(&mut self, input: PortId, mut send: impl FnMut(PortId, &Message)) {
         self.flows.tracker.release(input, &mut send);
+        for flow in &mut self.flows.list {
+            if flow.origin.device == input
+                && let Some(combined) = &mut flow.combined
+            {
+                // A pedal that was released here must be able to go down again.
+                combined.last = None;
+            }
+        }
         // Its buttons may be in another state when it comes back.
         let flows = self.flows.list.iter_mut().map(|flow| &mut flow.origin);
         let triggers = self.flows.triggers.iter_mut();
@@ -383,16 +412,22 @@ impl Trigger {
 }
 
 impl Flow {
-    /// Updates the settings that follow `input`. Nothing is sent.
-    fn follow(&mut self, input: PortId, event: Event<'_>) {
-        let mut changed = false;
+    /// Updates the settings that follow `input`. Nothing is sent. Returns
+    /// whether an input that the flow combines has moved.
+    fn follow(&mut self, input: PortId, event: Event<'_>) -> bool {
+        let (mut changed, mut moved) = (false, false);
         for live in &mut self.live {
             if live.origin.device != input {
+                continue;
+            }
+            let operand = matches!(live.slot, Slot::With(_));
+            if operand && !live.origin.has_moved(event) {
                 continue;
             }
             let Some(signal) = live.origin.signal(event) else {
                 continue;
             };
+            moved |= operand;
             let node = &mut self.through[live.node];
             if let (Signal::Position(position), Some(options)) = (&signal, &live.options) {
                 node.set(live.slot, &options[usize::from(*position)]);
@@ -406,9 +441,93 @@ impl Flow {
         if changed {
             self.update_ends();
         }
+        moved
     }
 
+    /// Keeps what a flow that combines several inputs receives on its own.
+    /// Returns whether there is something new.
+    fn receive(&mut self, input: PortId, event: Event<'_>) -> bool {
+        let Some(combined) = &mut self.combined else {
+            return false;
+        };
+        if self.origin.device != input || !self.origin.has_moved(event) {
+            return false;
+        }
+        combined.first = match self.origin.signal(event) {
+            Some(Signal::Bipolar(value)) => Some((value, true)),
+            Some(signal) => signal.number().map(|value| (value, false)),
+            None => return false,
+        };
+        true
+    }
+
+    /// Runs a flow that combines several inputs, with their current values.
+    fn calculate(&self, send: &mut dyn FnMut(&Message)) {
+        let first = self.combined.as_ref().and_then(|combined| combined.first);
+        if let Some((value, bipolar)) = first {
+            return run(&self.through, Signal::numeric(value, bipolar), send);
+        }
+        // The nodes before the first calculation have nothing to work on.
+        for (i, node) in self.through.iter().enumerate() {
+            let Node::Combine {
+                operation,
+                with,
+                bipolar,
+            } = node
+            else {
+                continue;
+            };
+            match node::combine(*operation, None, with) {
+                Some(value) => {
+                    return run(
+                        &self.through[i + 1..],
+                        Signal::numeric(value, *bipolar),
+                        send,
+                    );
+                }
+                None if *operation == Operation::Diff => return,
+                None => {}
+            }
+        }
+    }
+
+    /// Sends the result of the calculation if it has changed.
+    fn send_combined(
+        &mut self,
+        index: usize,
+        active: bool,
+        tracker: &mut Tracker,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) {
+        let mut result = None;
+        // One value gives one message, and only controls are combined.
+        self.calculate(&mut |message| result = Some(message.clone()));
+        let (Some(combined), Some(message)) = (&mut self.combined, result) else {
+            return;
+        };
+        if combined.last.as_ref() == Some(&message) {
+            return;
+        }
+        // Whichever input moves, the flow holds the pedal in the same way.
+        let source = Source {
+            input: self.origin.device,
+            flow: index,
+            key: self.origin.key(),
+        };
+        if active && tracker.record(self.to, source, &message) {
+            send(self.to, &message);
+        }
+        if is_pedal_up(&message) {
+            tracker.release_pedal(source, send);
+        }
+        combined.last = Some(message);
+    }
+
+    /// Only for a potentiometer that is not combined with other inputs.
     fn update_ends(&mut self) {
+        if self.combined.is_some() {
+            return;
+        }
         self.ends = [0.0, 1.0].map(|position| {
             let mut value = None;
             run(&self.through, Signal::Number(position), &mut |message| {
@@ -433,6 +552,29 @@ impl Flow {
 }
 
 impl Origin {
+    /// What this input alone holds down. The same as for its own messages.
+    fn key(&self) -> (u8, u8) {
+        match self.control {
+            Some((channel, ControlMessage::Cc(number), _)) => (channel, number),
+            Some((channel, ..)) => (channel, 0),
+            None => (0, 0),
+        }
+    }
+
+    /// Leaves out the noise of a potentiometer, whose ends stay reachable.
+    fn has_moved(&mut self, event: Event<'_>) -> bool {
+        let Event::Raw { raw, deadband } = event else {
+            return true;
+        };
+        let moved = self.raw.is_none_or(|last| {
+            raw != last && (raw.abs_diff(last) >= deadband || raw == 0 || raw == ADC_MAX)
+        });
+        if moved {
+            self.raw = Some(raw);
+        }
+        moved
+    }
+
     /// What an event of the device gives, if anything.
     fn signal<'a>(&mut self, event: Event<'a>) -> Option<Signal<'a>> {
         match (event, self.control) {
@@ -555,7 +697,14 @@ impl Flows {
         let key_elsewhere = tracker.holds_note(elsewhere);
         let pedal_elsewhere = tracker.holds_pedal(elsewhere);
         for (index, flow) in self.list.iter_mut().enumerate() {
-            flow.follow(input, event);
+            let moved = flow.follow(input, event);
+            if flow.combined.is_some() {
+                if flow.receive(input, event) || moved {
+                    let active = active(flow.scene);
+                    flow.send_combined(index, active, tracker, send);
+                }
+                continue;
+            }
             if flow.origin.device != input {
                 continue;
             }
