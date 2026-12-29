@@ -46,6 +46,7 @@ type Open = Rc<RefCell<BTreeMap<String, Receiver>>>;
 struct Plugged {
     inputs: Vec<Port>,
     outputs: Vec<(Port, FakeSink)>,
+    serial: Vec<(Port, FakeSink)>,
 }
 
 /// Cloning gives another handle on the same devices.
@@ -86,10 +87,18 @@ impl FakeBackend {
         sink
     }
 
+    pub fn plug_serial(&self, name: &str) -> FakeSink {
+        let sink = FakeSink::default();
+        let output = (port(name, name), sink.clone());
+        self.plugged.borrow_mut().serial.push(output);
+        sink
+    }
+
     pub fn unplug(&self, id: &str) {
         let mut plugged = self.plugged.borrow_mut();
         plugged.inputs.retain(|port| port.id != id);
         plugged.outputs.retain(|(port, _)| port.id != id);
+        plugged.serial.retain(|(port, _)| port.id != id);
     }
 
     pub fn is_open(&self, id: &str) -> bool {
@@ -99,6 +108,12 @@ impl FakeBackend {
     pub fn receive(&self, id: &str, bytes: &[u8]) {
         self.open.borrow_mut().get_mut(id).expect("not open")(bytes);
     }
+}
+
+fn open(ports: &[(Port, FakeSink)], port: &Port) -> Result<Box<dyn Sink>, String> {
+    let found = ports.iter().find(|(p, _)| p.id == port.id);
+    let (_, sink) = found.ok_or("no such port")?;
+    Ok(Box::new(sink.clone()))
 }
 
 impl Backend for FakeBackend {
@@ -124,9 +139,16 @@ impl Backend for FakeBackend {
     }
 
     fn open_output(&mut self, port: &Port) -> Result<Box<dyn Sink>, String> {
+        open(&self.plugged.borrow().outputs, port)
+    }
+
+    fn serial(&mut self, name: &str) -> Option<Port> {
         let plugged = self.plugged.borrow();
-        let found = plugged.outputs.iter().find(|(p, _)| p.id == port.id);
-        let (_, sink) = found.ok_or("no such port")?;
-        Ok(Box::new(sink.clone()))
+        let mut ports = plugged.serial.iter().map(|(port, _)| port);
+        ports.find(|port| port.id == name).cloned()
+    }
+
+    fn open_serial(&mut self, port: &Port) -> Result<Box<dyn Sink>, String> {
+        open(&self.plugged.borrow().serial, port)
     }
 }

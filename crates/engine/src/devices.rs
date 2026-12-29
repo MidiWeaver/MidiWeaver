@@ -5,7 +5,7 @@ use std::any::Any;
 use std::fmt;
 use std::sync::mpsc::Sender;
 
-use midiweaver_core::config::{Config, Input, UsbKeys};
+use midiweaver_core::config::{Config, Input, Output, UsbKeys};
 use midiweaver_core::midi::Message;
 use midiweaver_core::router::{PortId, Router};
 use midiweaver_io::midi::{Backend, Port};
@@ -18,6 +18,8 @@ pub enum Notice {
     Connected(String, String),
     Disconnected(String),
     Missing(String, String),
+    /// A serial port that does not exist.
+    NoSerial(String, String),
     Ambiguous(String, Vec<String>),
     Failed(String, String),
 }
@@ -30,6 +32,10 @@ impl fmt::Display for Notice {
             Self::Missing(name, device) => {
                 write!(f, "{name}: no port matches {device}, waiting for it")
             }
+            Self::NoSerial(name, port) => write!(
+                f,
+                "{name}: /dev/{port} does not exist, waiting for it: check that the serial port is enabled"
+            ),
             Self::Ambiguous(name, ports) => write!(
                 f,
                 "{name}: several ports match, make `device` more precise or add a `usb_` key: `{}`",
@@ -49,13 +55,22 @@ enum Link {
     },
 }
 
+/// How `hardware.toml` designates a device.
+enum Wanted {
+    Midi {
+        device: String,
+        usb: UsbKeys,
+    },
+    /// The name of a serial port, always an output.
+    Din(String),
+}
+
 struct Device {
     /// `input x` or `output x`, as in `hardware.toml`.
     name: String,
     id: PortId,
     output: bool,
-    device: String,
-    usb: UsbKeys,
+    wanted: Wanted,
     link: Link,
     /// The last problem reported, not to repeat it at each scan.
     problem: Option<Notice>,
@@ -69,26 +84,25 @@ pub struct Devices<B> {
 
 impl<B: Backend> Devices<B> {
     pub fn new(backend: B, config: &Config, router: &Router, events: Sender<Event>) -> Self {
-        let device =
-            |name: String, id: Option<PortId>, output, device: &str, usb: &UsbKeys| Device {
-                name,
-                id: id.expect("the router knows every configured port"),
-                output,
-                device: device.to_owned(),
-                usb: usb.clone(),
-                link: Link::Disconnected,
-                problem: None,
-            };
+        let device = |name: String, id: Option<PortId>, output, wanted| Device {
+            name,
+            id: id.expect("the router knows every configured port"),
+            output,
+            wanted,
+            link: Link::Disconnected,
+            problem: None,
+        };
+        let midi = |device: &String, usb: &UsbKeys| Wanted::Midi {
+            device: device.clone(),
+            usb: usb.clone(),
+        };
         // Outputs first, so that they are ready when the inputs start.
         let outputs = config.hardware.outputs.iter().map(|(name, output)| {
-            let id = router.output(name);
-            device(
-                format!("output {name}"),
-                id,
-                true,
-                &output.device,
-                &output.usb,
-            )
+            let wanted = match output {
+                Output::Midi { device, usb } => midi(device, usb),
+                Output::Din { port } => Wanted::Din(port.clone()),
+            };
+            device(format!("output {name}"), router.output(name), true, wanted)
         });
         let inputs = config
             .hardware
@@ -102,8 +116,7 @@ impl<B: Backend> Devices<B> {
                     format!("input {name}"),
                     router.input(name),
                     false,
-                    wanted,
-                    usb,
+                    midi(wanted, usb),
                 )),
                 Input::Control { .. } | Input::Adc { .. } | Input::Switch { .. } => None,
             });
@@ -121,7 +134,15 @@ impl<B: Backend> Devices<B> {
         let mut notices = Vec::new();
 
         for device in &mut self.devices {
-            let ports = if device.output { &outputs } else { &inputs };
+            let serial;
+            let ports = match &device.wanted {
+                Wanted::Din(port) => {
+                    serial = Vec::from_iter(self.backend.serial(port));
+                    &serial
+                }
+                Wanted::Midi { .. } if device.output => &outputs,
+                Wanted::Midi { .. } => &inputs,
+            };
             if let Link::Connected { port: id, .. } = &device.link {
                 if ports.iter().any(|port| port.id == *id) {
                     continue;
@@ -137,7 +158,11 @@ impl<B: Backend> Devices<B> {
                 notices.push(Notice::Disconnected(device.name.clone()));
             }
 
-            let problem = match matching(ports, &device.device, &device.usb).as_slice() {
+            let found = match &device.wanted {
+                Wanted::Midi { device, usb } => matching(ports, device, usb),
+                Wanted::Din(_) => ports.iter().collect(),
+            };
+            let problem = match found.as_slice() {
                 [port] => match connect(&mut self.backend, device, port, &self.events) {
                     Ok(link) => {
                         device.link = link;
@@ -147,7 +172,7 @@ impl<B: Backend> Devices<B> {
                     }
                     Err(error) => Notice::Failed(device.name.clone(), error),
                 },
-                [] => Notice::Missing(device.name.clone(), wanted(device)),
+                [] => missing(device),
                 several => Notice::Ambiguous(
                     device.name.clone(),
                     several.iter().map(|port| port.name.clone()).collect(),
@@ -162,19 +187,23 @@ impl<B: Backend> Devices<B> {
     }
 }
 
-/// The keys of a device, as written in `hardware.toml`.
-fn wanted(device: &Device) -> String {
+/// Gives the keys of the device, as written in `hardware.toml`.
+fn missing(device: &Device) -> Notice {
+    let (wanted, usb) = match &device.wanted {
+        Wanted::Midi { device, usb } => (device, usb),
+        Wanted::Din(port) => return Notice::NoSerial(device.name.clone(), port.clone()),
+    };
     let keys = [
-        ("device", Some(&device.device)),
-        ("usb_id", device.usb.id.as_ref()),
-        ("usb_serial", device.usb.serial.as_ref()),
-        ("usb_path", device.usb.path.as_ref()),
+        ("device", Some(wanted)),
+        ("usb_id", usb.id.as_ref()),
+        ("usb_serial", usb.serial.as_ref()),
+        ("usb_path", usb.path.as_ref()),
     ];
     let keys: Vec<String> = keys
         .into_iter()
         .filter_map(|(key, value)| Some(format!("{key} = {:?}", value?)))
         .collect();
-    keys.join(", ")
+    Notice::Missing(device.name.clone(), keys.join(", "))
 }
 
 fn has_keys(port: &Port, keys: &UsbKeys) -> bool {
@@ -211,7 +240,10 @@ fn connect(
     events: &Sender<Event>,
 ) -> Result<Link, String> {
     if device.output {
-        let sink = backend.open_output(port)?;
+        let sink = match device.wanted {
+            Wanted::Midi { .. } => backend.open_output(port)?,
+            Wanted::Din(_) => backend.open_serial(port)?,
+        };
         let _ = events.send(Event::OutputConnected(device.id, sink));
         return Ok(Link::Connected {
             port: port.id.clone(),
@@ -353,6 +385,43 @@ mod tests {
         fake.receive("1", &[0xFA]);
         pump(&mut engine, &events);
         assert_eq!(second.take(), [[0xFA]]);
+    }
+
+    #[test]
+    fn a_din_output_receives_what_is_routed_to_it() {
+        let mut config = config("00-passthrough");
+        let din = Output::Din {
+            port: "ttyAMA0".into(),
+        };
+        config.hardware.outputs.insert("synth".into(), din);
+        let router = Router::new(&config);
+        let (sender, events) = channel();
+        let fake = FakeBackend::default();
+        let mut devices = Devices::new(fake.clone(), &config, &router, sender);
+        let mut engine = Engine::new(router, 1, sync_channel(1).0, false);
+
+        fake.plug_input("1", KEYS);
+        // Not a serial port, although its name matches.
+        fake.plug_output("2", "ttyAMA0");
+        assert_eq!(
+            text(&devices.scan()),
+            [
+                "output synth: /dev/ttyAMA0 does not exist, waiting for it: check that the serial port is enabled",
+                "input keyboard: connected to `KeyStep:KeyStep MIDI 1`",
+            ]
+        );
+        let socket = fake.plug_serial("ttyAMA0");
+        assert_eq!(
+            text(&devices.scan()),
+            ["output synth: connected to `ttyAMA0`"]
+        );
+        assert!(devices.scan().is_empty());
+        fake.receive("1", &[0x90, 60, 100]);
+        pump(&mut engine, &events);
+        assert_eq!(socket.take(), [[0x90, 60, 100]]);
+
+        fake.unplug("ttyAMA0");
+        assert_eq!(text(&devices.scan())[0], "output synth: disconnected");
     }
 
     #[test]

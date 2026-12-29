@@ -158,6 +158,14 @@ mod tests {
         fn open_output(&mut self, _: &Port) -> Result<Box<dyn Sink>, String> {
             Ok(Box::new(LoopSink(Arc::clone(&self.wire), self.lost)))
         }
+
+        fn serial(&mut self, _: &str) -> Option<Port> {
+            None
+        }
+
+        fn open_serial(&mut self, port: &Port) -> Result<Box<dyn Sink>, String> {
+            self.open_output(port)
+        }
     }
 
     #[test]
