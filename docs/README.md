@@ -20,6 +20,7 @@ You describe this in a few text files, without programming.
 - [Combine several controls](guides/combine-controls.md)
 - [Use scenes](guides/scenes.md)
 - [Send to Ableton Live](guides/ableton-live.md)
+- [Get help from an assistant](guides/assistant.md)
 - [Solve a problem](guides/troubleshooting.md)
 
 ## Reference

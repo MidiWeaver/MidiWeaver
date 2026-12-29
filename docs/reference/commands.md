@@ -8,6 +8,7 @@
 | `midiweaver send <to> <message>` | sends one message |
 | `midiweaver run <folder>` | runs a configuration until Ctrl-C |
 | `midiweaver latency <send to> <receive from>` | measures the time a message takes |
+| `midiweaver mcp <folder>` | lets an assistant use MidiWeaver |
 
 A folder holds [`hardware.toml`](hardware-toml.md), [`setup.toml`](setup-toml.md) and, if needed, a `patches` folder.
 
@@ -87,3 +88,8 @@ midiweaver send "USB MIDI" note 1 60 100
 
 ## latency
 Sends 1000 messages to one port and times their return on another. [Trying MidiWeaver on a Pi](../pi-test.md#4-latency) explains how to use it.
+
+## mcp
+Talks to an assistant through the Model Context Protocol, on the standard input and output. [Get help from an assistant](../guides/assistant.md) explains how to connect one. It is not meant to be used by hand.
+
+The versions 2026-07-28, 2025-11-25, 2025-06-18 and 2024-11-05 of the protocol are supported.
