@@ -65,13 +65,16 @@ fn check_flow(name: &str, from: &str, through: &str, expected: &str) {
         "midi" => "keys",
         "numeric" => "pot",
         "on_off" => "button",
+        "bipolar" => "wheel",
         _ => panic!("unknown type {from}"),
     };
+    let hardware =
+        format!("{HARDWARE}[inputs.wheel]\ntype = \"pitchbend\"\nsource = \"keys\"\nchannel = 1\n");
     let setup = format!("[[routes]]\nuse = \"test\"\nfrom = \"{source}\"\nto = \"synth\"\n");
     let patch = format!(
         "[inputs]\nin = \"{from}\"\n[outputs]\nout = \"midi\"\n[[flows]]\nfrom = \"in\"\nthrough = [{through}]\nto = \"out\"\n"
     );
-    let found = errors(name, HARDWARE, &setup, &patch).join("\n");
+    let found = errors(name, &hardware, &setup, &patch).join("\n");
     let expected = if expected.is_empty() {
         String::new()
     } else {
@@ -471,7 +474,17 @@ fn node_parameters() {
         (
             "numeric",
             r#"{ node = "range", out = [0, 1.5] }"#,
-            "`range`: `out` must be two numbers from 0 to 1",
+            "`range`: `out` must be two numbers from 0 to 1, or from -1 to 1 for a bipolar value",
+        ),
+        (
+            "bipolar",
+            r#"{ node = "range", out = [-1.5, 1] }"#,
+            "`range`: `out` must be two numbers from 0 to 1, or from -1 to 1 for a bipolar value",
+        ),
+        (
+            "numeric",
+            r#"{ node = "range", out = [-0.5, 1] }"#,
+            "`range`: `out` cannot be negative, because it receives numeric 0..1",
         ),
         (
             "midi",

@@ -5,7 +5,7 @@ use std::ops::Range;
 use toml::Spanned;
 
 use super::fields::{Fields, Problems, RawTable};
-use super::params::unit;
+use super::params::{signed_unit, unit};
 use crate::value::{TypeSet, ValueType};
 
 /// MIDI velocity 100.
@@ -27,7 +27,8 @@ pub enum Node {
         channel: u8,
     },
     Range {
-        /// Values for an input of 0 and 1. The first may be the larger.
+        /// Results for both ends of the travel. The first may be the larger.
+        /// Negative only for a bipolar value, whose centre always gives 0.
         out: [f64; 2],
     },
     ToCc {
@@ -96,7 +97,7 @@ impl Slot {
 pub enum Setting {
     /// A channel, a note or a controller number.
     Id(u8),
-    /// 0 to 1.
+    /// 0 to 1, or -1 to 1 if it is bipolar.
     Number(f64),
     Intervals(Vec<i8>),
 }
@@ -149,8 +150,7 @@ impl Node {
     pub(super) const fn accepts(&self) -> TypeSet {
         match self {
             Self::Filter { .. } | Self::SetChannel { .. } => TypeSet::MIDI,
-            Self::Range { .. } => TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar]),
-            Self::ToCc { .. } => {
+            Self::Range { .. } | Self::ToCc { .. } => {
                 TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar, ValueType::Bipolar])
             }
             Self::ToProgram { .. } => TypeSet::of(&[ValueType::Selector]),
@@ -170,7 +170,15 @@ impl Node {
                 Some(_) => accepted.intersection(TypeSet::of(&[ValueType::Midi])),
             },
             Self::SetChannel { .. } | Self::Chord { .. } => accepted,
-            Self::Range { .. } => TypeSet::of(&[ValueType::Unipolar]),
+            Self::Range { .. } => {
+                let bipolar = TypeSet::of(&[ValueType::Bipolar]);
+                let kept = accepted.intersection(bipolar);
+                if accepted.difference(bipolar).is_empty() {
+                    kept
+                } else {
+                    kept.union(TypeSet::of(&[ValueType::Unipolar]))
+                }
+            }
             Self::ToCc { .. } | Self::ToProgram { .. } => TypeSet::of(&[ValueType::Midi]),
             Self::ToNote { .. } => TypeSet::of(&[ValueType::Note]),
         };
@@ -308,11 +316,14 @@ fn filter(fields: &mut Fields, span: Range<usize>) -> Option<Node> {
 fn range(fields: &mut Fields) -> Option<[f64; 2]> {
     let value = fields.required("out")?;
     let numbers = value.get_ref().as_array().and_then(|items| {
-        let numbers: Option<Vec<f64>> = items.iter().map(unit).collect();
+        let numbers: Option<Vec<f64>> = items.iter().map(signed_unit).collect();
         <[f64; 2]>::try_from(numbers?).ok()
     });
     if numbers.is_none() {
-        fields.error(value.span(), "`out` must be two numbers from 0 to 1");
+        fields.error(
+            value.span(),
+            "`out` must be two numbers from 0 to 1, or from -1 to 1 for a bipolar value",
+        );
     }
     numbers
 }

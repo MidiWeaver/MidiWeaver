@@ -29,7 +29,7 @@ params = { chord = "chord_knob", bass_channel = 3 }
 - Every input and output of the patch must be connected, unless it is optional.
 - The types must match. The only automatic conversion is from `on_off` to `numeric`, which gives 0 or 1.
 - In a list, the same name twice is an error.
-- Only `numeric` and `selector` parameters can follow a control. See [Change a setting while playing](../guides/live-control.md).
+- Only `numeric`, `bipolar` and `selector` parameters can follow a control. See [Change a setting while playing](../guides/live-control.md).
 
 ## Scenes: `[[scenes.<name>.routes]]`
 Routes that are active only in this scene, with the same keys. `start = "<name>"`, at the top of the file, names the first scene; it is required as soon as there is one. See [Use scenes](../guides/scenes.md).

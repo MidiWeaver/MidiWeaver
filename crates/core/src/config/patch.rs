@@ -261,10 +261,13 @@ impl Patch {
             let mut raw = raw.clone();
             let span = raw.span();
             let node = scope.resolve(raw.get_mut(), problems).and_then(|uses| {
+                let negative = uses.iter().any(|(name, slot)| {
+                    matches!(slot, Slot::Out(_)) && self.params[name].may_be_negative()
+                });
                 used.extend(uses.into_iter().map(|(name, _)| name));
-                node::parse(raw, problems)
+                node::parse(raw, problems).map(|(name, node)| (name, node, negative))
             });
-            let Some((name, node)) = node else {
+            let Some((name, node, negative)) = node else {
                 // The types after a wrong node are unknown.
                 types = None;
                 continue;
@@ -277,6 +280,13 @@ impl Patch {
                     "node `{name}` expects {} but receives {input}",
                     node.accepts()
                 );
+                problems.add(span, reason);
+            } else if let Node::Range { out } = node
+                && (negative || out.iter().any(|end| *end < 0.0))
+                && input.intersection(PortType::Bipolar.carries()).is_empty()
+            {
+                let reason =
+                    format!("node `{name}`: `out` cannot be negative, because it receives {input}");
                 problems.add(span, reason);
             } else if output.is_empty() {
                 problems.add(span, format!("node `{name}` lets nothing through"));

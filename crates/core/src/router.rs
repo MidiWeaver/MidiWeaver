@@ -396,6 +396,8 @@ impl Flow {
             let node = &mut self.through[live.node];
             if let (Signal::Position(position), Some(options)) = (&signal, &live.options) {
                 node.set(live.slot, &options[usize::from(*position)]);
+            } else if let Signal::Bipolar(number) = signal {
+                node.set(live.slot, &Setting::Number(number));
             } else if let Some(number) = signal.number() {
                 node.set(live.slot, &Setting::Number(number));
             }
