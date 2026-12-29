@@ -35,22 +35,38 @@ Steps, each in its own pull request, the format changes needing the maintainer's
 3. Done. Live parameters.
 4. Done. Several scenes, with `[controls]` to switch them.
 
-## After v0
-- **Changing scenes** from the web UI.
-- **Sending settings when a scene starts**, such as a program for the synthesizer.
-- **Intermediate points**: naming a point in a patch so that several flows share the nodes before it. Copying those nodes gives the same result today. It will not with nodes that have memory or randomness, and the engine will then need to run them only once. Existing patches will stay valid.
-- **Durations and tempo**, which have no natural maximum and so do not fit in 0..1. To be settled with the first node that needs one.
-- Pot "pickup" mode. The active setup is kept across reboots.
-- Inputs and nodes for the value types that v0 only declares (relative, trigger).
-- Richer `filter` rules.
-- `[controls]` to combine sources without Lua (`add`, `mul`, `min`, `max`).
-- Nodes: transpose, set_channel, scale, offset, invert, clamp, quantize, to_pitchbend, delay, rate_limit, clock (internal and external), arpeggiator, velocity, script. Later: echo, note_length, smooth, lfo, clock_divide, scale-aware chords.
-- v1 transports: USB host and DIN (its output is already in v0). SysEx passed through. MPE and NRPN later.
+## Towards v1
+v0 is written. It is done once the examples run on a real Pi with no stuck note, and the latency has been measured ([pi-test.md](pi-test.md)).
+
+The goal of v1: a musician installs MidiWeaver and uses it on stage without writing TOML or using a terminal. In this order:
+
+0. **Test tools**, which also help to finish v0.
+   - Commands: `midiweaver monitor` prints what the inputs receive, `midiweaver send` sends a message.
+   - `midiweaver mcp`: an MCP server, so that an assistant can guide a test or write a configuration. It is a thin layer over the commands and `check`. It runs over SSH and opens no network port. It is never part of the real-time path, and is not meant to run during a concert.
+1. **Stage.**
+   - Sending settings when a scene starts, such as a program for the synthesizer.
+   - Keeping the active scene across reboots.
+   - Pot "pickup" mode, so that a value does not jump.
+   - Relative encoders.
+2. **DIN input**, with its schematic and guide. The output is already in v0.
+3. **Time.**
+   - Durations and tempo, which have no natural maximum and so do not fit in 0..1. To be settled with the first node that needs one.
+   - Clock (internal and external), then the nodes delay, arpeggiator, envelope and lfo.
+   - Intermediate points: naming a point in a patch so that several flows share the nodes before it. Copying those nodes gives the same result today. It will not with nodes that have memory or randomness, and the engine will then need to run them only once. Existing patches will stay valid.
+4. **Web UI.**
+   - Scene tabs, block flows, CodeMirror editor, live monitor, MIDI learn, validation and rollback. Reachable from an existing network or the Pi's own Wi-Fi.
+   - Control of the running engine, such as applying a configuration or changing the scene. The MCP server then uses it too.
+5. **Installation.**
+   - Permanent releases on tags and an SD image (`pi-gen`), built on demand, once v0 has been validated on a real Pi. In the image, the boot partition holds `midiweaver/` config, cloud-init handles user and network. The `.deb` is built from v0 on.
+   - Documentation site from `docs/`: shopping list, quick start, tutorials, wiring, troubleshooting, reference.
+
+## After v1
+- CV and gate inputs. A gate is an `on_off`, a CV a `unipolar` or a `bipolar`. The voltages of modular systems must be brought within what the Pi accepts.
+- Lua scripts, and a script node.
+- Feedback on LEDs, the Raspberry Pi Sense HAT or an LCD (a "monitor" device). The engine publishes its events outside the real-time path so that such a device can subscribe to them.
+- MPE and NRPN.
 - Optional Active Sensing per output (`active_sensing = true`, off by default), so that a synthesizer silences itself if the Pi or the cable fails. Deferred until the engine's timing has been measured on a Pi.
-- Feedback on LEDs, the Raspberry Pi Sense HAT or an LCD (a "monitor" device). Decided to wait until after v0; the engine publishes its events outside the real-time path so that such a device can subscribe to them.
-- Web UI: scene tabs, block flows, CodeMirror editor, live monitor, MIDI learn, validation and rollback. Reachable from an existing network or the Pi's own Wi-Fi.
 - Patch sharing, for the files of `patches/`: folder, zip import/export, GitHub.
-- Delivery: the `.deb` is built from v0 on; permanent releases on tags and an SD image (`pi-gen`), built on demand, come after v0 has been validated on a real Pi. In the image, the boot partition holds `midiweaver/` config, cloud-init handles user and network.
-- Documentation site from `docs/`: shopping list, quick start, tutorials, wiring, troubleshooting, reference.
 - A printed circuit board in `hardware/`, once the wiring is validated on a Pi. KiCad schematics, one per component, are there from v0 on. Hardware sources are licensed under CERN-OHL-S-2.0.
-- Later: node graph view, MIDI 2.0, Bluetooth.
+- Other nodes: echo, note_length, smooth, rate_limit, clock_divide, scale-aware chords, release velocity.
+- Node graph view, MIDI 2.0, Bluetooth.
