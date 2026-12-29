@@ -32,12 +32,12 @@ pub enum Input {
         /// Read as a selector instead of a number.
         selector: bool,
     },
-    /// One controller number of a MIDI input.
-    Cc {
+    /// One kind of message of a MIDI input, used as a control.
+    Control {
         /// Name of a MIDI input.
         source: String,
         channel: u8,
-        number: u8,
+        message: ControlMessage,
         reads: Reads,
     },
     Switch {
@@ -47,7 +47,38 @@ pub enum Input {
     },
 }
 
-/// What the value of a CC means.
+/// The messages that can be a control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlMessage {
+    /// With its number.
+    Cc(u8),
+    PitchBend,
+    /// The pressure of the channel, not of each key.
+    Aftertouch,
+    Program,
+}
+
+impl ControlMessage {
+    /// What `as` accepts.
+    pub(super) const fn allowed(self) -> &'static [Reads] {
+        match self {
+            Self::Cc(_) => &[
+                Reads::Numeric,
+                Reads::Bipolar,
+                Reads::OnOff,
+                Reads::Selector,
+            ],
+            // At rest in the middle, so it is neither on nor off.
+            Self::PitchBend => &[Reads::Bipolar, Reads::Numeric, Reads::Selector],
+            // It has no centre.
+            Self::Aftertouch => &[Reads::Numeric, Reads::OnOff, Reads::Selector],
+            // The number of something, not an amount.
+            Self::Program => &[Reads::Selector],
+        }
+    }
+}
+
+/// What the value of a control message means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reads {
     Numeric,
@@ -65,6 +96,15 @@ impl Reads {
             Self::Selector => "selector",
         }
     }
+
+    const fn produces(self) -> TypeSet {
+        match self {
+            Self::Numeric => TypeSet::of(&[ValueType::Unipolar]),
+            Self::Bipolar => TypeSet::of(&[ValueType::Bipolar]),
+            Self::OnOff => TypeSet::of(&[ValueType::OnOff]),
+            Self::Selector => TypeSet::of(&[ValueType::Selector]),
+        }
+    }
 }
 
 impl Input {
@@ -75,25 +115,10 @@ impl Input {
             Self::Midi { .. } => TypeSet::MIDI,
             Self::Adc {
                 selector: false, ..
-            }
-            | Self::Cc {
-                reads: Reads::Numeric,
-                ..
-            } => TypeSet::of(&[ValueType::Unipolar]),
-            Self::Cc {
-                reads: Reads::Bipolar,
-                ..
-            } => TypeSet::of(&[ValueType::Bipolar]),
-            Self::Switch { .. }
-            | Self::Cc {
-                reads: Reads::OnOff,
-                ..
-            } => TypeSet::of(&[ValueType::OnOff]),
-            Self::Adc { selector: true, .. }
-            | Self::Cc {
-                reads: Reads::Selector,
-                ..
-            } => TypeSet::of(&[ValueType::Selector]),
+            } => Reads::Numeric.produces(),
+            Self::Adc { selector: true, .. } => Reads::Selector.produces(),
+            Self::Control { reads, .. } => reads.produces(),
+            Self::Switch { .. } => Reads::OnOff.produces(),
         }
     }
 }
@@ -240,7 +265,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
     })
 }
 
-/// `sources` receives what a CC input names, with the owner of that name.
+/// `sources` receives what a control message names, with the owner of that name.
 fn input(
     mut fields: Fields,
     chips: &mut Vec<SwitchChip>,
@@ -253,8 +278,28 @@ fn input(
         "adc" => adc(&mut fields),
         "switch" => switch(&mut fields, chips),
         "cc" => cc(&mut fields, sources),
+        "pitchbend" => message(
+            &mut fields,
+            sources,
+            ControlMessage::PitchBend,
+            Reads::Bipolar,
+        ),
+        "aftertouch" => message(
+            &mut fields,
+            sources,
+            ControlMessage::Aftertouch,
+            Reads::Numeric,
+        ),
+        "program" => message(
+            &mut fields,
+            sources,
+            ControlMessage::Program,
+            Reads::Selector,
+        ),
         other => {
-            let reason = format!("unknown type `{other}` (expected midi, adc, switch or cc)");
+            let reason = format!(
+                "unknown type `{other}` (expected midi, adc, switch, cc, pitchbend, aftertouch or program)"
+            );
             fields.error(kind.span(), reason);
             return None;
         }
@@ -339,7 +384,11 @@ fn adc(fields: &mut Fields) -> Option<Input> {
     })
 }
 
-fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Option<Input> {
+/// `source` and `channel`, common to all the control messages.
+fn origin(
+    fields: &mut Fields,
+    sources: &mut Vec<(String, Spanned<String>)>,
+) -> (Option<String>, Option<u8>) {
     let source = fields.required("source");
     let source = fields.string("source", source);
     if let Some(source) = &source {
@@ -347,18 +396,32 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
     }
     let channel = fields.required("channel");
     let channel = fields.integer("channel", channel, 1..=16);
+    (source.map(Spanned::into_inner), channel)
+}
+
+fn message(
+    fields: &mut Fields,
+    sources: &mut Vec<(String, Spanned<String>)>,
+    message: ControlMessage,
+    default: Reads,
+) -> Option<Input> {
+    let (source, channel) = origin(fields, sources);
+    let reads = reads(fields, message.allowed())?.unwrap_or(default);
+    Some(Input::Control {
+        source: source?,
+        channel: channel?,
+        message,
+        reads,
+    })
+}
+
+fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Option<Input> {
+    let (source, channel) = origin(fields, sources);
     let number = fields.required("cc");
     let number_span = number.as_ref().map(Spanned::span);
     let number = fields.integer("cc", number, 0..=127);
-    let reads = reads(
-        fields,
-        &[
-            Reads::Numeric,
-            Reads::Bipolar,
-            Reads::OnOff,
-            Reads::Selector,
-        ],
-    )?;
+    let message = ControlMessage::Cc(number.unwrap_or(0));
+    let reads = reads(fields, message.allowed())?;
     let reads = match reads {
         Some(reads) => reads,
         None => match default_reads(number?) {
@@ -373,10 +436,11 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
             }
         },
     };
-    Some(Input::Cc {
-        source: source?.into_inner(),
+    number?;
+    Some(Input::Control {
+        source: source?,
         channel: channel?,
-        number: number?,
+        message,
         reads,
     })
 }

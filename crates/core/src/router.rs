@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
-use crate::config::{Config, Input, Node, Reads, Setting, Slot};
+use crate::config::{Config, ControlMessage, Input, Node, Reads, Setting, Slot};
 use crate::midi::Message;
 use crate::node::{self, Signal};
 use crate::notes::{SUSTAIN, Source, Tracker};
@@ -43,7 +43,7 @@ pub struct Router {
 enum Kind {
     Midi,
     /// Its value comes with the messages of a MIDI input.
-    Cc,
+    Control,
     Adc {
         deadband: u16,
     },
@@ -79,8 +79,8 @@ struct Flow {
     /// Values sent with the potentiometer at both ends, exempt from the
     /// deadband.
     ends: [Option<u8>; 2],
-    /// Raw reading and value of the last CC sent for a potentiometer, or that
-    /// would have been sent if the scene were active.
+    /// Raw reading and value of the last CC sent for a potentiometer or a pitch
+    /// bend, or that would have been sent if the scene were active.
     last: Option<(u16, u8)>,
 }
 
@@ -98,13 +98,13 @@ struct Live {
 /// An input as a flow or a live setting reads it.
 #[derive(Debug)]
 struct Origin {
-    /// The device, even when this is one of its CCs.
+    /// The device, even when this is one of its controls.
     device: PortId,
-    /// The channel and number of that CC, and how to read it.
-    cc: Option<(u8, u8, Reads)>,
+    /// The channel and message of that control, and how to read it.
+    control: Option<(u8, ControlMessage, Reads)>,
     /// How many positions there are, for a selector.
     positions: Option<u8>,
-    /// Last state of an on/off CC or position of a selector.
+    /// Last state of an on/off control or position of a selector.
     state: Option<u8>,
 }
 
@@ -130,7 +130,7 @@ impl Router {
             .map(|(name, input)| {
                 let kind = match input {
                     Input::Midi { .. } => Kind::Midi,
-                    Input::Cc { .. } => Kind::Cc,
+                    Input::Control { .. } => Kind::Control,
                     Input::Adc { deadband, .. } => Kind::Adc {
                         deadband: *deadband,
                     },
@@ -146,18 +146,18 @@ impl Router {
 
         // A valid configuration only names known ports.
         let find_origin = |name: &str, positions| {
-            let (device, cc) = match config.hardware.inputs.get(name) {
-                Some(Input::Cc {
+            let (device, control) = match config.hardware.inputs.get(name) {
+                Some(Input::Control {
                     source,
                     channel,
-                    number,
+                    message,
                     reads,
-                }) => (source.as_str(), Some((*channel, *number, *reads))),
+                }) => (source.as_str(), Some((*channel, *message, *reads))),
                 _ => (name, None),
             };
             Some(Origin {
                 device: input_id(device)?,
-                cc,
+                control,
                 positions,
                 state: None,
             })
@@ -433,16 +433,33 @@ impl Flow {
 impl Origin {
     /// What an event of the device gives, if anything.
     fn signal<'a>(&mut self, event: Event<'a>) -> Option<Signal<'a>> {
-        match (event, self.cc) {
+        match (event, self.control) {
             (Event::Midi(message), None) => Some(Signal::Midi(Cow::Borrowed(message))),
-            (Event::Midi(message), Some((channel, number, reads))) => match *message {
-                Message::ControlChange {
-                    channel: c,
-                    number: n,
-                    value,
-                } if (c, n) == (channel, number) => self.read_cc(reads, value),
-                _ => None,
-            },
+            (Event::Midi(message), Some((channel, control, reads))) => {
+                if message.channel() != Some(channel) {
+                    return None;
+                }
+                match (control, message) {
+                    (ControlMessage::Cc(n), Message::ControlChange { number, value, .. })
+                        if n == *number =>
+                    {
+                        self.read(reads, *value)
+                    }
+                    (ControlMessage::Aftertouch, Message::ChannelPressure { value, .. }) => {
+                        self.read(reads, *value)
+                    }
+                    (ControlMessage::PitchBend, Message::PitchBend { value, .. }) => {
+                        self.read_bend(reads, *value)
+                    }
+                    // Already the number of a position. Those the patch does
+                    // not have do nothing.
+                    (ControlMessage::Program, Message::ProgramChange { number, .. }) => {
+                        (*number < self.positions? && self.changed(*number))
+                            .then_some(Signal::Position(*number))
+                    }
+                    _ => None,
+                }
+            }
             (Event::Raw { raw, deadband }, _) => match self.positions {
                 None => Some(Signal::Number(f64::from(raw) / f64::from(ADC_MAX))),
                 Some(positions) => {
@@ -454,7 +471,8 @@ impl Origin {
         }
     }
 
-    fn read_cc(&mut self, reads: Reads, value: u8) -> Option<Signal<'static>> {
+    /// A value from 0 to 127.
+    fn read(&mut self, reads: Reads, value: u8) -> Option<Signal<'static>> {
         match reads {
             Reads::Numeric => Some(Signal::Number(node::from_midi(value))),
             Reads::Bipolar => Some(Signal::Bipolar(node::bipolar_from_midi(value))),
@@ -466,6 +484,21 @@ impl Origin {
                 let position = zone(value.into(), self.positions?, 128);
                 self.changed(position).then_some(Signal::Position(position))
             }
+        }
+    }
+
+    /// -8192 to 8191, 0 at rest.
+    fn read_bend(&mut self, reads: Reads, value: i16) -> Option<Signal<'static>> {
+        let raw = u16::try_from(value.saturating_add(8192)).unwrap_or(0);
+        match reads {
+            Reads::Bipolar => Some(Signal::Bipolar(node::bipolar_from_bend(value))),
+            Reads::Numeric => Some(Signal::Number(f64::from(raw) / 16383.0)),
+            Reads::Selector => {
+                let position = zone(raw, self.positions?, 16384);
+                self.changed(position).then_some(Signal::Position(position))
+            }
+            // Refused in the configuration.
+            Reads::OnOff => None,
         }
     }
 
@@ -552,11 +585,20 @@ impl Flows {
                 Signal::OnOff(closed) => !closed,
                 _ => false,
             };
+            // The reading and deadband of what is finer than a CC: values that
+            // give the same CC again are not sent.
+            let fine = match event {
+                Event::Raw { raw, deadband } => Some((raw, deadband)),
+                Event::Midi(Message::PitchBend { .. }) if flow.origin.control.is_some() => {
+                    Some((0, 0))
+                }
+                _ => None,
+            };
             let (to, ends, last) = (flow.to, flow.ends, &mut flow.last);
             let muted = !active(flow.scene);
             let in_scene = flow.scene.is_some();
             run(&flow.through, signal, &mut |message| {
-                if let Event::Raw { raw, deadband } = event
+                if let Some((raw, deadband)) = fine
                     && let Some(value) = cc_value(message)
                 {
                     if let Some((last_raw, last_value)) = *last {

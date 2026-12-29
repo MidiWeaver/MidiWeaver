@@ -149,7 +149,7 @@ fn hardware_mistakes() {
         (
             "\"adc\"",
             "\"pot\"",
-            "5: input `pot`: unknown type `pot` (expected midi, adc, switch or cc)",
+            "5: input `pot`: unknown type `pot` (expected midi, adc, switch, cc, pitchbend, aftertouch or program)",
         ),
         (
             "channel = 7",
@@ -234,7 +234,7 @@ fn a_cc_has_a_default_type() {
         let name = format!("cc_type_{cc}_{}", forced.len());
         match config::load(&write(&name, &hardware, ROUTE, "")) {
             Ok(config) => match config.hardware.inputs["cutoff"] {
-                Input::Cc { reads, .. } => Ok(reads),
+                Input::Control { reads, .. } => Ok(reads),
                 _ => panic!("not a CC"),
             },
             Err(errors) => Err(errors[0].reason.clone()),
@@ -250,6 +250,58 @@ fn a_cc_has_a_default_type() {
         Err("input `cutoff`: CC 123 (All Notes Off) is not the position of a control: say how to read it with `as`".into())
     );
     assert_eq!(read(123, "as = \"on_off\"\n"), Ok(Reads::OnOff));
+}
+
+#[test]
+fn message_inputs() {
+    let reads = |name: &str, definition: &str| {
+        let hardware = format!("{HARDWARE}[inputs.control]\n{definition}\n");
+        match config::load(&write(name, &hardware, ROUTE, "")) {
+            Ok(config) => match config.hardware.inputs["control"] {
+                Input::Control { reads, .. } => Ok(reads),
+                _ => panic!("not a control"),
+            },
+            Err(errors) => Err(errors[0].reason.clone()),
+        }
+    };
+    let keys = "source = \"keys\"\nchannel = 1\n";
+    for (kind, default, refused) in [
+        (
+            "pitchbend",
+            Reads::Bipolar,
+            ("on_off", "bipolar or numeric or selector"),
+        ),
+        (
+            "aftertouch",
+            Reads::Numeric,
+            ("bipolar", "numeric or on_off or selector"),
+        ),
+        ("program", Reads::Selector, ("numeric", "selector")),
+    ] {
+        let definition = format!("type = \"{kind}\"\n{keys}");
+        assert_eq!(reads(&format!("message_{kind}"), &definition), Ok(default));
+        let (forced, allowed) = refused;
+        assert_eq!(
+            reads(
+                &format!("message_{kind}_as"),
+                &format!("{definition}as = \"{forced}\"")
+            ),
+            Err(format!("input `control`: `as` must be {allowed}"))
+        );
+    }
+    let numeric = format!("type = \"pitchbend\"\n{keys}as = \"numeric\"");
+    assert_eq!(reads("message_numeric", &numeric), Ok(Reads::Numeric));
+    assert_eq!(
+        reads(
+            "message_source",
+            "type = \"program\"\nsource = \"nothing\"\nchannel = 1"
+        ),
+        Err("input `control`: `source`: `nothing` is not an input".into())
+    );
+    assert_eq!(
+        reads("message_cc", &format!("type = \"program\"\n{keys}cc = 1")),
+        Err("input `control`: unknown key `cc`".into())
+    );
 }
 
 #[test]

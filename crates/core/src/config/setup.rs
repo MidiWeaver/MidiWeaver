@@ -8,7 +8,7 @@ use toml::{Spanned, Value};
 
 use super::Library;
 use super::fields::{Fields, Problem, Problems, RawTable};
-use super::hardware::{Input, Names};
+use super::hardware::{Input, Names, Reads};
 use super::node::{Node, Setting, Slot};
 use super::patch::{Patch, Port, PortType};
 
@@ -390,8 +390,8 @@ enum Found {
     Unknown,
     /// `None` when its type is not known, because its definition is wrong.
     Known(Option<PortType>),
-    /// A CC, whose type can be chosen.
-    Cc(PortType),
+    /// A control message, with the types that `as` accepts.
+    Control(PortType, &'static [Reads]),
     /// A potentiometer declared as a selector.
     AdcSelector,
 }
@@ -406,7 +406,9 @@ fn find_input(names: Option<&Names>, name: &str) -> Found {
         Some(input) => {
             let types = input.as_ref().map(Input::produces);
             match (input, types.and_then(PortType::of)) {
-                (Some(Input::Cc { .. }), Some(kind)) => Found::Cc(kind),
+                (Some(Input::Control { message, .. }), Some(kind)) => {
+                    Found::Control(kind, message.allowed())
+                }
                 (_, kind) => Found::Known(kind),
             }
         }
@@ -559,7 +561,7 @@ fn check_source(
             return;
         }
         Found::Known(None) => return,
-        Found::Known(Some(kind)) | Found::Cc(kind) => kind,
+        Found::Known(Some(kind)) | Found::Control(kind, _) => kind,
         Found::AdcSelector => PortType::Selector,
     };
     if !expected.accepts(kind) {
@@ -568,7 +570,11 @@ fn check_source(
             expected.name(),
             kind.name(),
             match found {
-                Found::Cc(_) if expected != PortType::Midi => ": `as` in hardware.toml changes it",
+                Found::Control(_, allowed)
+                    if allowed.iter().any(|r| r.name() == expected.name()) =>
+                {
+                    ": `as` in hardware.toml changes it"
+                }
                 _ => "",
             }
         );
