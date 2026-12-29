@@ -1,0 +1,84 @@
+# Getting started
+
+**Not yet tried on a real Pi.**
+
+You need a Raspberry Pi 3, 3+, 4 or 5 with Raspberry Pi OS 64-bit (Bookworm or later), a MIDI keyboard and a synthesizer, both on USB. Devices with only round DIN sockets need a USB-to-MIDI interface.
+
+## 1. Install
+Download `midiweaver-arm64-deb` from the latest run of the [CI workflow](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/ci.yml?query=branch%3Amain) (GitHub login needed), unzip it, copy it to the Pi, then:
+
+```sh
+sudo apt install ./midiweaver_*_arm64.deb
+```
+
+## 2. Find your devices
+Plug them in, then:
+
+```sh
+midiweaver ports
+```
+
+*Inputs* send MIDI to MidiWeaver, such as a keyboard. *Outputs* receive it, such as a synthesizer. If a device is missing, see [Solve a problem](guides/troubleshooting.md#a-device-is-missing).
+
+## 3. Copy an example
+
+```sh
+cp -r /usr/share/doc/midiweaver/examples/03-chord ~/first
+```
+
+The folder holds a complete configuration:
+
+| File | Content |
+|---|---|
+| `hardware.toml` | your devices, each with a name you choose |
+| `setup.toml` | what goes where |
+| `patches/chord.toml` | the transformation: one key plays a chord |
+
+In `~/first/hardware.toml`, set each `device` to a part of a name printed by `midiweaver ports`:
+
+```toml
+[inputs.keyboard]
+type = "midi"
+device = "KeyStep"
+
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"
+```
+
+## 4. Run it
+
+```sh
+midiweaver check ~/first
+```
+
+```sh
+midiweaver run ~/first
+```
+
+Play a key: the synthesizer plays a major chord. Stop with Ctrl-C.
+
+## 5. Change it
+In `setup.toml`, give the patch another chord, here a minor one, then run it again:
+
+```toml
+[[routes]]
+from = "keyboard"
+use = "chord"
+params = { intervals = [0, 3, 7] }
+to = "synth"
+```
+
+## Next
+- [Concepts](concepts.md) explains how these files fit together.
+- The other examples, in `/usr/share/doc/midiweaver/examples`:
+
+| Example | Shows |
+|---|---|
+| `00-passthrough` | the simplest route |
+| `01-merge` | a keyboard and a controller on one channel |
+| `02-gpio` | a potentiometer and a switch wired to the Pi |
+| `03-chord` | one-finger chords |
+| `04-controls` | the knobs and buttons of a MIDI controller |
+| `05-live` | a knob that changes the chord |
+| `06-scenes` | buttons that change the scene |

@@ -1,0 +1,73 @@
+# Change a setting while playing
+
+A knob, a fader or a switch can change how a patch behaves, while you play. The example `05-live` does this: a knob selects the kind of chord.
+
+## 1. Name the control
+In `hardware.toml`. It can be a control of a MIDI controller:
+
+```toml
+[inputs.chord_knob]
+type = "cc"
+source = "controller"     # the name of a MIDI input
+channel = 1
+cc = 16
+as = "selector"
+```
+
+or one wired to the Pi, such as a [potentiometer](../hardware/mcp3008.md) or a [switch](../hardware/mcp23017.md). To find the CC of a knob, see [Which CC does my knob send?](troubleshooting.md#which-cc-does-my-knob-send)
+
+## 2. Give the patch a parameter
+In the patch, `"$chord"` stands for the value of the parameter:
+
+```toml
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+[params]
+chord = { type = "selector", options = [[0, 4, 7], [0, 3, 7], [0, 4, 7, 10]], default = 0 }
+
+[[flows]]
+from = "keys"
+through = [{ node = "chord", intervals = "$chord" }]
+to = "out"
+```
+
+Two types of parameter can follow a control:
+- `numeric`, for a quantity from 0 to 1, such as a velocity;
+- `selector`, to choose among `options`. The travel of the knob is divided into that many equal zones.
+
+## 3. Connect them
+In `setup.toml`, write the name of the control in place of a value:
+
+```toml
+[[routes]]
+from = "keyboard"
+use = "chords"
+params = { chord = "chord_knob" }
+to = "synth"
+```
+
+`params = { chord = 1 }` would choose the second chord once and for all.
+
+## What to expect
+- Turning the knob sends nothing: the next key plays the new chord.
+- A key already held is released with the notes it started, so none gets stuck.
+- Until the knob has moved, `default` applies: a MIDI controller does not tell its position at startup. A potentiometer wired to the Pi is read at startup.
+- A parameter follows one control. A control can drive several parameters, and be used as an input too.
+
+## Setting or message?
+Ask: **if I turn the knob without playing, must a message be sent?**
+
+- **No**: it is a setting, as above.
+- **Yes**, for example to change the reverb of the synthesizer: use the knob as the input of a route.
+
+```toml
+[[routes]]
+from = "reverb_knob"
+use = "to_cc"
+params = { cc = 91, channel = 1 }
+to = "synth"
+```

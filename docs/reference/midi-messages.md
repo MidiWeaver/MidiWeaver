@@ -1,6 +1,6 @@
 # MIDI messages and their types
 
-What each MIDI value becomes in MidiWeaver. Quantities are normalised: they go from 0.0 to 1.0, or from -1.0 to 1.0 when they have a neutral position. Channels, notes and numbers keep their MIDI value. [patches.md](patches.md#values-are-normalised) explains why.
+What each MIDI value becomes in MidiWeaver. Quantities are normalised: they go from 0.0 to 1.0, or from -1.0 to 1.0 when they have a neutral position. Channels, notes and numbers keep their MIDI value. [Concepts](../concepts.md#values-are-normalised) explains why.
 
 ## Types
 

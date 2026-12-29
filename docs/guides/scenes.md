@@ -1,0 +1,62 @@
+# Use scenes
+
+A scene is a set of routes that are active together, for example one per part of a song. The example `06-scenes` has two.
+
+## Write the scenes
+In `setup.toml`:
+
+```toml
+start = "verse"
+
+[controls]
+scene = { verse = "button_1", chorus = "button_2" }
+
+[[routes]]                    # always active
+from = "keyboard"
+to = "piano"
+
+[[scenes.verse.routes]]       # only in "verse"
+from = "pads"
+use = "chord"
+to = "synth"
+
+[[scenes.chorus.routes]]      # only in "chorus"
+from = "pads"
+to = "synth"
+```
+
+`start` names the first scene. Routes written outside scenes keep running whatever happens.
+
+## Choose how to change scenes
+**One button per scene** goes straight to the one you want. Each button is a [switch](../hardware/mcp23017.md), or a CC with the type `on_off`. It acts when pressed; releasing it does nothing.
+
+```toml
+[controls]
+scene = { verse = "button_1", chorus = "button_2" }
+```
+
+**One selector** has a position per scene. The same scene may come back. Turning it quickly crosses the scenes in between.
+
+```toml
+[controls]
+scene = { from = "scene_knob", scenes = ["verse", "chorus", "verse", "bridge"] }
+```
+
+A knob wired to the Pi is read at startup, so its position decides the first scene rather than `start`.
+
+## What happens at the change
+
+| | |
+|---|---|
+| Routes outside scenes | continue without interruption |
+| Routes of the old scene | stop, and receive nothing new |
+| Keys and sustain pedal still held | the notes continue; releasing them follows the old route |
+| Parameters that follow a control | take its position at once |
+| Potentiometers and selectors used as inputs | send nothing until they are turned |
+| The change itself | sends no message |
+
+The event that changes the scene is handled by the new scene.
+
+**Only notes and the sustain pedal are released.** Another CC sent by the old scene, such as an effect turned on by a button still held, keeps its last value in the synthesizer.
+
+`midiweaver run` prints the name of the scene at startup and at each change.

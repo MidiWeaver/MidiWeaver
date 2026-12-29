@@ -1,0 +1,28 @@
+# Nodes
+
+A node is a single operation in a flow of a [patch](../reference/patch-toml.md). It handles some types of value and passes the others unchanged.
+
+| Node | Does | Handles | Gives |
+|---|---|---|---|
+| [`filter`](filter.md) | keeps some messages and drops the others | `midi` | `midi` |
+| [`set_channel`](set_channel.md) | changes the MIDI channel | `midi` | `midi` |
+| [`chord`](chord.md) | plays several notes for each note | notes | notes |
+| [`range`](range.md) | narrows or reverses a movement | `numeric`, `on_off` | `numeric` |
+| [`to_cc`](to_cc.md) | makes a CC | `numeric`, `on_off`, `bipolar` | `midi` |
+| [`to_note`](to_note.md) | makes a note | `on_off` | `midi` |
+| [`to_program`](to_program.md) | makes a program change | `selector` | `midi` |
+
+A flow must end with MIDI: a control goes through one of the `to_` nodes.
+
+## Settings and parameters
+Every setting can be written as a value. Most also accept `"$name"`, the value of a parameter of the patch:
+
+| Setting expects | Parameter accepted |
+|---|---|
+| a channel | `channel`, or `selector` of channels |
+| a note | `note`, or `selector` of notes |
+| a CC number | `cc`, or `selector` of CC numbers |
+| a number from 0 to 1 | `numeric`, or `selector` of numbers |
+| intervals | `intervals`, or `selector` of lists of intervals |
+
+Through a `numeric` or `selector` parameter, a setting can follow a knob: see [Change a setting while playing](../guides/live-control.md).

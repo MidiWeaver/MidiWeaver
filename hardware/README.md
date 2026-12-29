@@ -19,7 +19,7 @@ kicad-cli sch export pdf -o hardware/mcp3008-potentiometers.pdf hardware/mcp3008
 
 The drawings use a 40-pin header symbol named after the Pi 2 and 3: the pins used are the same on the Pi 3, 3+, 4 and 5.
 
-Step-by-step instructions are in [docs/hardware.md](../docs/hardware.md). There is no printed circuit board yet.
+Step-by-step instructions are in [docs/hardware/](../docs/hardware/README.md). There is no printed circuit board yet.
 
 ## License
 Copyright the MidiWeaver contributors. The files of this folder are licensed under the CERN Open Hardware Licence Version 2 - Strongly Reciprocal ([CERN-OHL-S-2.0](LICENSE)). You may build, modify and sell what they describe, as long as you share your changes to the design under the same licence. Source location: https://github.com/MidiWeaver/MidiWeaver

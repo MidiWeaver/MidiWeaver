@@ -2,7 +2,7 @@
 
 **None of this has been tried on a Pi yet.** Note what differs from what is written here.
 
-You need a Raspberry Pi 3, 3+, 4 or 5 with Raspberry Pi OS 64-bit (Bookworm or later), and your MIDI devices. The GPIO step also needs the parts of [hardware.md](hardware.md).
+You need a Raspberry Pi 3, 3+, 4 or 5 with Raspberry Pi OS 64-bit (Bookworm or later), and your MIDI devices. The GPIO step also needs the parts of the [MCP3008](hardware/mcp3008.md#parts) and [MCP23017](hardware/mcp23017.md#parts).
 
 ## 1. Install
 Download `midiweaver-arm64-deb` from the latest run of the [CI workflow](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/ci.yml?query=branch%3Amain) (GitHub login needed), unzip it, copy it to the Pi, then:
@@ -18,7 +18,7 @@ Every device plugged in should be listed, with its `usb_` lines. Copy the exampl
 cp -r /usr/share/doc/midiweaver/examples ~/examples
 ```
 
-In each `hardware.toml`, set `device` to your own devices ([midi-usb.md](midi-usb.md#run)). Check each folder with `midiweaver check`.
+In each `hardware.toml`, set `device` to your own devices ([USB MIDI devices](hardware/usb-midi.md#configuration)). Check each folder with `midiweaver check`.
 
 ## 2. The examples
 Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
