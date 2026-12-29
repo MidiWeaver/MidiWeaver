@@ -148,5 +148,5 @@ fn patches_are_valid() {
             }
         }
     }
-    assert!(checked >= 17, "only {checked} patches found");
+    assert!(checked >= 18, "only {checked} patches found");
 }

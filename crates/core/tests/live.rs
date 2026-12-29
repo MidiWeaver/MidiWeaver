@@ -40,6 +40,20 @@ through = [{ node = "chord", intervals = "$chord" }, { node = "set_channel", cha
 to = "out"
 "#;
 
+const SHIFT: &str = r#"
+[inputs]
+keys = "midi"
+[outputs]
+out = "midi"
+[params]
+octave = { type = "selector", options = [-12, 0, 12], default = 1 }
+fixed = { type = "semitones", default = 0 }
+[[flows]]
+from = "keys"
+through = [{ node = "transpose", semitones = "$octave" }, { node = "transpose", semitones = "$fixed" }]
+to = "out"
+"#;
+
 const HIT: &str = r#"
 [inputs]
 pad = "on_off"
@@ -88,6 +102,7 @@ fn write(name: &str, setup: &str) -> PathBuf {
     fs::write(dir.join("setup.toml"), setup).unwrap();
     for (patch, text) in [
         ("play", PLAY),
+        ("shift", SHIFT),
         ("hit", HIT),
         ("fade", FADE),
         ("width", WIDTH),
@@ -368,6 +383,30 @@ fn op() -> impl Strategy<Value = Op> {
         1 => Just(Op::Unplug),
         1 => Just(Op::Panic),
     ]
+}
+
+#[test]
+fn a_held_key_keeps_its_transposition() {
+    let setup = route("shift", "keys", "octave = \"kind\", fixed = 2");
+    let mut router = router("transpose", &setup);
+    let pressure = |note, value| Message::PolyPressure {
+        channel: 1,
+        note,
+        value,
+    };
+    let mut play = |from, message| handle(&mut router, from, &message);
+
+    assert_eq!(play("keys", note_on(1, 60, 90)), [note_on(1, 62, 90)]);
+    assert_eq!(play("keys", pressure(60, 10)), [pressure(62, 10)]);
+    // Up an octave: sends nothing by itself.
+    assert_eq!(play("desk", cc(1, 1, 127)), []);
+    assert_eq!(play("keys", note_on(1, 64, 90)), [note_on(1, 78, 90)]);
+    // Each pressure follows the note that its key plays.
+    assert_eq!(play("keys", pressure(60, 20)), [pressure(62, 20)]);
+    assert_eq!(play("keys", pressure(64, 30)), [pressure(78, 30)]);
+    assert_eq!(play("keys", note_off(1, 60, 0)), [note_off(1, 62, 0)]);
+    assert_eq!(play("keys", note_off(1, 64, 0)), [note_off(1, 78, 0)]);
+    assert_eq!(play("keys", pressure(60, 40)), [pressure(74, 40)]);
 }
 
 proptest! {

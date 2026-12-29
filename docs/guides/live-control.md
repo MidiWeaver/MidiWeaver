@@ -38,7 +38,7 @@ to = "out"
 Three types of parameter can follow a control:
 - `unipolar`, for a quantity from 0 to 1, such as a velocity;
 - `bipolar`, for a quantity from -1 to 1, such as an end of [`range`](../nodes/range.md);
-- `selector`, to choose among `options`. The travel of the knob is divided into that many equal zones.
+- `selector`, to choose among `options`, such as chords or the semitones of [`transpose`](../nodes/transpose.md). The travel of the knob is divided into that many equal zones.
 
 ## 3. Connect them
 In `setup.toml`, write the name of the control in place of a value:
