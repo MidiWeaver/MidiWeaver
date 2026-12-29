@@ -6,6 +6,7 @@ mod latency;
 mod monitor;
 mod pots;
 mod run;
+mod send;
 mod switches;
 #[cfg(test)]
 mod test_support;
@@ -22,6 +23,7 @@ const USAGE: &str = "\
 usage: midiweaver check <dir>
        midiweaver ports
        midiweaver monitor [<dir>]
+       midiweaver send <to> <message> <numbers>
        midiweaver run <dir> [--log-events]
        midiweaver latency <send to> <receive from>";
 
@@ -36,6 +38,10 @@ fn main() -> ExitCode {
         }
         [command] if command == "monitor" => monitor::everything(),
         [command, dir] if command == "monitor" => monitor::folder(Path::new(dir)),
+        [command, to, message @ ..] if command == "send" => {
+            let text = |word: &OsString| word.to_string_lossy().into_owned();
+            send::send(&text(to), &message.iter().map(text).collect::<Vec<_>>())
+        }
         [command, to, from] if command == "latency" => {
             latency::latency(&to.to_string_lossy(), &from.to_string_lossy())
         }

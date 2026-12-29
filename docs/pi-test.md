@@ -12,7 +12,7 @@ sudo apt install ./midiweaver_*_arm64.deb
 midiweaver ports
 ```
 
-Every device plugged in should be listed, with its `usb_` lines. Copy the examples to work on them:
+Every device plugged in should be listed, with its `usb_` lines. `midiweaver monitor` must show what each one sends: try a key, a knob, a pad and the wheels. Copy the examples to work on them:
 
 ```sh
 cp -r /usr/share/doc/midiweaver/examples ~/examples
@@ -37,7 +37,7 @@ Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
 | `09-buttons` | set the CC numbers of three buttons in `hardware.toml`; press each button, then a key | a major, a seventh, then a power chord; the buttons send nothing by themselves |
 
 ### Pots and switches
-With `02-gpio`, check the two default filters:
+With `02-gpio`, check the two default filters. First stop `run` and use [`midiweaver monitor`](reference/commands.md#monitor) on the folder: press the switch 50 times, leave the pot still for the last 5 seconds, then press Ctrl-C. Report its last lines. Then, with `run`:
 
 - Leave the pot still for a minute, in several positions: no CC must be sent. If some are, raise `deadband`. Then turn it slowly: the CC must take every value or nearly.
 - Press the switch 50 times, at different speeds: there must be exactly 50 note ons. If there are more, raise `debounce_ms`.
@@ -109,4 +109,4 @@ For each model, please report:
 | Pi 4 | | | | | |
 | Pi 5 | | | | | |
 
-With a problem, send the output of `midiweaver ports` and of `run --log-events`, your TOML files, and `uname -r`.
+With a problem, send the output of `midiweaver ports`, of `midiweaver monitor` and of `run --log-events`, your TOML files, and `uname -r`.

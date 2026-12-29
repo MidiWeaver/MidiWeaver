@@ -10,7 +10,7 @@ midiweaver check <folder>
 midiweaver run <folder> --log-events
 ```
 
-The first explains mistakes, with the file and the line. The second prints every MIDI message received and sent.
+The first explains mistakes, with the file and the line. The second prints what is received and every MIDI message sent. [`midiweaver monitor`](../reference/commands.md#monitor) shows what your devices send, without any configuration.
 
 ## A device is missing
 - `lsusb` does not show it: try another cable (some USB cables only charge) and another port.
@@ -21,6 +21,7 @@ The first explains mistakes, with the file and the line. The second prints every
 ## A DIN output is silent
 `run --log-events` prints `out` lines, but the device receives nothing:
 
+- Send it a single note: `midiweaver send ttyAMA0 note 1 60 100`, once `run` is stopped.
 - Check the wiring of the [socket](../hardware/midi-din-out.md#wiring), pins 4 and 5 first: they are easily swapped.
 - The cable must go to the MIDI **IN** of the device.
 - Run `cat /proc/cmdline`: it must not contain `console=ttyAMA0`. Otherwise, the Pi sends its own text to the socket: [turn the login shell off](../hardware/midi-din-out.md#enable-the-serial-port).
@@ -29,13 +30,15 @@ The first explains mistakes, with the file and the line. The second prints every
 `run` says that `/dev/ttyAMA0` does not exist, or cannot be used: go through [the same steps](../hardware/midi-din-out.md#enable-the-serial-port) again.
 
 ## Which CC does my knob send?
-Take the name of the device from `aconnect -l`, then turn the knob:
+Start this, then turn the knob or hit the pad:
 
 ```sh
-aseqdump -p "name of the device"
+midiweaver monitor
 ```
 
-It shows the channel and the CC number, or the note of a pad. **It counts channels from 0, MidiWeaver from 1.**
+It shows the channel and the CC number, or the note of a pad, and [the line that names it](../reference/commands.md#monitor) in `hardware.toml`.
+
+Other programs, such as `aseqdump`, may count channels from 0. MidiWeaver counts them from 1.
 
 ## "expects unipolar, but `...` is on_off"
 Each CC has a [default type](../reference/midi-messages.md#control-changes), which follows its MIDI meaning. If your controller uses the number for something else, add `as` to the input in `hardware.toml`, for example `as = "unipolar"`.

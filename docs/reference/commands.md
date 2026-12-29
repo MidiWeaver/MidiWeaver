@@ -4,6 +4,8 @@
 |---|---|
 | `midiweaver ports` | lists the MIDI devices, with the keys that identify them |
 | `midiweaver check <folder>` | checks a configuration without running it |
+| `midiweaver monitor [<folder>]` | shows what the devices send, or the inputs of a configuration |
+| `midiweaver send <to> <message>` | sends one message |
 | `midiweaver run <folder>` | runs a configuration until Ctrl-C |
 | `midiweaver latency <send to> <receive from>` | measures the time a message takes |
 
@@ -21,10 +23,64 @@ setup.toml:3: input `knob` of patch `chord-bass` expects unipolar, but `controll
 
 A line that starts with `warning:` is a probable mistake that does not prevent running.
 
+## monitor
+Shows what is received and sends nothing. Stop it with Ctrl-C. Of a MIDI clock, only the start is shown.
+
+**Without a folder**, it listens to every MIDI device, also while `run` is running. Turn a knob or hit a pad:
+
+```text
+nanoKONTROL:nanoKONTROL MIDI 1  cc 16 = 90, channel 1                 { type = "cc", channel = 1, cc = 16 }
+```
+
+The part between braces names this control in [`hardware.toml`](hardware-toml.md). Copy it under `[inputs]`, with a name and the `source`:
+
+```toml
+[inputs]
+reverb = { type = "cc", source = "controller", channel = 1, cc = 16 }
+```
+
+**With a folder**, it reads `hardware.toml` only and shows each input under its name, including the potentiometers and the switches. No route is needed, so a wiring can be checked first:
+
+```text
+button      on
+controller  cc 16 = 90, channel 1                 named reverb
+pot         raw 512, 0.50
+```
+
+- The `source` is already in what it prints between braces. A control that has a name is shown by it.
+- Stop `run` first: they cannot both use the switches.
+- When it stops, it gives advice on two settings:
+
+```text
+button: 24 changes, bounces of up to 1.8 ms, debounce_ms = 10 is enough
+pot: varied by 3 in the last 5 s (raw 511 to 514), deadband = 4 is enough
+```
+
+For `deadband`, do not touch the potentiometers during the last 5 seconds. For `debounce_ms`, press each switch many times; changes less than 20 ms apart count as bounces.
+
+## send
+Sends one message to a port of `midiweaver ports`, given by a part of its name, or to a serial port such as `ttyAMA0` to try a [DIN output](../hardware/midi-din-out.md).
+
+```sh
+midiweaver send "USB MIDI" note 1 60 100
+```
+
+| Message | Numbers |
+|---|---|
+| `note` | channel, note, velocity |
+| `cc` | channel, number, value |
+| `program` | channel, number |
+| `pitchbend` | channel, -8192..8191 |
+| `aftertouch` | channel, value |
+
+- Channels are 1..16 and the other numbers 0..127, as in the files.
+- A note is released after half a second.
+- To try a configuration without a keyboard, use `device = "Midi Through"` for its input and send to `"Midi Through"`, a virtual port of Linux.
+
 ## run
 - It refuses to start if the configuration has errors.
 - A device that is missing is connected when you plug it in. When one is unplugged, its notes, its sustain pedal, its pitch bend and its aftertouch are released.
-- `--log-events`, after the folder, prints every MIDI message received and sent. Leave it out when measuring latency.
+- `--log-events`, after the folder, prints what is received, from MIDI devices, potentiometers and switches, and every MIDI message sent. Leave it out when measuring latency.
 - **Panic**, which releases every note: `pkill -USR1 midiweaver` from another terminal.
 - Ctrl-C releases the notes, then stops.
 
