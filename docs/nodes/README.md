@@ -7,7 +7,7 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`filter`](filter.md) | keeps some messages and drops the others | `midi` | `midi` |
 | [`set_channel`](set_channel.md) | changes the MIDI channel | `midi` | `midi` |
 | [`chord`](chord.md) | plays several notes for each note | notes | notes |
-| [`range`](range.md) | narrows or reverses a movement | `numeric`, `on_off`, `bipolar` | `numeric`, or `bipolar` for a `bipolar` |
+| [`range`](range.md) | narrows, stretches or reverses a movement | `numeric`, `on_off`, `bipolar` | `numeric`, or `bipolar` for a `bipolar` |
 | [`curve`](curve.md) | follows points: other response, neutral zone, change of type | `numeric`, `on_off`, `bipolar` | the type received, or `as` |
 | [`to_cc`](to_cc.md) | makes a CC | `numeric`, `on_off`, `bipolar` | `midi` |
 | [`to_note`](to_note.md) | makes a note | `on_off` | `midi` |
@@ -24,7 +24,7 @@ Every setting can be written as a value. Most also accept `"$name"`, the value o
 | a note | `note`, or `selector` of notes |
 | a CC number | `cc`, or `selector` of CC numbers |
 | a number from 0 to 1 | `numeric`, or `selector` of numbers |
-| a number from -1 to 1 | `bipolar`, `numeric`, or `selector` of numbers |
+| any number, such as `out` | `numeric`, `bipolar`, or `selector` of numbers |
 | intervals | `intervals`, or `selector` of lists of intervals |
 
 Through a `numeric`, `bipolar` or `selector` parameter, a setting can follow a knob: see [Change a setting while playing](../guides/live-control.md).

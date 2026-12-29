@@ -2,10 +2,10 @@
 
 use std::ops::Range;
 
-use toml::Spanned;
+use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable};
-use super::params::{signed_unit, unit};
+use super::params::{number, signed_unit, unit};
 use crate::value::{TypeSet, ValueType};
 
 const BIPOLAR: TypeSet = TypeSet::of(&[ValueType::Bipolar]);
@@ -37,7 +37,7 @@ pub enum Node {
     },
     Range {
         /// Results for both ends of the travel. The first may be the larger.
-        /// Negative only for a bipolar value, whose centre always gives 0.
+        /// The centre of a bipolar value always gives 0.
         out: [f64; 2],
     },
     /// Straight lines between points.
@@ -115,7 +115,7 @@ impl Slot {
 pub enum Setting {
     /// A channel, a note or a controller number.
     Id(u8),
-    /// 0 to 1, or -1 to 1 if it is bipolar.
+    /// Usually 0 to 1, or -1 to 1 if it is bipolar.
     Number(f64),
     Intervals(Vec<i8>),
 }
@@ -234,36 +234,28 @@ const NODES: [(&str, Read); 8] = [
 ];
 
 impl Node {
-    /// Whether the numbers of `range` and `curve` suit the type received.
-    /// `negative` says that a parameter used in `out` can be below 0.
-    pub(super) fn check(&self, input: TypeSet, negative: bool) -> Result<(), String> {
-        let (out, gives): (&[f64], _) = match self {
-            Self::Range { out } => (out, None),
-            Self::Curve { points, out, gives } => {
-                let bipolar = !input.intersection(BIPOLAR).is_empty();
-                if bipolar != (points[0] < 0.0) {
-                    let start = if bipolar { "-1" } else { "0" };
-                    return Err(format!(
-                        "`in` must start with {start}, because it receives {input}"
-                    ));
-                }
-                (out, *gives)
-            }
-            _ => return Ok(()),
+    /// The numbers of `out`, if it has some.
+    pub(super) fn out(&self) -> &[f64] {
+        match self {
+            Self::Range { out } => out,
+            Self::Curve { out, .. } => out,
+            _ => &[],
+        }
+    }
+
+    /// Whether the points of `curve` cover the travel of the type received.
+    pub(super) fn check(&self, input: TypeSet) -> Result<(), String> {
+        let Self::Curve { points, .. } = self else {
+            return Ok(());
         };
-        if !negative && out.iter().all(|end| *end >= 0.0) {
+        let bipolar = !input.intersection(BIPOLAR).is_empty();
+        if bipolar == (points[0] < 0.0) {
             return Ok(());
         }
-        match gives {
-            Some(CurveType::Bipolar) => Ok(()),
-            Some(CurveType::Numeric) => {
-                Err("`out` cannot be negative with `as = \"numeric\"`".into())
-            }
-            None if input.intersection(BIPOLAR).is_empty() => Err(format!(
-                "`out` cannot be negative, because it receives {input}"
-            )),
-            None => Ok(()),
-        }
+        let start = if bipolar { "-1" } else { "0" };
+        Err(format!(
+            "`in` must start with {start}, because it receives {input}"
+        ))
     }
 }
 
@@ -377,33 +369,33 @@ fn filter(fields: &mut Fields, span: Range<usize>) -> Option<Node> {
 fn range(fields: &mut Fields) -> Option<[f64; 2]> {
     let value = fields.required("out")?;
     let numbers = value.get_ref().as_array().and_then(|items| {
-        let numbers: Option<Vec<f64>> = items.iter().map(signed_unit).collect();
+        let numbers: Option<Vec<f64>> = items.iter().map(number).collect();
         <[f64; 2]>::try_from(numbers?).ok()
     });
     if numbers.is_none() {
-        fields.error(
-            value.span(),
-            "`out` must be two numbers from 0 to 1, or from -1 to 1 for a bipolar value",
-        );
+        fields.error(value.span(), "`out` must be two numbers");
     }
     numbers
 }
 
 fn curve(fields: &mut Fields) -> Option<Node> {
-    let mut list = |key: &str| {
+    let mut list = |key: &str, read: fn(&Value) -> Option<f64>, range: &str| {
         let value = fields.required(key)?;
         let numbers: Option<Vec<f64>> = value
             .get_ref()
             .as_array()
             .filter(|items| (2..=16).contains(&items.len()))
-            .and_then(|items| items.iter().map(signed_unit).collect());
+            .and_then(|items| items.iter().map(read).collect());
         if numbers.is_none() {
-            let reason = format!("`{key}` must be a list of 2 to 16 numbers from -1 to 1");
+            let reason = format!("`{key}` must be a list of 2 to 16 numbers{range}");
             fields.error(value.span(), reason);
         }
         Some((numbers?, value.span()))
     };
-    let (points, out) = (list("in"), list("out"));
+    let (points, out) = (
+        list("in", signed_unit, " from -1 to 1"),
+        list("out", number, ""),
+    );
     let gives = match fields.optional("as") {
         None => Some(None),
         Some(value) => {

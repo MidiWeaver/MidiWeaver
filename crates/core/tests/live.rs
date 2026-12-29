@@ -267,22 +267,43 @@ fn a_point_of_a_curve_follows_a_control() {
 }
 
 #[test]
-fn a_negative_range_needs_a_bipolar_value() {
-    for (name, param) in [
-        ("negative_bipolar", "{ type = \"bipolar\", default = 1 }"),
-        (
-            "negative_option",
-            "{ type = \"selector\", options = [1, -0.5], default = 0 }",
-        ),
-    ] {
+fn a_large_number_is_a_warning() {
+    let load = |name: &str, node: &str, param: &str| {
         let dir = write(name, &route("fade", "pot", ""));
-        let patch = FADE.replace("{ type = \"numeric\", default = 1 }", param);
+        let patch = FADE
+            .replace("{ node = \"range\", out = [0, \"$top\"] }", node)
+            .replace("{ type = \"numeric\", default = 1 }", param);
         assert_ne!(patch, FADE);
         fs::write(dir.join("patches/fade.toml"), patch).unwrap();
-        let errors = config::load(&dir).unwrap_err();
-        assert_eq!(
-            errors[0].reason,
-            "node `range`: `out` cannot be negative, because it receives numeric 0..1"
+        let warnings = config::load(&dir).unwrap().warnings;
+        warnings.iter().map(ToString::to_string).collect::<Vec<_>>()
+    };
+    let numeric = "{ type = \"numeric\", default = 1 }";
+    let options = |list| format!("{{ type = \"selector\", options = {list}, default = 0 }}");
+    let range = "{ node = \"range\", out = [0, \"$top\"] }";
+    let curve =
+        |top| format!("{{ node = \"curve\", in = [0, 0.5, 1], out = [0, \"$top\", {top}] }}");
+
+    assert!(load("within", &curve("-10"), &options("[1, 10]")).is_empty());
+    for (name, node, param, kind) in [
+        ("large", curve("127"), numeric.to_owned(), "curve"),
+        // Not only the option selected now.
+        (
+            "large_option",
+            range.to_owned(),
+            options("[1, -64]"),
+            "range",
+        ),
+    ] {
+        let warnings = load(name, &node, &param);
+        let [warning] = &warnings[..] else {
+            panic!("{warnings:?}");
+        };
+        assert!(
+            warning.ends_with(&format!(
+                "patches/fade.toml:10: node `{kind}`: `out` has a number beyond 10: the usual values go up to 1, not 127"
+            )),
+            "{warning}"
         );
     }
 }

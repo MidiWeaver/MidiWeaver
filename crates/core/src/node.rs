@@ -9,10 +9,11 @@ use crate::midi::Message;
 #[derive(Debug)]
 pub(crate) enum Signal<'a> {
     Midi(Cow<'a, Message>),
-    /// A potentiometer position, 0 to 1.
+    /// A quantity, usually 0 to 1. A node may give a result outside: it is
+    /// limited where it becomes MIDI.
     Number(f64),
     OnOff(bool),
-    /// -1 to 1.
+    /// The same, usually -1 to 1, with a neutral position at 0.
     Bipolar(f64),
     /// Position of a selector, from 0.
     Position(u8),

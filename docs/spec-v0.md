@@ -76,7 +76,7 @@ Only `filter` drops by choice.
 |---|---|---|
 | `filter` | `type` (one of note, cc, pitchbend, program, aftertouch), `channels` list (default: all), `cc` list (default: all, needs `type = "cc"`), `except_cc` list (not with `cc` nor another `type`); at least one | keeps channel messages that match every parameter; drops everything else, SysEx and real-time included. `except_cc` drops these CCs; alone, it lets everything else through |
 | `set_channel` | `channel` 1..16 | changes channel messages only |
-| `range` | `out = [min, max]` within 0..1, or -1..1 for a bipolar value | maps a numeric or on/off value to a numeric value, and a bipolar value to a bipolar one, whose centre stays 0; `min` may be larger than `max` |
+| `range` | `out = [min, max]`, usually within 0..1, or -1..1 for a bipolar value | maps a numeric or on/off value to a numeric value, and a bipolar value to a bipolar one, whose centre stays 0; `min` may be larger than `max` |
 | `curve` | `in` and `out`, lists of 2 to 16 numbers, optional `as` | maps a numeric, on/off or bipolar value through points joined by straight lines. `in` goes from 0 (-1 for a bipolar value) to 1, strictly increasing. The type is kept, unless `as` is `numeric` or `bipolar` |
 | `to_cc` | `cc`, `channel` | numeric, on/off or bipolar value (0 becomes 64) to Control Change |
 | `to_program` | `channel` | selector position to Program Change, position 0 being program 0 |
@@ -87,6 +87,7 @@ As a result, `range`, `curve`, `to_cc`, `to_note` and `to_program` on a `midi` i
 
 ## Behaviour
 - Channels are written 1..16.
+- Between nodes, a value may go beyond its usual range; it is limited when it becomes MIDI. In the `out` of `range` and `curve`, a number beyond 10 gives a warning.
 - ADC value = raw / 1023. MIDI value = round(value * 127). A CC is sent only when its 7-bit value changes and the raw value moved by at least `deadband` since the last CC. The deadband is ignored when the new value is the one sent with the pot at either end (0 and 127 without `range`).
 - CC inputs: `numeric` = value / 127. `bipolar` goes from -1 to 1 with 64 at 0. `on_off` is on from 64, and reports changes only. `selector` divides the 128 values into equal zones, and reports changes only. A MIDI value converted and sent unchanged keeps its value.
 - An adc used as a selector divides its 1024 values into equal zones. It leaves a position once past the border by `deadband`; 0 and 1023 are exempt. More than 16 positions give a warning.

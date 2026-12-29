@@ -13,6 +13,8 @@ use super::patch::PortType;
 pub(super) enum Kind {
     Numeric,
     Bipolar,
+    /// Any number. Only a node takes it: a parameter has a range.
+    Number,
     Channel,
     Note,
     Cc,
@@ -33,6 +35,7 @@ impl Kind {
         match self {
             Self::Numeric => "numeric",
             Self::Bipolar => "bipolar",
+            Self::Number => "number",
             Self::Channel => "channel",
             Self::Note => "note",
             Self::Cc => "cc",
@@ -44,6 +47,7 @@ impl Kind {
         match self {
             Self::Numeric => "a number from 0 to 1",
             Self::Bipolar => "a number from -1 to 1",
+            Self::Number => "a number",
             Self::Channel => "an integer from 1 to 16",
             Self::Note | Self::Cc => "an integer from 0 to 127",
             Self::Intervals => "a list of different integers from -127 to 127",
@@ -59,6 +63,7 @@ impl Kind {
         match self {
             Self::Numeric => unit(value).is_some(),
             Self::Bipolar => signed_unit(value).is_some(),
+            Self::Number => number(value).is_some(),
             Self::Channel => integer(value, 1, 16),
             Self::Note | Self::Cc => integer(value, 0, 127),
             Self::Intervals => value.as_array().is_some_and(|items| {
@@ -75,21 +80,21 @@ impl Kind {
             Slot::Note => Self::Note,
             Slot::Cc | Slot::Ccs(_) | Slot::ExceptCcs(_) => Self::Cc,
             Slot::Velocity => Self::Numeric,
-            // The patch refuses negative numbers where they have no meaning.
-            Slot::Out(_) => Self::Bipolar,
+            Slot::Out(_) => Self::Number,
             Slot::Intervals => Self::Intervals,
         }
     }
 
     /// Whether every value of this kind is also one of `other`.
     fn fits(self, other: Self) -> bool {
-        self == other || (self, other) == (Self::Numeric, Self::Bipolar)
+        self == other || (matches!(self, Self::Numeric | Self::Bipolar) && other == Self::Number)
     }
 
     fn setting(self, value: &Value) -> Option<Setting> {
         match self {
             Self::Numeric => unit(value).map(Setting::Number),
             Self::Bipolar => signed_unit(value).map(Setting::Number),
+            Self::Number => number(value).map(Setting::Number),
             Self::Channel | Self::Note | Self::Cc => {
                 let id = value.as_integer()?.try_into().ok()?;
                 Some(Setting::Id(id))
@@ -111,11 +116,16 @@ pub(super) fn unit(value: &Value) -> Option<f64> {
 
 /// A number from -1 to 1.
 pub(super) fn signed_unit(value: &Value) -> Option<f64> {
+    number(value).filter(|number| (-1.0..=1.0).contains(number))
+}
+
+/// Any number except infinity and `nan`, which TOML allows.
+pub(super) fn number(value: &Value) -> Option<f64> {
     #[allow(clippy::cast_precision_loss)]
     let number = value
         .as_float()
         .or(value.as_integer().map(|number| number as f64))?;
-    (-1.0..=1.0).contains(&number).then_some(number)
+    number.is_finite().then_some(number)
 }
 
 #[derive(Debug)]
@@ -193,14 +203,13 @@ impl Param {
         }
     }
 
-    /// Whether some of its values are below 0.
-    pub fn may_be_negative(&self) -> bool {
-        match &self.kind {
-            Type::Plain(kind) => *kind == Kind::Bipolar,
-            Type::Selector(options) => options
-                .iter()
-                .any(|option| signed_unit(option).is_some_and(|number| number < 0.0)),
-        }
+    /// The numbers it can give, if it is a list of numbers.
+    pub fn numbers(&self) -> impl Iterator<Item = f64> {
+        let options = match &self.kind {
+            Type::Selector(options) => options.as_slice(),
+            Type::Plain(_) => &[],
+        };
+        options.iter().filter_map(number)
     }
 
     /// How many positions a selector has.

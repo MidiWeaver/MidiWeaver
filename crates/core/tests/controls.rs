@@ -441,3 +441,58 @@ fn a_curve_joins_its_points() {
         }
     }
 }
+
+#[test]
+fn values_are_limited_only_when_they_become_midi() {
+    let range = |out: &str| format!("{{ node = \"range\", out = {out} }}");
+    for (i, (from, nodes, expected)) in [
+        // The maximum is reached halfway, the minimum left after a third.
+        (
+            "knob",
+            range("[0, 2]"),
+            [(0, 0), (32, 64), (64, 127), (127, 127)],
+        ),
+        (
+            "knob",
+            range("[-0.5, 1]"),
+            [(0, 0), (42, 0), (64, 33), (127, 127)],
+        ),
+        // What is beyond comes back: nothing is lost between two nodes.
+        (
+            "knob",
+            format!("{}, {}", range("[0, 4]"), range("[0, 0.25]")),
+            [(0, 0), (32, 32), (64, 64), (127, 127)],
+        ),
+        // A curve is level beyond its ends.
+        (
+            "knob",
+            format!(
+                "{}, {{ node = \"curve\", in = [0, 1], out = [1, 0.5] }}",
+                range("[-1, 2]")
+            ),
+            [(0, 127), (42, 127), (100, 64), (127, 64)],
+        ),
+        (
+            "pan",
+            range("[-2, 2]"),
+            [(0, 0), (32, 0), (64, 64), (127, 127)],
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let kind = if from == "pan" { "bipolar" } else { "numeric" };
+        let patch = PAN
+            .replace("\"bipolar\"", &format!("\"{kind}\""))
+            .replace("[{ node", &format!("[{nodes}, {{ node"));
+        let setup = route(from, "use = \"test\"");
+        let config = load(&format!("beyond_{i}"), &setup, &patch);
+        assert!(config.warnings.is_empty());
+        let mut router = Router::new(&config);
+        let number = if from == "pan" { 17 } else { 16 };
+        for (value, result) in expected {
+            let sent = play(&mut router, number, &[value]);
+            assert_eq!(sent, [cc(10, result)], "{nodes}: {value}");
+        }
+    }
+}
