@@ -1,5 +1,7 @@
 //! The nodes of a flow, as written in a patch.
 
+use std::ops::Range;
+
 use toml::Spanned;
 
 use super::fields::{Fields, Problems, RawTable};
@@ -176,6 +178,26 @@ impl Node {
     }
 }
 
+type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
+
+/// Each node with the function that reads its settings, which receives the
+/// place of the node in the file. Each has a page in `docs/nodes/`.
+const NODES: [(&str, Read); 7] = [
+    ("filter", filter),
+    ("set_channel", |fields, _| {
+        channel(fields).map(|channel| Node::SetChannel { channel })
+    }),
+    ("chord", |fields, _| chord(fields)),
+    ("range", |fields, _| {
+        range(fields).map(|out| Node::Range { out })
+    }),
+    ("to_cc", |fields, _| to_cc(fields)),
+    ("to_note", |fields, _| to_note(fields)),
+    ("to_program", |fields, _| {
+        channel(fields).map(|channel| Node::ToProgram { channel })
+    }),
+];
+
 /// Parameters are already replaced by their values.
 pub(super) fn parse(raw: Spanned<RawTable>, problems: &mut Problems) -> Option<(String, Node)> {
     let span = raw.span();
@@ -186,39 +208,34 @@ pub(super) fn parse(raw: Spanned<RawTable>, problems: &mut Problems) -> Option<(
     let name = name.into_inner();
     fields.set_owner(format!("node `{name}`"));
 
-    let node = match name.as_str() {
-        "filter" => filter(&mut fields, span),
-        "set_channel" => channel(&mut fields).map(|channel| Node::SetChannel { channel }),
-        "range" => range(&mut fields).map(|out| Node::Range { out }),
-        "to_cc" => {
-            let cc = fields.required("cc");
-            let cc = fields.integer("cc", cc, 0..=127);
-            let channel = channel(&mut fields);
-            cc.zip(channel)
-                .map(|(cc, channel)| Node::ToCc { cc, channel })
-        }
-        "to_note" => to_note(&mut fields),
-        "to_program" => channel(&mut fields).map(|channel| Node::ToProgram { channel }),
-        "chord" => {
-            let intervals = fields.required("intervals");
-            let span = intervals.as_ref().map(Spanned::span);
-            let intervals: Option<Vec<i8>> = fields.integers("intervals", intervals, -127..=127);
-            if let Some(list) = &intervals
-                && let Some(span) = span
-                && (1..list.len()).any(|i| list[..i].contains(&list[i]))
-            {
-                fields.error(span, "`intervals` contains the same number twice");
-                return None;
-            }
-            intervals.map(|intervals| Node::Chord { intervals })
-        }
-        _ => {
-            fields.error(name_span, "unknown node");
-            return None;
-        }
+    let Some((_, read)) = NODES.iter().find(|(known, _)| *known == name) else {
+        let known: Vec<&str> = NODES.iter().map(|(known, _)| *known).collect();
+        let reason = format!("unknown node (expected {})", known.join(", "));
+        fields.error(name_span, reason);
+        return None;
     };
+    let node = read(&mut fields, span);
     fields.finish();
     Some((name, node?))
+}
+
+fn to_cc(fields: &mut Fields) -> Option<Node> {
+    let cc = fields.required("cc");
+    let cc = fields.integer("cc", cc, 0..=127);
+    let channel = channel(fields);
+    cc.zip(channel)
+        .map(|(cc, channel)| Node::ToCc { cc, channel })
+}
+
+fn chord(fields: &mut Fields) -> Option<Node> {
+    let intervals = fields.required("intervals")?;
+    let span = intervals.span();
+    let intervals: Vec<i8> = fields.integers("intervals", Some(intervals), -127..=127)?;
+    if (1..intervals.len()).any(|i| intervals[..i].contains(&intervals[i])) {
+        fields.error(span, "`intervals` contains the same number twice");
+        return None;
+    }
+    Some(Node::Chord { intervals })
 }
 
 fn channel(fields: &mut Fields) -> Option<u8> {
@@ -226,7 +243,7 @@ fn channel(fields: &mut Fields) -> Option<u8> {
     fields.integer("channel", channel, 1..=16)
 }
 
-fn filter(fields: &mut Fields, span: std::ops::Range<usize>) -> Option<Node> {
+fn filter(fields: &mut Fields, span: Range<usize>) -> Option<Node> {
     let raw_type = fields.optional("type");
     let raw_channels = fields.optional("channels");
     let raw_cc = fields.optional("cc");
@@ -319,4 +336,29 @@ fn to_note(fields: &mut Fields) -> Option<Node> {
         channel: channel?,
         velocity: velocity?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    use super::*;
+
+    #[test]
+    fn each_node_has_a_page() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/nodes");
+        let pages: BTreeSet<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != "README.md")
+            .collect();
+        let nodes: BTreeSet<String> = NODES.iter().map(|(name, _)| format!("{name}.md")).collect();
+        assert_eq!(pages, nodes);
+
+        let index = std::fs::read_to_string(dir.join("README.md")).unwrap();
+        for (name, _) in NODES {
+            assert!(index.contains(&format!("[`{name}`]({name}.md)")), "{name}");
+        }
+    }
 }

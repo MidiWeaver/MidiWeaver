@@ -1,0 +1,75 @@
+# patches/&lt;name&gt;.toml
+
+A reusable transformation, which names no device. The name of the file is the name of the patch: letters, digits, `-` and `_`. The names of the [system patches](system-patches.md) are reserved.
+
+```toml
+[inputs]
+keys = "midi"
+knob = { type = "numeric", optional = true }
+
+[outputs]
+out = "midi"
+
+[params]
+channel = { type = "channel", default = 1 }
+
+[[flows]]
+from = "keys"
+through = [
+  { node = "filter", type = "note" },
+  { node = "set_channel", channel = "$channel" },
+]
+to = "out"
+
+[[flows]]
+from = "knob"
+through = [{ node = "to_cc", cc = 74, channel = "$channel" }]
+to = "out"
+```
+
+## Inputs and outputs: `[inputs]`, `[outputs]`
+`<name> = "<type>"`, or a table:
+
+| Key | Values | Default |
+|---|---|---|
+| `type` | see below; outputs are always `midi` | required |
+| `optional` | `true`, `false` | `false` |
+| `positions` | 2..128, for a `selector` | required for a `selector` |
+
+| Type of input | Receives |
+|---|---|
+| `midi` | the messages of a MIDI device |
+| `numeric` | 0.0..1.0, or an `on_off` read as 0 or 1 |
+| `bipolar` | -1.0..1.0 |
+| `on_off` | two states |
+| `selector` | one position out of `positions`, counted from 0 |
+
+The flows of an optional input or output that is not connected are ignored. At least one flow must remain.
+
+## Parameters: `[params]`
+`<name> = { type = "<type>", default = <value> }`
+
+| Type | Value | `default` | Can follow a control |
+|---|---|---|---|
+| `numeric` | 0.0..1.0 | required | yes |
+| `selector` | a position in `options`, a list of 1 to 128 values, from 0 | required | yes |
+| `channel` | 1..16 | optional | no |
+| `note` | 0..127 | optional | no |
+| `cc` | 0..127 | optional | no |
+| `intervals` | a list of semitones, such as `[0, 4, 7]` | optional | no, but a `selector` of lists can |
+
+Without a `default`, the route must give the value. `bipolar` and `on_off` parameters do not exist yet: no node has such a setting.
+
+In a node, write `"$name"` in place of a value. The page of each [node](../nodes/README.md) says which keys accept it.
+
+## Flows: `[[flows]]`
+
+| Key | Value | Default |
+|---|---|---|
+| `from` | an input of the patch | required |
+| `through` | a list of [nodes](../nodes/README.md), run in order | none: everything passes |
+| `to` | an output of the patch | required |
+
+Each flow receives its own copy of the events. It must end with MIDI, and every node must be able to receive something it handles; otherwise, loading the patch is an error.
+
+An input, an output or a parameter that no flow uses gives a warning.

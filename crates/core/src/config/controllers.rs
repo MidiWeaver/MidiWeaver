@@ -1,5 +1,5 @@
 //! What the value of each CC means, unless `as` says otherwise.
-//! `docs/midi-messages.md` holds the same table, and a test compares them.
+//! `docs/reference/midi-messages.md` holds the same table, and a test compares them.
 
 use super::hardware::Reads;
 
@@ -38,7 +38,8 @@ mod tests {
 
     /// The rows of the CC table: number, name and default type.
     fn documented() -> BTreeMap<u8, (String, String)> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/midi-messages.md");
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/reference/midi-messages.md");
         let text = std::fs::read_to_string(path).unwrap();
         let (_, table) = text.split_once("| CC | Name |").unwrap();
         let mut rows = BTreeMap::new();

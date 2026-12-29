@@ -1,0 +1,41 @@
+# MidiWeaver documentation
+
+MidiWeaver runs on a Raspberry Pi. It takes MIDI streams and physical controls, combines and transforms them, and sends the result to your synthesizers. For example, it can:
+
+- merge a keyboard and a controller into one MIDI channel;
+- turn a potentiometer into a CC, or a switch into a note;
+- play a whole chord from one key, and change the kind of chord with a knob;
+- change everything at once with a button, between two parts of a song.
+
+You describe this in a few text files, without programming.
+
+**Status:** the first version (v0) is written, but it has not been tried on a real Raspberry Pi yet.
+
+## Start here
+1. [Getting started](getting-started.md): install MidiWeaver and run a first example.
+2. [Concepts](concepts.md): scenes, routes, patches, flows and nodes.
+
+## Guides
+- [Change a setting while playing](guides/live-control.md)
+- [Use scenes](guides/scenes.md)
+- [Solve a problem](guides/troubleshooting.md)
+
+## Reference
+- [Commands](reference/commands.md)
+- [`hardware.toml`](reference/hardware-toml.md): what is connected
+- [`setup.toml`](reference/setup-toml.md): routes and scenes
+- [`patches/<name>.toml`](reference/patch-toml.md): transformations
+- [System patches](reference/system-patches.md): the ones built in
+- [MIDI messages and CCs](reference/midi-messages.md): names, ranges and types
+- [Nodes](nodes/README.md): one page each
+
+## Hardware
+- [Overview](hardware/README.md): what is supported, on which Pi
+- [USB MIDI devices](hardware/usb-midi.md)
+- [Potentiometers, with an MCP3008](hardware/mcp3008.md)
+- [Switches, with an MCP23017](hardware/mcp23017.md)
+
+## For developers
+- [Design](design.md) and long-term direction
+- [v0 specification](spec-v0.md)
+- [Trying MidiWeaver on a Pi](pi-test.md)
