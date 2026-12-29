@@ -153,6 +153,27 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             Signal::Midi(midi) => chord(intervals, midi, &mut |midi| next(Signal::Midi(midi))),
             _ => next(signal),
         },
+        Node::Transpose { semitones } => match signal {
+            Signal::Midi(mut midi) => {
+                if let Message::NoteOn { note, .. }
+                | Message::NoteOff { note, .. }
+                | Message::PolyPressure { note, .. } = *midi
+                {
+                    let Some(new) = shift(note, *semitones) else {
+                        return;
+                    };
+                    if new != note
+                        && let Message::NoteOn { note, .. }
+                        | Message::NoteOff { note, .. }
+                        | Message::PolyPressure { note, .. } = midi.to_mut()
+                    {
+                        *note = new;
+                    }
+                }
+                next(Signal::Midi(midi));
+            }
+            _ => next(signal),
+        },
     }
 }
 
@@ -220,13 +241,17 @@ pub(crate) fn bipolar_from_bend(value: i16) -> f64 {
     f64::from(value) / steps
 }
 
+/// `None` outside 0..=127: such a note is dropped.
+fn shift(note: u8, semitones: i8) -> Option<u8> {
+    note.checked_add_signed(semitones).filter(|n| *n <= 127)
+}
+
 fn chord<'a>(intervals: &[i8], message: Cow<'a, Message>, next: &mut dyn FnMut(Cow<'a, Message>)) {
     let (Message::NoteOn { note, .. } | Message::NoteOff { note, .. }) = *message else {
         return next(message);
     };
     for &interval in intervals {
-        // Results outside 0..=127 are dropped.
-        let Some(shifted) = note.checked_add_signed(interval).filter(|n| *n <= 127) else {
+        let Some(shifted) = shift(note, interval) else {
             continue;
         };
         let mut copy = message.clone().into_owned();

@@ -131,6 +131,50 @@ fn set_channel_changes_channel_messages_only() {
 }
 
 #[test]
+fn transpose_moves_everything_that_names_a_note() {
+    let transpose = |semitones| vec![Node::Transpose { semitones }];
+    let note_on = |note| Message::NoteOn {
+        channel: 2,
+        note,
+        velocity: 90,
+    };
+    let note_off = |note| Message::NoteOff {
+        channel: 2,
+        note,
+        velocity: 5,
+    };
+    let pressure = |note| Message::PolyPressure {
+        channel: 2,
+        note,
+        value: 70,
+    };
+    for message in [&note_on as &dyn Fn(u8) -> Message, &note_off, &pressure] {
+        for (note, semitones, expected) in [
+            (60, -12, Some(48)),
+            (60, 0, Some(60)),
+            (0, 127, Some(127)),
+            (127, -127, Some(0)),
+            // Dropped rather than moved to another octave.
+            (11, -12, None),
+            (116, 12, None),
+        ] {
+            assert_eq!(
+                through(transpose(semitones), &message(note)),
+                expected.map(message)
+            );
+        }
+    }
+    for message in samples(1) {
+        if !matches!(
+            message,
+            Message::NoteOn { .. } | Message::NoteOff { .. } | Message::PolyPressure { .. }
+        ) {
+            assert_eq!(through(transpose(5), &message), Some(message));
+        }
+    }
+}
+
+#[test]
 fn nodes_apply_in_order() {
     let nodes = |channel| {
         vec![

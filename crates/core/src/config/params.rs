@@ -18,16 +18,18 @@ pub(super) enum Kind {
     Channel,
     Note,
     Cc,
+    Semitones,
     Intervals,
 }
 
 impl Kind {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Unipolar,
         Self::Bipolar,
         Self::Channel,
         Self::Note,
         Self::Cc,
+        Self::Semitones,
         Self::Intervals,
     ];
 
@@ -39,6 +41,7 @@ impl Kind {
             Self::Channel => "channel",
             Self::Note => "note",
             Self::Cc => "cc",
+            Self::Semitones => "semitones",
             Self::Intervals => "intervals",
         }
     }
@@ -50,6 +53,7 @@ impl Kind {
             Self::Number => "a number",
             Self::Channel => "an integer from 1 to 16",
             Self::Note | Self::Cc => "an integer from 0 to 127",
+            Self::Semitones => "an integer from -127 to 127",
             Self::Intervals => "a list of different integers from -127 to 127",
         }
     }
@@ -66,6 +70,7 @@ impl Kind {
             Self::Number => number(value).is_some(),
             Self::Channel => integer(value, 1, 16),
             Self::Note | Self::Cc => integer(value, 0, 127),
+            Self::Semitones => integer(value, -127, 127),
             Self::Intervals => value.as_array().is_some_and(|items| {
                 !items.is_empty()
                     && items.iter().all(|item| integer(item, -127, 127))
@@ -81,6 +86,7 @@ impl Kind {
             Slot::Cc | Slot::Ccs(_) | Slot::ExceptCcs(_) => Self::Cc,
             Slot::Velocity => Self::Unipolar,
             Slot::Out(_) | Slot::With(_) => Self::Number,
+            Slot::Semitones => Self::Semitones,
             Slot::Intervals => Self::Intervals,
         }
     }
@@ -98,6 +104,10 @@ impl Kind {
             Self::Channel | Self::Note | Self::Cc => {
                 let id = value.as_integer()?.try_into().ok()?;
                 Some(Setting::Id(id))
+            }
+            Self::Semitones => {
+                let semitones = value.as_integer()?.try_into().ok()?;
+                Some(Setting::Semitones(semitones))
             }
             Self::Intervals => value
                 .as_array()?
@@ -166,7 +176,7 @@ impl Param {
             Type::Plain(kind)
         } else {
             let reason = format!(
-                "unknown type `{name}` (expected unipolar, bipolar, selector, channel, note, cc or intervals)"
+                "unknown type `{name}` (expected unipolar, bipolar, selector, channel, note, cc, semitones or intervals)"
             );
             fields.error(name_span, reason);
             return None;

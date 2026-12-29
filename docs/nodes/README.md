@@ -7,6 +7,7 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`filter`](filter.md) | keeps some messages and drops the others | `midi` | `midi` |
 | [`set_channel`](set_channel.md) | changes the MIDI channel | `midi` | `midi` |
 | [`chord`](chord.md) | plays several notes for each note | notes | notes |
+| [`transpose`](transpose.md) | moves notes up or down | `midi` | `midi` |
 | [`range`](range.md) | narrows, stretches or reverses a movement | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` for a `bipolar` |
 | [`curve`](curve.md) | follows points: other response, neutral zone, change of type | `unipolar`, `on_off`, `bipolar` | the type received, or `as` |
 | [`sum`](sum.md) | adds other inputs | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` if one of the values is |
@@ -33,6 +34,7 @@ Every setting can be written as a value. Most also accept `"$name"`, the value o
 | a CC number | `cc`, or `selector` of CC numbers |
 | a number from 0 to 1 | `unipolar`, or `selector` of numbers |
 | any number, such as `out` | `unipolar`, `bipolar`, or `selector` of numbers |
+| a number of semitones | `semitones`, or `selector` of numbers of semitones |
 | intervals | `intervals`, or `selector` of lists of intervals |
 
 Through a `unipolar`, `bipolar` or `selector` parameter, a setting can follow a knob: see [Change a setting while playing](../guides/live-control.md).

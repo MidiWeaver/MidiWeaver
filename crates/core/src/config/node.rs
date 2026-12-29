@@ -97,6 +97,9 @@ pub enum Node {
     Chord {
         intervals: Vec<i8>,
     },
+    Transpose {
+        semitones: i8,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +121,7 @@ pub enum Slot {
     Cc,
     Velocity,
     Intervals,
+    Semitones,
     Out(usize),
     Channels(usize),
     Ccs(usize),
@@ -135,6 +139,7 @@ impl Slot {
             ("cc", None) => Self::Cc,
             ("velocity", None) => Self::Velocity,
             ("intervals", None) => Self::Intervals,
+            ("semitones", None) => Self::Semitones,
             ("out", Some(i)) => Self::Out(i),
             ("channels", Some(i)) => Self::Channels(i),
             ("cc", Some(i)) => Self::Ccs(i),
@@ -152,6 +157,7 @@ pub enum Setting {
     /// Usually 0 to 1, or -1 to 1 if it is bipolar.
     Number(f64),
     Intervals(Vec<i8>),
+    Semitones(i8),
 }
 
 impl Node {
@@ -199,13 +205,17 @@ impl Node {
                 intervals.clear();
                 intervals.extend_from_slice(new);
             }
+            (Setting::Semitones(new), Slot::Semitones, Self::Transpose { semitones }) => {
+                *semitones = *new;
+            }
             _ => debug_assert!(false, "{slot:?} does not fit"),
         }
     }
 
     pub(super) const fn accepts(&self) -> TypeSet {
         match self {
-            Self::Filter { .. } | Self::SetChannel { .. } => TypeSet::MIDI,
+            // Polyphonic pressure also names a note.
+            Self::Filter { .. } | Self::SetChannel { .. } | Self::Transpose { .. } => TypeSet::MIDI,
             Self::Range { .. } | Self::Curve { .. } | Self::Combine { .. } | Self::ToCc { .. } => {
                 NUMERIC
             }
@@ -225,7 +235,7 @@ impl Node {
                 Some(MessageType::Note) => accepted.intersection(TypeSet::of(&[ValueType::Note])),
                 Some(_) => accepted.intersection(TypeSet::of(&[ValueType::Midi])),
             },
-            Self::SetChannel { .. } | Self::Chord { .. } => accepted,
+            Self::SetChannel { .. } | Self::Chord { .. } | Self::Transpose { .. } => accepted,
             Self::Curve {
                 gives: Some(CurveType::Unipolar),
                 ..
@@ -254,12 +264,18 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 14] = [
+const NODES: [(&str, Read); 15] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
     }),
     ("chord", |fields, _| chord(fields)),
+    ("transpose", |fields, _| {
+        let semitones = fields.required("semitones");
+        fields
+            .integer("semitones", semitones, -127..=127)
+            .map(|semitones| Node::Transpose { semitones })
+    }),
     ("range", |fields, _| {
         range(fields).map(|out| Node::Range { out })
     }),

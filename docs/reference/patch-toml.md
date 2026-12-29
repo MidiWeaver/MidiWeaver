@@ -57,6 +57,7 @@ The flows of an optional input or output that is not connected are ignored. At l
 | `channel` | 1..16 | optional | no |
 | `note` | 0..127 | optional | no |
 | `cc` | 0..127 | optional | no |
+| `semitones` | -127..127 | optional | no, but a `selector` of semitones can |
 | `intervals` | a list of semitones, such as `[0, 4, 7]` | optional | no, but a `selector` of lists can |
 
 Without a `default`, the route must give the value. `on_off` parameters do not exist yet: no node has such a setting.

@@ -745,6 +745,17 @@ impl Flows {
                 }
                 _ => None,
             };
+            // The pressure of a key goes to the note it plays, even if the
+            // transposition has changed since.
+            let pressed = match event {
+                Event::Midi(&Message::PolyPressure { channel, note, .. })
+                    if flow.live.iter().any(|live| live.slot == Slot::Semitones) =>
+                {
+                    let key = (channel, note);
+                    tracker.only_note(Source { key, ..source })
+                }
+                _ => None,
+            };
             let (to, ends, last) = (flow.to, flow.ends, &mut flow.last);
             let muted = !active(flow.scene);
             let in_scene = flow.scene.is_some();
@@ -776,6 +787,18 @@ impl Flows {
                 if in_scene && useless {
                     return;
                 }
+                let moved;
+                let message = match (message, pressed) {
+                    (&Message::PolyPressure { value, .. }, Some((channel, note))) => {
+                        moved = Message::PolyPressure {
+                            channel,
+                            note,
+                            value,
+                        };
+                        &moved
+                    }
+                    _ => message,
+                };
                 if tracker.record(to, source, message) {
                     send(to, message);
                 }

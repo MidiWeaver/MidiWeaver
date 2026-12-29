@@ -491,7 +491,7 @@ fn scene_mistakes() {
 #[test]
 fn node_parameters() {
     for (i, (from, through, expected)) in [
-        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, range, curve, sum, diff, avg, mul, min, max, to_cc, to_note, to_program)"),
+        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, transpose, range, curve, sum, diff, avg, mul, min, max, to_cc, to_note, to_program)"),
         (
             "midi",
             r#"{ node = "chord", intervals = [0], cc = 1 }"#,
@@ -501,6 +501,16 @@ fn node_parameters() {
             "midi",
             r#"{ node = "chord", intervals = [] }"#,
             "`chord`: `intervals` must not be empty",
+        ),
+        (
+            "midi",
+            r#"{ node = "transpose" }"#,
+            "`transpose`: missing key `semitones`",
+        ),
+        (
+            "midi",
+            r#"{ node = "transpose", semitones = 128 }"#,
+            "`transpose`: `semitones` must be an integer from -127 to 127",
         ),
         (
             "midi",
