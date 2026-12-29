@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use midiweaver_core::config::{self, Bank, Input, Reads, SpiBus, SwitchChip};
+use midiweaver_core::config::{self, Bank, Input, Output, Reads, SpiBus, SwitchChip};
 
 const HARDWARE: &str = r#"[inputs.keys]
 type = "midi"
@@ -217,7 +217,7 @@ fn hardware_mistakes() {
         (
             "synth]\ntype = \"midi\"",
             "synth]\ntype = \"din\"",
-            "16: output `synth`: unknown type `din` (expected midi)",
+            "16: output `synth`: unknown type `din` (expected midi or midi_din)",
         ),
     ];
     for (i, (old, new, expected)) in cases.into_iter().enumerate() {
@@ -371,6 +371,47 @@ fn every_mistake_is_reported() {
             "patches/test.toml:4: output `out`: unknown type `unipolar` (expected midi)",
         ]
     );
+}
+
+#[test]
+fn din_outputs() {
+    let hardware = |keys: &str| format!("{HARDWARE}[outputs.din]\ntype = \"midi_din\"\n{keys}");
+    for (i, (keys, port)) in [("", "ttyAMA0"), ("port = \"ttyUSB1\"\n", "ttyUSB1")]
+        .into_iter()
+        .enumerate()
+    {
+        let dir = write(&format!("din_{i}"), &hardware(keys), ROUTE, "");
+        let port = Output::Din { port: port.into() };
+        assert_eq!(config::load(&dir).unwrap().hardware.outputs["din"], port);
+    }
+
+    let cases = [
+        (
+            "port = \"/dev/ttyAMA0\"",
+            "20: output `din`: `port` must be like \"ttyAMA0\"",
+        ),
+        (
+            // Not the same port on every Pi.
+            "port = \"serial0\"",
+            "20: output `din`: `port` must be like \"ttyAMA0\"",
+        ),
+        (
+            "device = \"USB MIDI\"",
+            "20: output `din`: unknown key `device`",
+        ),
+        (
+            "[outputs.a]\ntype = \"midi_din\"",
+            "21: output `a`: port `ttyAMA0` is already used by another output",
+        ),
+        (
+            "[outputs.a]\ntype = \"midi_din\"\nport = \"ttyAMA0\"",
+            "22: output `a`: port `ttyAMA0` is already used by another output",
+        ),
+    ];
+    for (i, (keys, expected)) in cases.into_iter().enumerate() {
+        let found = errors(&format!("din_error_{i}"), &hardware(keys), ROUTE, "");
+        assert_eq!(found, [format!("hardware.toml:{expected}")]);
+    }
 }
 
 #[test]

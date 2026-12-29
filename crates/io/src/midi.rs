@@ -1,4 +1,4 @@
-//! MIDI ports, through the ALSA sequencer.
+//! MIDI ports, through the ALSA sequencer, and serial ports.
 //!
 //! The engine only sees the [`Backend`] trait, so that tests can use fake
 //! devices.
@@ -10,6 +10,7 @@ use std::path::Path;
 use alsa::seq::Seq;
 use midir::{MidiIO, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 
+use crate::serial;
 use crate::usb::{self, Usb};
 
 const CLIENT: &str = "midiweaver";
@@ -50,6 +51,15 @@ pub trait Backend {
     /// # Errors
     /// Fails if the port cannot be opened.
     fn open_output(&mut self, port: &Port) -> Result<Box<dyn Sink>, String>;
+
+    /// The serial port with this name, such as `ttyAMA0`, if it exists.
+    fn serial(&mut self, name: &str) -> Option<Port>;
+
+    /// Opens a port given by [`Self::serial`], to send MIDI.
+    ///
+    /// # Errors
+    /// Fails if the port cannot be opened.
+    fn open_serial(&mut self, port: &Port) -> Result<Box<dyn Sink>, String>;
 }
 
 #[derive(Debug)]
@@ -113,6 +123,19 @@ impl Backend for Alsa {
             .connect(&found, "out")
             .map_err(|error| error.to_string())?;
         Ok(Box::new(AlsaSink(connection)))
+    }
+
+    fn serial(&mut self, name: &str) -> Option<Port> {
+        let path = format!("/dev/{name}");
+        Path::new(&path).exists().then(|| Port {
+            id: path.clone(),
+            name: path,
+            usb: None,
+        })
+    }
+
+    fn open_serial(&mut self, port: &Port) -> Result<Box<dyn Sink>, String> {
+        Ok(Box::new(serial::open(Path::new(&port.id))?))
     }
 }
 

@@ -1,6 +1,7 @@
-//! ALSA MIDI, SPI and I2C access through the standard Linux interfaces.
+//! ALSA MIDI, serial MIDI, SPI and I2C access through the standard Linux interfaces.
 
 pub mod expander;
 pub mod midi;
+pub mod serial;
 pub mod spi;
 pub mod usb;

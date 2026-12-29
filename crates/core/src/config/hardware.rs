@@ -1,6 +1,7 @@
 //! `hardware.toml`: inputs, outputs and the panic switch.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use serde::Deserialize;
 use toml::Spanned;
@@ -124,10 +125,17 @@ impl Input {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Output {
-    /// Case-insensitive part of the ALSA port name.
-    pub device: String,
-    pub usb: UsbKeys,
+pub enum Output {
+    Midi {
+        /// Case-insensitive part of the ALSA port name.
+        device: String,
+        usb: UsbKeys,
+    },
+    /// A DIN socket wired to a serial port of the Pi.
+    Din {
+        /// Such as `ttyAMA0`.
+        port: String,
+    },
 }
 
 /// Optional keys that tell apart devices with the same name. Every key given
@@ -234,14 +242,17 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
     }
 
     let mut outputs = BTreeMap::new();
-    for (name, table) in raw.outputs {
+    let mut serial_ports = Vec::new();
+    let mut raw_outputs: Vec<_> = raw.outputs.into_iter().collect();
+    raw_outputs.sort_by_key(|(name, _)| name.span().start);
+    for (name, table) in raw_outputs {
         let fields = Fields::new(
             table,
             name.span(),
             format!("output `{}`", name.get_ref()),
             problems,
         );
-        outputs.insert(name.into_inner(), output(fields));
+        outputs.insert(name.into_inner(), output(fields, &mut serial_ports));
     }
 
     if let Some(name) = &raw.panic {
@@ -308,17 +319,39 @@ fn input(
     input
 }
 
-fn output(mut fields: Fields) -> Option<Output> {
+/// `serial_ports` holds those already used.
+fn output(mut fields: Fields, serial_ports: &mut Vec<String>) -> Option<Output> {
     let value = fields.required("type");
     let kind = fields.string("type", value)?;
-    if kind.get_ref() != "midi" {
-        let reason = format!("unknown type `{}` (expected midi)", kind.get_ref());
-        fields.error(kind.span(), reason);
+    let output = match kind.get_ref().as_str() {
+        "midi" => port(&mut fields).map(|(device, usb)| Output::Midi { device, usb }),
+        "midi_din" => din(&mut fields, kind.span(), serial_ports),
+        other => {
+            let reason = format!("unknown type `{other}` (expected midi or midi_din)");
+            fields.error(kind.span(), reason);
+            return None;
+        }
+    };
+    fields.finish();
+    output
+}
+
+fn din(fields: &mut Fields, kind: Range<usize>, serial_ports: &mut Vec<String>) -> Option<Output> {
+    let span = fields.span_of("port").unwrap_or(kind);
+    let port = optional(fields, "port", "like \"ttyAMA0\"", |text| {
+        let name = text.strip_prefix("tty")?;
+        let valid = name.bytes().all(|b| b.is_ascii_alphanumeric())
+            && name.ends_with(|c: char| c.is_ascii_digit());
+        valid.then(|| text.to_owned())
+    })?;
+    let port = port.unwrap_or_else(|| "ttyAMA0".into());
+    if serial_ports.contains(&port) {
+        let reason = format!("port `{port}` is already used by another output");
+        fields.error(span, reason);
         return None;
     }
-    let port = port(&mut fields);
-    fields.finish();
-    port.map(|(device, usb)| Output { device, usb })
+    serial_ports.push(port.clone());
+    Some(Output::Din { port })
 }
 
 /// `device` and the optional USB keys.
@@ -505,7 +538,7 @@ fn switch(fields: &mut Fields, chips: &mut Vec<SwitchChip>) -> Option<Input> {
 fn check_interrupt(
     fields: &mut Fields,
     chip: SwitchChip,
-    span: std::ops::Range<usize>,
+    span: Range<usize>,
     chips: &mut Vec<SwitchChip>,
 ) {
     for known in chips.iter() {
