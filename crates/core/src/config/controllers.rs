@@ -25,7 +25,7 @@ pub(super) const fn default_reads(cc: u8) -> Result<Reads, &'static str> {
         125 => return Err("Omni Mode On"),
         126 => return Err("Mono Mode On"),
         127 => return Err("Poly Mode On"),
-        _ => Reads::Numeric,
+        _ => Reads::Unipolar,
     })
 }
 

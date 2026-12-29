@@ -55,11 +55,11 @@ One CC of a MIDI device, used as a control.
 | `source` | the name of a `midi` input | required |
 | `channel` | 1..16 | required |
 | `cc` | 0..127 | required |
-| `as` | `numeric`, `bipolar`, `on_off`, `selector` | [depends on the CC](midi-messages.md#control-changes) |
+| `as` | `unipolar`, `bipolar`, `on_off`, `selector` | [depends on the CC](midi-messages.md#control-changes) |
 
 | `as` | Conversion | Typical use |
 |---|---|---|
-| `numeric` | 0..127 to 0.0..1.0 | knob, fader, breath |
+| `unipolar` | 0..127 to 0.0..1.0 | knob, fader, breath |
 | `bipolar` | 0..127 to -1.0..1.0, 64 being 0 | pan |
 | `on_off` | on from 64 | pedal, button |
 | `selector` | equal zones, as many as the patch asks for | choosing a sound or a chord |
@@ -80,8 +80,8 @@ channel = 1
 
 | `type` | Message | `as` accepts |
 |---|---|---|
-| `pitchbend` | Pitch Bend | `bipolar` (default), `numeric`, `selector` |
-| `aftertouch` | Channel Pressure | `numeric` (default), `on_off`, `selector` |
+| `pitchbend` | Pitch Bend | `bipolar` (default), `unipolar`, `selector` |
+| `aftertouch` | Channel Pressure | `unipolar` (default), `on_off`, `selector` |
 | `program` | Program Change | `selector` |
 
 `source` and `channel` are required, as for a CC.
@@ -101,7 +101,7 @@ A potentiometer. See [MCP3008](../hardware/mcp3008.md).
 | `bus` | such as `"spi0.0"` | required |
 | `channel` | 0..7 | required |
 | `deadband` | 0..1023 | 4 |
-| `as` | `numeric`, `selector` | `numeric` |
+| `as` | `unipolar`, `selector` | `unipolar` |
 
 As a selector, more than 16 positions give a warning: they are hard to reach by hand.
 

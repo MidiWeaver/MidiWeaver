@@ -2,7 +2,7 @@
 
 Turns a control into a Control Change message.
 
-**Handles** `numeric`, `on_off` and `bipolar`. **Gives** `midi`. Other values pass unchanged.
+**Handles** `unipolar`, `on_off` and `bipolar`. **Gives** `midi`. Other values pass unchanged.
 
 ## Settings
 
@@ -15,7 +15,7 @@ Turns a control into a Control Change message.
 
 | Receives | Sends |
 |---|---|
-| `numeric` 0.0..1.0 | 0..127 |
+| `unipolar` 0.0..1.0 | 0..127 |
 | `on_off` | 0 or 127 |
 | `bipolar` -1.0..1.0 | 0..127, 64 being the centre |
 
@@ -23,7 +23,7 @@ Turns a control into a Control Change message.
 
 ```toml
 [inputs]
-knob = "numeric"
+knob = "unipolar"
 
 [outputs]
 out = "midi"
@@ -40,6 +40,6 @@ to = "out"
 For this alone, the [system patch](../reference/system-patches.md) `to_cc` is enough.
 
 ## Good to know
-A value beyond its usual range is limited: a `numeric` above 1 gives 127.
+A value beyond its usual range is limited: a `unipolar` above 1 gives 127.
 
 A potentiometer sends a CC only when the MIDI value changes and the pot has moved by at least its `deadband`: see [MCP3008](../hardware/mcp3008.md#configuration).

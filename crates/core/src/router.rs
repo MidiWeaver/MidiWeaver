@@ -476,7 +476,7 @@ impl Origin {
     /// A value from 0 to 127.
     fn read(&mut self, reads: Reads, value: u8) -> Option<Signal<'static>> {
         match reads {
-            Reads::Numeric => Some(Signal::Number(node::from_midi(value))),
+            Reads::Unipolar => Some(Signal::Number(node::from_midi(value))),
             Reads::Bipolar => Some(Signal::Bipolar(node::bipolar_from_midi(value))),
             Reads::OnOff => {
                 let on = value >= 64;
@@ -494,7 +494,7 @@ impl Origin {
         let raw = u16::try_from(value.saturating_add(8192)).unwrap_or(0);
         match reads {
             Reads::Bipolar => Some(Signal::Bipolar(node::bipolar_from_bend(value))),
-            Reads::Numeric => Some(Signal::Number(f64::from(raw) / 16383.0)),
+            Reads::Unipolar => Some(Signal::Number(f64::from(raw) / 16383.0)),
             Reads::Selector => {
                 let position = zone(raw, self.positions?, 16384);
                 self.changed(position).then_some(Signal::Position(position))

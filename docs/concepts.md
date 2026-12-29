@@ -55,7 +55,7 @@ device = "Synth"
 ```toml
 [inputs]
 keys = "midi"
-knob = { type = "numeric", optional = true }
+knob = { type = "unipolar", optional = true }
 
 [outputs]
 out = "midi"
@@ -133,12 +133,14 @@ Every value has a type, which says what it means. A connection is accepted only 
 | Type | Meaning | Comes from |
 |---|---|---|
 | `midi` | the messages of a MIDI device | a keyboard, a controller |
-| `numeric` | 0.0..1.0 | a knob, a fader, a potentiometer |
+| `unipolar` | 0.0..1.0 | a knob, a fader, a potentiometer |
 | `bipolar` | -1.0..1.0, with a neutral position | a pan knob |
 | `on_off` | two states | a switch, a button, a pedal |
 | `selector` | one position out of several, counted from 0 | a knob declared as a selector |
 
-There is one automatic conversion: an `on_off` connected to a `numeric` gives 0 or 1. A `numeric` never becomes a `selector` by itself: declare the knob with `as = "selector"`. In a patch, the [`curve`](nodes/curve.md) node turns a `numeric` into a `bipolar`, or the reverse.
+`unipolar` and `bipolar` are the two **numeric** types: they say how much. A `unipolar` starts from nothing, like a volume; a `bipolar` goes both ways from a neutral position, like a pan or a pitch wheel.
+
+There is one automatic conversion: an `on_off` connected to a `unipolar` gives 0 or 1. A `unipolar` never becomes a `selector` by itself: declare the knob with `as = "selector"`. In a patch, the [`curve`](nodes/curve.md) node turns a `unipolar` into a `bipolar`, or the reverse.
 
 ## The contract of a patch
 The `[inputs]`, `[outputs]` and `[params]` of a patch are all you need to know to use it, without reading its flows. A patch can therefore be checked on its own, and changed inside without breaking the setups that use it.

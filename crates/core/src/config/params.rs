@@ -11,7 +11,7 @@ use super::patch::PortType;
 /// The type of a value that a node or a parameter takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
-    Numeric,
+    Unipolar,
     Bipolar,
     /// Any number. Only a node takes it: a parameter has a range.
     Number,
@@ -23,7 +23,7 @@ pub(super) enum Kind {
 
 impl Kind {
     const ALL: [Self; 6] = [
-        Self::Numeric,
+        Self::Unipolar,
         Self::Bipolar,
         Self::Channel,
         Self::Note,
@@ -33,7 +33,7 @@ impl Kind {
 
     const fn name(self) -> &'static str {
         match self {
-            Self::Numeric => "numeric",
+            Self::Unipolar => "unipolar",
             Self::Bipolar => "bipolar",
             Self::Number => "number",
             Self::Channel => "channel",
@@ -45,7 +45,7 @@ impl Kind {
 
     const fn expected(self) -> &'static str {
         match self {
-            Self::Numeric => "a number from 0 to 1",
+            Self::Unipolar => "a number from 0 to 1",
             Self::Bipolar => "a number from -1 to 1",
             Self::Number => "a number",
             Self::Channel => "an integer from 1 to 16",
@@ -61,7 +61,7 @@ impl Kind {
                 .is_some_and(|number| (min..=max).contains(&number))
         };
         match self {
-            Self::Numeric => unit(value).is_some(),
+            Self::Unipolar => unit(value).is_some(),
             Self::Bipolar => signed_unit(value).is_some(),
             Self::Number => number(value).is_some(),
             Self::Channel => integer(value, 1, 16),
@@ -79,7 +79,7 @@ impl Kind {
             Slot::Channel | Slot::Channels(_) => Self::Channel,
             Slot::Note => Self::Note,
             Slot::Cc | Slot::Ccs(_) | Slot::ExceptCcs(_) => Self::Cc,
-            Slot::Velocity => Self::Numeric,
+            Slot::Velocity => Self::Unipolar,
             Slot::Out(_) => Self::Number,
             Slot::Intervals => Self::Intervals,
         }
@@ -87,12 +87,12 @@ impl Kind {
 
     /// Whether every value of this kind is also one of `other`.
     fn fits(self, other: Self) -> bool {
-        self == other || (matches!(self, Self::Numeric | Self::Bipolar) && other == Self::Number)
+        self == other || (matches!(self, Self::Unipolar | Self::Bipolar) && other == Self::Number)
     }
 
     fn setting(self, value: &Value) -> Option<Setting> {
         match self {
-            Self::Numeric => unit(value).map(Setting::Number),
+            Self::Unipolar => unit(value).map(Setting::Number),
             Self::Bipolar => signed_unit(value).map(Setting::Number),
             Self::Number => number(value).map(Setting::Number),
             Self::Channel | Self::Note | Self::Cc => {
@@ -166,7 +166,7 @@ impl Param {
             Type::Plain(kind)
         } else {
             let reason = format!(
-                "unknown type `{name}` (expected numeric, bipolar, selector, channel, note, cc or intervals)"
+                "unknown type `{name}` (expected unipolar, bipolar, selector, channel, note, cc or intervals)"
             );
             fields.error(name_span, reason);
             return None;
@@ -196,7 +196,7 @@ impl Param {
     /// The type of control that this parameter can follow, if any.
     pub const fn follows(&self) -> Option<PortType> {
         match self.kind {
-            Type::Plain(Kind::Numeric) => Some(PortType::Numeric),
+            Type::Plain(Kind::Unipolar) => Some(PortType::Unipolar),
             Type::Plain(Kind::Bipolar) => Some(PortType::Bipolar),
             Type::Selector(_) => Some(PortType::Selector),
             Type::Plain(_) => None,

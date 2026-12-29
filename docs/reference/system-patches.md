@@ -6,7 +6,7 @@ These patches are built into MidiWeaver. They cannot be modified and their names
 |---|---|---|---|
 | `thru` | passes everything unchanged; used when a route has no `use` | `midi` | none |
 | `set_channel` | changes the channel | `midi` | `channel` |
-| `to_cc` | turns a control into a CC | `numeric` or `on_off` | `cc`, `channel` |
+| `to_cc` | turns a control into a CC | `unipolar` or `on_off` | `cc`, `channel` |
 | `to_note` | turns a switch into a note | `on_off` | `note`, `channel`, `velocity` (0.79 by default, about 100 in MIDI) |
 
 Each has a single input and a single output, so `from` and `to` are enough:
