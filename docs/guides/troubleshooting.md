@@ -35,7 +35,7 @@ Take the name of the device from `aconnect -l`, then turn the knob:
 aseqdump -p "name of the device"
 ```
 
-It shows the channel and the CC number. **It counts channels from 0, MidiWeaver from 1.**
+It shows the channel and the CC number, or the note of a pad. **It counts channels from 0, MidiWeaver from 1.**
 
 ## "expects unipolar, but `...` is on_off"
 Each CC has a [default type](../reference/midi-messages.md#control-changes), which follows its MIDI meaning. If your controller uses the number for something else, add `as` to the input in `hardware.toml`, for example `as = "unipolar"`.

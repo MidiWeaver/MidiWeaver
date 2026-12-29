@@ -57,6 +57,12 @@ pub enum ControlMessage {
     /// The pressure of the channel, not of each key.
     Aftertouch,
     Program,
+    /// One key or pad.
+    Note {
+        note: u8,
+        /// Read as a number, its release gives 0 instead of nothing.
+        release_to_zero: bool,
+    },
 }
 
 impl ControlMessage {
@@ -75,6 +81,8 @@ impl ControlMessage {
             Self::Aftertouch => &[Reads::Unipolar, Reads::OnOff, Reads::Selector],
             // The number of something, not an amount.
             Self::Program => &[Reads::Selector],
+            // The number is its velocity.
+            Self::Note { .. } => &[Reads::OnOff, Reads::Unipolar],
         }
     }
 }
@@ -289,6 +297,7 @@ fn input(
         "adc" => adc(&mut fields),
         "switch" => switch(&mut fields, chips),
         "cc" => cc(&mut fields, sources),
+        "note" => note(&mut fields, sources),
         "pitchbend" => message(
             &mut fields,
             sources,
@@ -309,7 +318,7 @@ fn input(
         ),
         other => {
             let reason = format!(
-                "unknown type `{other}` (expected midi, adc, switch, cc, pitchbend, aftertouch or program)"
+                "unknown type `{other}` (expected midi, adc, switch, cc, note, pitchbend, aftertouch or program)"
             );
             fields.error(kind.span(), reason);
             return None;
@@ -470,6 +479,44 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
         },
     };
     number?;
+    Some(Input::Control {
+        source: source?,
+        channel: channel?,
+        message,
+        reads,
+    })
+}
+
+fn note(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Option<Input> {
+    let (source, channel) = origin(fields, sources);
+    let note = fields.required("note");
+    let note = fields.integer("note", note, 0..=127);
+    let mut message = ControlMessage::Note {
+        note: note.unwrap_or(0),
+        release_to_zero: false,
+    };
+    let release = fields.optional("release");
+    let reads = reads(fields, message.allowed())?.unwrap_or(Reads::OnOff);
+    if let Some(release) = release {
+        let text = fields.string("release", Some(release))?;
+        let zero = match text.get_ref().as_str() {
+            "keep" => false,
+            "zero" => true,
+            _ => {
+                fields.error(text.span(), "`release` must be keep or zero");
+                return None;
+            }
+        };
+        if reads != Reads::Unipolar {
+            fields.error(text.span(), "`release` needs `as = \"unipolar\"`");
+            return None;
+        }
+        message = ControlMessage::Note {
+            note: note?,
+            release_to_zero: zero,
+        };
+    }
+    note?;
     Some(Input::Control {
         source: source?,
         channel: channel?,

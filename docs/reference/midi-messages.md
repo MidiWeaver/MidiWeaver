@@ -16,7 +16,7 @@ What each MIDI value becomes in MidiWeaver. Quantities are normalised: they go f
 A value that no node changes comes out as it went in.
 
 ## Channel messages
-In the status byte, `n` is the channel. A CC, a channel pressure, a pitch bend and a program change can be named as controls in [`hardware.toml`](hardware-toml.md#type--pitchbend-aftertouch-or-program). Their type below is the default. Notes and polyphonic pressure cannot, because they depend on the key played: they travel whole through the routes.
+In the status byte, `n` is the channel. A CC, a note, a channel pressure, a pitch bend and a program change can be named as controls in [`hardware.toml`](hardware-toml.md#type--pitchbend-aftertouch-or-program). Their type below is the default. A note named as a control is a single pad or key, and is an `on_off` by default. Polyphonic pressure cannot be a control.
 
 | Message | Status | Parameter | MIDI range | Type | Range in MidiWeaver | Notes |
 |---|---|---|---|---|---|---|

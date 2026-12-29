@@ -28,7 +28,7 @@ to = "synth"
 `start` names the first scene. Routes written outside scenes keep running whatever happens.
 
 ## Choose how to change scenes
-**One button per scene** goes straight to the one you want. Each button is a [switch](../hardware/mcp23017.md), or a CC with the type `on_off`. It acts when pressed; releasing it does nothing.
+**One button per scene** goes straight to the one you want. Each button is a [switch](../hardware/mcp23017.md), a CC with the type `on_off`, or a [pad](../reference/hardware-toml.md#type--note). It acts when pressed; releasing it does nothing.
 
 ```toml
 [controls]

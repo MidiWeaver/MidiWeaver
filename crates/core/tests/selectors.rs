@@ -14,6 +14,7 @@ keys = { type = "midi", device = "a" }
 desk = { type = "midi", device = "b" }
 one = { type = "cc", source = "desk", channel = 1, cc = 1, as = "on_off" }
 two = { type = "cc", source = "desk", channel = 1, cc = 2, as = "on_off" }
+pad = { type = "note", source = "desk", channel = 10, note = 36 }
 knob = { type = "cc", source = "desk", channel = 1, cc = 3, as = "selector" }
 wired = { type = "switch", chip = "mcp23017", bus = "i2c-1", pin = "GPA0", interrupt = "GPIO17" }
 [outputs]
@@ -144,6 +145,25 @@ fn the_last_button_pressed_decides_a_setting() {
     assert!(press(&mut router, 1).is_empty());
     assert!(wired(&mut router, false, 100).is_empty());
     assert_eq!(played(&mut router), 22);
+}
+
+#[test]
+fn a_pad_belongs_to_a_group() {
+    let setup = format!("[selectors]\ngroup = {{ one = 1, pad = 2 }}\n{PROGRAM}");
+    let mut router = router("pad", &setup);
+    let hit = Message::NoteOn {
+        channel: 10,
+        note: 36,
+        velocity: 3,
+    };
+    let release = Message::NoteOff {
+        channel: 10,
+        note: 36,
+        velocity: 0,
+    };
+    assert_eq!(handle(&mut router, "desk", &hit), [program(1, 2)]);
+    assert!(handle(&mut router, "desk", &release).is_empty());
+    assert_eq!(press(&mut router, 1), [program(1, 1)]);
 }
 
 #[test]
