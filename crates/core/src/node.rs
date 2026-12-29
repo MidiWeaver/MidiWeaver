@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use crate::config::{CurveType, MessageType, Node, Operand, Operation};
+use crate::config::{CurveType, Degrees, MessageType, Node, Operand, Operation, Outside};
 use crate::midi::Message;
 
 /// What travels between two nodes.
@@ -200,27 +200,20 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             }
             _ => next(signal),
         },
-        Node::Transpose { semitones } => match signal {
-            Signal::Midi(mut midi) => {
-                if let Message::NoteOn { note, .. }
-                | Message::NoteOff { note, .. }
-                | Message::PolyPressure { note, .. } = *midi
-                {
-                    let Some(new) = shift(note, *semitones) else {
-                        return;
-                    };
-                    if new != note
-                        && let Message::NoteOn { note, .. }
-                        | Message::NoteOff { note, .. }
-                        | Message::PolyPressure { note, .. } = midi.to_mut()
-                    {
-                        *note = new;
-                    }
-                }
-                next(Signal::Midi(midi));
-            }
-            _ => next(signal),
-        },
+        Node::Transpose { semitones } => replace_note(|note| shift(note, *semitones), signal, next),
+        Node::Scale {
+            root,
+            degrees,
+            outside,
+        } => replace_note(
+            |note| match outside {
+                _ if degrees.contains(*root, note) => Some(note),
+                Outside::Move => nearest(*root, *degrees, note),
+                Outside::Drop => None,
+            },
+            signal,
+            next,
+        ),
     }
 }
 
@@ -297,6 +290,42 @@ fn to_bend(value: f64) -> i16 {
 /// `None` outside 0..=127: such a note is dropped.
 fn shift(note: u8, semitones: i8) -> Option<u8> {
     note.checked_add_signed(semitones).filter(|n| *n <= 127)
+}
+
+/// The nearest note of a scale, the lower one if there are two.
+fn nearest(root: u8, degrees: Degrees, note: u8) -> Option<u8> {
+    (1..12)
+        .flat_map(|distance| [-distance, distance])
+        .filter_map(|semitones| shift(note, semitones))
+        .find(|note| degrees.contains(root, *note))
+}
+
+/// Changes everything that names a note: polyphonic pressure as well. Drops it
+/// if `replace` gives nothing.
+fn replace_note<'a>(
+    replace: impl Fn(u8) -> Option<u8>,
+    signal: Signal<'a>,
+    next: &mut dyn FnMut(Signal<'a>),
+) {
+    let Signal::Midi(mut midi) = signal else {
+        return next(signal);
+    };
+    if let Message::NoteOn { note, .. }
+    | Message::NoteOff { note, .. }
+    | Message::PolyPressure { note, .. } = *midi
+    {
+        let Some(new) = replace(note) else {
+            return;
+        };
+        if new != note
+            && let Message::NoteOn { note, .. }
+            | Message::NoteOff { note, .. }
+            | Message::PolyPressure { note, .. } = midi.to_mut()
+        {
+            *note = new;
+        }
+    }
+    next(Signal::Midi(midi));
 }
 
 fn chord<'a>(intervals: &[i8], message: Cow<'a, Message>, next: &mut dyn FnMut(Cow<'a, Message>)) {

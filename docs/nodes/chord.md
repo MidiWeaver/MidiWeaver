@@ -38,6 +38,7 @@ to = "out"
 
 ## Good to know
 - To move notes without adding any, [`transpose`](transpose.md) also moves the polyphonic aftertouch.
+- To adapt the chord to a key, place a [`scale`](scale.md#chords-that-follow-the-key) after.
 - The key itself only sounds if `0` is in the list.
 - Notes outside 0..127 are dropped. The same interval twice is an error.
 - Notes keep the channel and the velocity of the key.

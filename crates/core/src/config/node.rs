@@ -36,6 +36,33 @@ pub enum Operation {
     Max,
 }
 
+/// What becomes of a note that is not in the scale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outside {
+    /// To the nearest note of the scale, the lower one if there are two.
+    Move,
+    Drop,
+}
+
+/// The notes of a scale: bit n is n semitones above the root, in any octave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Degrees(i16);
+
+impl Degrees {
+    #[must_use]
+    pub fn new(intervals: &[i8]) -> Self {
+        let bits = intervals
+            .iter()
+            .map(|interval| 1 << interval.rem_euclid(12));
+        Self(bits.fold(0, |all, bit: i16| all | bit))
+    }
+
+    pub(crate) fn contains(self, root: u8, note: u8) -> bool {
+        let semitones = (i16::from(note) - i16::from(root)).rem_euclid(12);
+        self.0 & (1 << semitones) != 0
+    }
+}
+
 /// An input of the patch that a node reads besides the value it receives.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Operand {
@@ -113,6 +140,12 @@ pub enum Node {
         /// 128 for the whole top of the keyboard.
         below: u8,
     },
+    /// Keeps the notes in a scale.
+    Scale {
+        root: u8,
+        degrees: Degrees,
+        outside: Outside,
+    },
     /// Changes the velocity of the note ons, following points.
     Velocity {
         /// From 0 to 1, in increasing order.
@@ -143,6 +176,7 @@ pub enum Slot {
     Semitones,
     First,
     Below,
+    Root,
     Out(usize),
     Channels(usize),
     Ccs(usize),
@@ -163,6 +197,7 @@ impl Slot {
             ("semitones", None) => Self::Semitones,
             ("first", None) => Self::First,
             ("below", None) => Self::Below,
+            ("root", None) => Self::Root,
             ("out", Some(i)) => Self::Out(i),
             ("channels", Some(i)) => Self::Channels(i),
             ("cc", Some(i)) => Self::Ccs(i),
@@ -239,25 +274,35 @@ impl Node {
             }
             (Setting::Id(id), Slot::First, Self::Split { first, .. }) => *first = *id,
             (Setting::Id(id), Slot::Below, Self::Split { below, .. }) => *below = *id,
+            (Setting::Id(id), Slot::Root, Self::Scale { root, .. }) => *root = *id,
+            (Setting::Intervals(new), Slot::Intervals, Self::Scale { degrees, .. }) => {
+                *degrees = Degrees::new(new);
+            }
             _ => debug_assert!(false, "{slot:?} does not fit"),
         }
     }
 
     /// Exchanges the setting that decides the note, the zone or the channel of
     /// a key with `other`. A slot of another kind is left as it is.
-    pub(crate) fn exchange(&mut self, slot: Slot, other: &mut i8) {
+    pub(crate) fn exchange(&mut self, slot: Slot, other: &mut i16) {
         if let (Slot::Semitones, Self::Transpose { semitones }) = (slot, &mut *self) {
-            return std::mem::swap(semitones, other);
+            if let Ok(new) = i8::try_from(*other) {
+                *other = std::mem::replace(semitones, new).into();
+            }
+            return;
+        }
+        if let (Slot::Intervals, Self::Scale { degrees, .. }) = (slot, &mut *self) {
+            return std::mem::swap(&mut degrees.0, other);
         }
         let ((Slot::Channel, Self::SetChannel { channel: id })
         | (Slot::First, Self::Split { first: id, .. })
-        | (Slot::Below, Self::Split { below: id, .. })) = (slot, self)
+        | (Slot::Below, Self::Split { below: id, .. })
+        | (Slot::Root, Self::Scale { root: id, .. })) = (slot, self)
         else {
             return;
         };
-        // A parameter gives 127 at most.
-        if let (Ok(old), Ok(new)) = (i8::try_from(*id), u8::try_from(*other)) {
-            (*id, *other) = (new, old);
+        if let Ok(new) = u8::try_from(*other) {
+            *other = std::mem::replace(id, new).into();
         }
     }
 
@@ -267,7 +312,8 @@ impl Node {
             Self::Filter { .. }
             | Self::SetChannel { .. }
             | Self::Transpose { .. }
-            | Self::Split { .. } => TypeSet::MIDI,
+            | Self::Split { .. }
+            | Self::Scale { .. } => TypeSet::MIDI,
             Self::Range { .. }
             | Self::Curve { .. }
             | Self::Combine { .. }
@@ -295,7 +341,8 @@ impl Node {
             | Self::Chord { .. }
             | Self::Transpose { .. }
             | Self::Split { .. }
-            | Self::Velocity { .. } => accepted,
+            | Self::Velocity { .. }
+            | Self::Scale { .. } => accepted,
             Self::Curve {
                 gives: Some(CurveType::Unipolar),
                 ..
@@ -327,7 +374,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 19] = [
+const NODES: [(&str, Read); 20] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -340,6 +387,7 @@ const NODES: [(&str, Read); 19] = [
             .map(|semitones| Node::Transpose { semitones })
     }),
     ("split", split),
+    ("scale", |fields, _| scale(fields)),
     ("velocity", |fields, _| {
         points(fields, false).map(|(points, out)| Node::Velocity { points, out })
     }),
@@ -468,6 +516,10 @@ fn to_cc(fields: &mut Fields) -> Option<Node> {
 }
 
 fn chord(fields: &mut Fields) -> Option<Node> {
+    intervals(fields).map(|intervals| Node::Chord { intervals })
+}
+
+fn intervals(fields: &mut Fields) -> Option<Vec<i8>> {
     let intervals = fields.required("intervals")?;
     let span = intervals.span();
     let intervals: Vec<i8> = fields.integers("intervals", Some(intervals), -127..=127)?;
@@ -475,7 +527,34 @@ fn chord(fields: &mut Fields) -> Option<Node> {
         fields.error(span, "`intervals` contains the same number twice");
         return None;
     }
-    Some(Node::Chord { intervals })
+    Some(intervals)
+}
+
+fn scale(fields: &mut Fields) -> Option<Node> {
+    let root = fields.required("root");
+    let root = fields.integer("root", root, 0..=127);
+    let intervals = intervals(fields);
+    let outside = match fields.optional("outside") {
+        None => Some(Outside::Move),
+        Some(value) => {
+            let text = fields.string("outside", Some(value))?;
+            let outside = match text.get_ref().as_str() {
+                "move" => Some(Outside::Move),
+                "drop" => Some(Outside::Drop),
+                _ => None,
+            };
+            if outside.is_none() {
+                fields.error(text.span(), "`outside` must be move or drop");
+            }
+            outside
+        }
+    };
+    let ((root, intervals), outside) = root.zip(intervals).zip(outside)?;
+    Some(Node::Scale {
+        root,
+        degrees: Degrees::new(&intervals),
+        outside,
+    })
 }
 
 fn split(fields: &mut Fields, span: Range<usize>) -> Option<Node> {

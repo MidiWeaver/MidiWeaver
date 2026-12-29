@@ -20,7 +20,7 @@ use fields::{Problem, Problems};
 pub use hardware::{
     Bank, ControlMessage, Hardware, Input, Output, Reads, SpiBus, SwitchChip, SwitchPin, UsbKeys,
 };
-pub use node::{CurveType, MessageType, Node, Operand, Operation, Setting, Slot};
+pub use node::{CurveType, Degrees, MessageType, Node, Operand, Operation, Outside, Setting, Slot};
 use patch::{Patch, SYSTEM};
 pub use setup::{Flow, Live, Setup, Trigger};
 

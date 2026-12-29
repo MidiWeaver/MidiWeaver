@@ -98,7 +98,7 @@ struct Pressed {
     /// positions in `live`.
     live: Vec<usize>,
     /// For each key of each channel, the value of these settings.
-    values: Vec<Option<i8>>,
+    values: Vec<Option<i16>>,
 }
 
 /// A flow that combines several inputs runs again when any of them moves.
@@ -595,7 +595,8 @@ impl Flow {
             let live = self.live.iter().enumerate().filter(|(_, live)| {
                 matches!(
                     (live.slot, &self.through[live.node]),
-                    (Slot::Semitones | Slot::First | Slot::Below, _)
+                    (Slot::Semitones | Slot::First | Slot::Below | Slot::Root, _)
+                        | (Slot::Intervals, Node::Scale { .. })
                         | (Slot::Channel, Node::SetChannel { .. })
                 )
             });

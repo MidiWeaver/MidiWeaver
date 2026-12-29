@@ -491,7 +491,7 @@ fn scene_mistakes() {
 #[test]
 fn node_parameters() {
     for (i, (from, through, expected)) in [
-        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, transpose, split, velocity, range, curve, sum, diff, avg, mul, min, max, to_cc, to_note, to_pitchbend, to_aftertouch, to_program)"),
+        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, transpose, split, scale, velocity, range, curve, sum, diff, avg, mul, min, max, to_cc, to_note, to_pitchbend, to_aftertouch, to_program)"),
         (
             "midi",
             r#"{ node = "chord", intervals = [0], cc = 1 }"#,
@@ -551,6 +551,21 @@ fn node_parameters() {
             "midi",
             r#"{ node = "to_pitchbend", channel = 1 }"#,
             "`to_pitchbend` expects on/off or unipolar 0..1 or bipolar -1..1 but receives note or other MIDI",
+        ),
+        (
+            "midi",
+            r#"{ node = "scale", root = 60 }"#,
+            "`scale`: missing key `intervals`",
+        ),
+        (
+            "midi",
+            r#"{ node = "scale", intervals = [0, 2] }"#,
+            "`scale`: missing key `root`",
+        ),
+        (
+            "midi",
+            r#"{ node = "scale", root = 60, intervals = [0], outside = "up" }"#,
+            "`scale`: `outside` must be move or drop",
         ),
         (
             "midi",
