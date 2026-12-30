@@ -67,7 +67,7 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
    - Documentation site from `docs/`: shopping list, quick start, tutorials, wiring, troubleshooting, reference.
 
 ## After v1
-- CV and gate inputs. A gate is an `on_off`, a CV a `unipolar` or a `bipolar`. The voltages of modular systems must be brought within what the Pi accepts.
+- [CV and gate inputs](#cv-and-gate).
 - Lua scripts, and a script node.
 - Feedback on LEDs, the Raspberry Pi Sense HAT or an LCD (a "monitor" device). The engine publishes its events outside the real-time path so that such a device can subscribe to them.
 - [MPE](#mpe), and NRPN.
@@ -158,6 +158,61 @@ The engine already records which key started which note, which is what the expre
 - `distribute` and the choice of the channels are the same mechanism. It would also serve CV and gate outputs.
 
 **Order:** try a Roli Block straight through, then the inputs, the choice of the channels, and the conversion for ordinary synthesizers.
+
+## CV and gate
+Modular synthesizers speak in voltages. A **CV** is a voltage that varies, often a pitch at 1 V per octave; some older Korg and Yamaha instruments use Hz per volt instead. A **gate** is on as long as the key is held, and a **trigger** is a short pulse. One CV and one gate carry one note at a time.
+
+This is a direction, from a study of December 2026. The circuits below are drawn, but nobody has built, simulated or measured them. In a patch, a gate is an `on_off`, and a CV a `unipolar` or a `bipolar`.
+
+### The circuits
+They are independent: build one or both. **MidiWeaver does not support them yet**: their connection guides come with the support.
+
+| | CV input | Gate input |
+|---|---|---|
+| Accepts | 0 to 5 V | 5 to 10 V |
+| Gives | 0 to 3.21 V, on channel 7 of an MCP3008 | GPIO27 (pin 13), low while the gate is on |
+| Schematic | [KiCad](../hardware/cv-input.kicad_sch), [PDF](../hardware/cv-input.pdf) | [KiCad](../hardware/gate-input.kicad_sch), [PDF](../hardware/gate-input.pdf) |
+| Breadboard | [SVG](../hardware/cv-input-breadboard.svg) | [SVG](../hardware/gate-input-breadboard.svg) |
+
+**CV.** R5 and R6 divide the voltage: 5 V × 180 / (100 + 180) = 3.21 V. D2 and D3 limit what is above 3.3 V or below 0 V. One half of the MCP6002 follows the voltage, so that the MCP3008 does not disturb it. The other half is not used.
+
+**Gate.** Q1 connects GPIO27 to ground while the gate is on, from about 1 V by calculation. D4 protects it from negative voltages.
+
+| Part | Reference | Colours (5 %) |
+|---|---|---|
+| U1 | MCP3008-I/P, DIP-16 | |
+| U4 | MCP6002-I/P, DIP-8 | |
+| Q1 | 2N3904, TO-92 | |
+| D2, D3 | BAT85 | |
+| D4 | 1N4148 | |
+| R5, R9 | 100 kΩ | brown, black, yellow, gold |
+| R6 | 180 kΩ | brown, grey, yellow, gold |
+| R7 | 1 kΩ | brown, black, red, gold |
+| R8 | 47 kΩ | yellow, violet, orange, gold |
+| R10 | 10 kΩ | brown, black, orange, gold |
+| C1, C4 | 100 nF, ceramic | |
+| J4, J5 | 3.5 mm mono sockets | |
+
+### In the engine
+**What should already work**, from reading the code:
+- The gate circuit looks like a switch to ground, so an input of type `switch` reads it. A change is reported at once. The next one waits for `debounce_ms`, 10 ms by default, which makes a trigger longer; a gate does not bounce, so it can be 0.
+- An input of type `adc` reads the CV as a `unipolar`, for a CC or a parameter.
+
+**What is missing:**
+- **The scale.** 5 V gives 0.97, not 1. The voltages of 0 and of 1 must be settings, and also correct the tolerance of the parts.
+- **Notes.** A node must turn a pitch into a note, *0 V note* + 12 × volts, and the rest into a pitch bend. It needs the note of 0 V, and what to do when the pitch changes while the gate is on: bend, or start a new note.
+- **The order of the two.** A gate can arrive before the new pitch is read, because the MCP3008 is read every 2 ms. The note must wait for a reading made after the gate, about 1 ms later. This delay is to be measured.
+
+In the other direction, a gate would be a note on and off, and other CVs the velocity, a CC or the aftertouch. No output circuit has been studied. Sharing several notes between several outputs is the work of [`distribute`](#ideas-for-nodes).
+
+### Limits and open points
+- **Precision.** One step of the MCP3008 is about 5 mV at the input, or 6 cents. The default `deadband` of 4 steps is then 24 cents: too much for a pitch. The MCP3208, with 12 bits, would give steps of 1.5 cents.
+- **Errors to measure:** the leakage of D2 and D3 through R5 and R6, and the output of the MCP6002, which does not quite reach 0 V.
+- **Range.** Neither negative voltages nor 0 to 8 V: they need another divider, or a stage that shifts the voltage.
+- **Channel 7** is also the last potentiometer of the [MCP3008 guide](hardware/mcp3008.md): one or the other.
+- **Pulses.** A clock of pulses could set the tempo. Nothing is designed.
+
+**Order:** check the schematics in KiCad (ERC), build them on a breadboard, and measure the outputs before connecting them to the MCP3008 or to GPIO27, also with too high a voltage. Then the gate, the CV as a value, and the pitch.
 
 ## Open questions
 - **14-bit CCs.** MIDI pairs each CC from 0 to 31 with the one 32 numbers higher, which adds 7 bits of precision. Nothing is decided: neither whether to support them, nor how. Many devices use CCs 33 to 63 for other settings, so a pair can never be assumed. In the engine these values are already a single number from 0 to 1, so only the inputs and the outputs would change. The bank, CC 0 and 32, is a separate case that is already handled: it is a number, and needs both parts.
