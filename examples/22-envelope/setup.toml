@@ -1,0 +1,17 @@
+# The volume comes back in time with the drum machine. Without `from`, the tempo
+# is always `tempo`.
+[clock]
+from = "drums"
+tempo = "120bpm"
+
+# Each key opens the filter, more or less according to the knob.
+[[routes]]
+use = "sweep"
+inputs = { keys = "keyboard", depth = "depth_knob" }
+outputs = { out = "synth" }
+
+# Each hit of the bass drum lowers the volume for a moment.
+[[routes]]
+use = "pump"
+inputs = { kick = "kick" }
+outputs = { out = "synth" }

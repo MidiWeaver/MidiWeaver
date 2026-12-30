@@ -334,3 +334,8 @@ fn hold() {
 fn rhythms() {
     run("rhythms.toml");
 }
+
+#[test]
+fn envelope() {
+    run("envelope.toml");
+}

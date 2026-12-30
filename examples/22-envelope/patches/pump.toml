@@ -1,0 +1,17 @@
+# Lowers the volume at each hit, then lets it come back: the "sidechain" effect of
+# dance music.
+[inputs]
+kick = "on_off"
+
+[outputs]
+out = "midi"
+
+# `one_shot`: a drum hit is too short to wait for its end.
+[[flows]]
+from = "kick"
+through = [
+  { node = "envelope", decay = "1/8", sustain = 0, one_shot = true },
+  { node = "range", out = [1, 0.3] },
+  { node = "to_cc", cc = 7, channel = 1 },
+]
+to = "out"

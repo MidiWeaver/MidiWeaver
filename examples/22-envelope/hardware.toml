@@ -1,0 +1,31 @@
+[inputs.keyboard]
+type = "midi"
+device = "KeyStep"
+
+[inputs.controller]
+type = "midi"
+device = "nanoKONTROL"
+
+# It also gives the tempo. Turn on its MIDI clock.
+[inputs.drums]
+type = "midi"
+device = "BeatStep"
+
+# To see the channel and CC numbers your controller sends:
+# midiweaver monitor
+[inputs.depth_knob]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 16
+
+# The bass drum. Many drum machines use this note.
+[inputs.kick]
+type = "note"
+source = "drums"
+channel = 10
+note = 36
+
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"
