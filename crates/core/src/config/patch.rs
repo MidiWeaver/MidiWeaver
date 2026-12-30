@@ -25,7 +25,7 @@ pub(super) struct Patch {
     pub inputs: BTreeMap<String, Port>,
     pub outputs: BTreeMap<String, Port>,
     pub params: BTreeMap<String, Param>,
-    /// Never `midi` nor optional.
+    /// Never optional.
     pub signals: BTreeMap<String, Port>,
     flows: Vec<RawFlow>,
 }
@@ -57,9 +57,6 @@ impl PortType {
         Self::OnOff,
         Self::Selector,
     ];
-
-    /// Those of a value, which a calculation can wait for.
-    const VALUES: [Self; 4] = [Self::Unipolar, Self::Bipolar, Self::OnOff, Self::Selector];
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -213,7 +210,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Patch> {
 
     let inputs = ports("input", &PortType::ALL, raw.inputs, problems);
     let outputs = ports("output", &[PortType::Midi], raw.outputs, problems);
-    let signals = ports(SIGNAL, &PortType::VALUES, raw.signals, problems);
+    let signals = ports(SIGNAL, &PortType::ALL, raw.signals, problems);
     for (name, span) in &declared[3].1 {
         for (what, ports) in [("an input", &inputs), ("an output", &outputs)] {
             if ports.contains_key(name) {
@@ -521,8 +518,10 @@ impl Patch {
                 (Node::Delay { .. } | Node::Arpeggiator(_), Target::Param(_)) => {
                     Some("cannot be used in a flow that sets a parameter")
                 }
-                (Node::Delay { .. } | Node::Arpeggiator(_), Target::Signal(_)) => {
-                    Some("cannot be used in a flow that goes to a signal")
+                (Node::Delay { .. } | Node::Arpeggiator(_), Target::Signal(name))
+                    if self.signals[name].kind != PortType::Midi =>
+                {
+                    Some("cannot be used in a flow that goes to a signal, unless this is `midi`")
                 }
                 (Node::Delay { .. }, _) if enveloped => {
                     Some("must come before `envelope`: it then delays the whole movement")
@@ -573,6 +572,9 @@ impl Patch {
             let reason = match self.target(flow) {
                 Target::Output(to) => format!(
                     "output `{to}` expects MIDI but receives {types}: add a node such as `to_cc` or `to_note`"
+                ),
+                Target::Signal(name) if self.signals[name].kind == PortType::Midi => format!(
+                    "signal `{name}` expects MIDI but receives {types}: add a node such as `to_cc` or `to_note`"
                 ),
                 to => format!("{to} expects {expected} but receives {types}"),
             };

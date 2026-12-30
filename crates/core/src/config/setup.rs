@@ -21,8 +21,8 @@ use crate::value::{self, Time};
 pub struct Setup {
     /// In the order they run.
     pub flows: Vec<Flow>,
-    /// Those that set a variable instead of sending. They run before `flows`,
-    /// each after those that set what it reads.
+    /// Those that set a variable instead of sending, each after those that set
+    /// what it reads.
     pub setters: Vec<Setter>,
     /// What `setters` set.
     pub variables: Vec<Variable>,
@@ -65,6 +65,20 @@ pub struct TempoControl {
     pub from: String,
     /// The durations of a beat at both ends of its travel.
     pub out: [Duration; 2],
+}
+
+impl Setup {
+    /// The flows that end with messages: those that send, and those that go to a
+    /// `midi` signal.
+    pub(super) fn with_messages(&self) -> impl Iterator<Item = &Flow> {
+        let to_signal = self
+            .setters
+            .iter()
+            .filter(|setter| self.variables[setter.variable] == Variable::Midi);
+        self.flows
+            .iter()
+            .chain(to_signal.map(|setter| &setter.flow))
+    }
 }
 
 impl Clock {
@@ -155,6 +169,8 @@ pub enum Variable {
     /// A signal, which has no value before a flow gives it one. This one only
     /// says its type.
     Signal(value::Value),
+    /// A signal that carries messages, and has no value.
+    Midi,
 }
 
 /// What a flow or a setting follows.
@@ -751,7 +767,10 @@ fn route(
             Target::Param(param) => patch.params[param]
                 .start(&values[param])
                 .map(Variable::Param),
-            Target::Signal(signal) => patch.signals[signal].kind.rest().map(Variable::Signal),
+            Target::Signal(signal) => {
+                let rest = patch.signals[signal].kind.rest();
+                Some(rest.map_or(Variable::Midi, Variable::Signal))
+            }
         };
         if has_source
             && !set.contains_key(&flow.to)

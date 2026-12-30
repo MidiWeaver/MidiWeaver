@@ -69,13 +69,19 @@ struct Flows {
     /// The active scene.
     scene: Option<usize>,
     triggers: Vec<Trigger>,
+    /// Those that send, after those that go to a `midi` signal.
     list: Vec<Flow>,
-    /// The flows that set a variable. They run before those of `list`.
+    /// The flows that set a value. They run before those of `list`.
     setters: Vec<Flow>,
     variables: Variables,
     /// The selectors and variables that the event being handled changes.
     changed: Vec<(PortId, Event<'static>)>,
     settings: Vec<Settings>,
+    /// How many outputs there are. The ids that follow are those of `relays`.
+    outputs: usize,
+    relays: Vec<Relay>,
+    /// What `relays` have to pass on.
+    passing: Vec<(PortId, Message)>,
     tracker: Tracker,
     agenda: Agenda,
     arpeggiators: Vec<Arpeggiator>,
@@ -105,6 +111,9 @@ pub struct Waiting {
     pub value: u8,
 }
 
+/// Room for the messages that the signals pass on at once.
+const PASSING: usize = 1024;
+
 /// What an output receives when a scene starts, or when it is connected.
 #[derive(Debug)]
 struct Settings {
@@ -112,6 +121,16 @@ struct Settings {
     scene: Option<usize>,
     to: PortId,
     messages: Vec<Message>,
+}
+
+/// A `midi` signal: an output for the flows that go to it, and a device for those
+/// that read it.
+#[derive(Debug)]
+struct Relay {
+    /// The id of this device.
+    port: PortId,
+    /// It passes nothing on for now: those that read it already know.
+    muted: bool,
 }
 
 /// The parameters and signals that flows set.
@@ -140,6 +159,8 @@ impl Variable {
         let (value, is_signal) = match variable {
             config::Variable::Param(value) => (value, false),
             config::Variable::Signal(value) => (value, true),
+            // It never has any.
+            config::Variable::Midi => (Value::OnOff(false), true),
         };
         Self {
             value,
@@ -492,6 +513,7 @@ impl Router {
                 config::Variable::Param(value) | config::Variable::Signal(value) => {
                     matches!(value, Value::Number(_) | Value::Bipolar(_))
                 }
+                config::Variable::Midi => false,
             };
             let combined = flow.through.iter().any(Node::is_combined)
                 || matches!(flow.from, Some(Control::Variable(from)) if is_number(from));
@@ -529,8 +551,19 @@ impl Router {
             let to = outputs.iter().position(|n| *n == flow.to).map(PortId)?;
             new_flow(flow, to)
         });
-        let mut list: Vec<Flow> = list.collect();
-        let setters = config.setup.setters.iter().filter_map(|setter| {
+        let list: Vec<Flow> = list.collect();
+        let variables = &config.setup.variables;
+        let is_midi = |variable: &usize| variables[*variable] == config::Variable::Midi;
+        let relays: Vec<usize> = (0..variables.len()).filter(is_midi).collect();
+        // First, so that what they give at an instant reaches the others in time.
+        let feeders = config.setup.setters.iter().filter_map(|setter| {
+            let relay = relays.iter().position(|place| *place == setter.variable)?;
+            new_flow(&setter.flow, PortId(outputs.len() + relay))
+        });
+        let mut list: Vec<Flow> = feeders.chain(list).collect();
+        let setters = config.setup.setters.iter();
+        let setters = setters.filter(|setter| !is_midi(&setter.variable));
+        let setters = setters.filter_map(|setter| {
             let mut flow = new_flow(&setter.flow, PortId(first_variable + setter.variable))?;
             flow.combined.get_or_insert_default();
             flow.pickup = None;
@@ -617,7 +650,16 @@ impl Router {
                         .collect(),
                 },
                 settings,
-                tracker: Tracker::new(outputs.len()),
+                outputs: outputs.len(),
+                tracker: Tracker::new(outputs.len(), relays.len()),
+                passing: Vec::with_capacity(if relays.is_empty() { 0 } else { PASSING }),
+                relays: relays
+                    .into_iter()
+                    .map(|place| Relay {
+                        port: PortId(first_variable + place),
+                        muted: false,
+                    })
+                    .collect(),
                 agenda: Agenda::new(),
                 notes: Vec::with_capacity(if arpeggiators.is_empty() { 0 } else { NOTES }),
                 arpeggiators,
@@ -626,8 +668,8 @@ impl Router {
                 tempo,
                 tempo_control,
                 play,
-                served: Vec::with_capacity(outputs.len()),
-                waiting: Vec::with_capacity(config.setup.flows.len()),
+                served: Vec::with_capacity(outputs.len() + variables.len()),
+                waiting: Vec::with_capacity(config.setup.flows.len() + config.setup.setters.len()),
             },
             inputs,
             outputs,
@@ -687,16 +729,6 @@ impl Router {
             }
             _ => message,
         };
-        let key = match *message {
-            Message::NoteOn { channel, note, .. } | Message::NoteOff { channel, note, .. } => {
-                (channel, note)
-            }
-            // Tells apart the pedals and buttons of one device.
-            Message::ControlChange {
-                channel, number, ..
-            } => (channel, number),
-            _ => (message.channel().unwrap_or(0), 0),
-        };
         let now = self.flows.agenda.now;
         if is_clock(message) && self.flows.tempo.follow(input, message, now) {
             self.flows.send_clock(message, &mut send);
@@ -706,7 +738,7 @@ impl Router {
             }
         }
         self.flows
-            .dispatch(input, key, Event::Midi(message), &mut send);
+            .dispatch(input, key(message), Event::Midi(message), &mut send);
     }
 
     /// A reading of a potentiometer, 0 to 1023.
@@ -853,7 +885,8 @@ impl Router {
                 .send_clock(&Message::RealTime(RealTime::Stop), &mut send);
             self.flows.move_steps(false);
         }
-        self.flows.unplug(input, &mut send);
+        self.flows
+            .relayed(&mut send, |flows, send| flows.unplug(input, send));
     }
 
     /// Releases every note, pitch bend and aftertouch, then resets sustain and
@@ -1720,8 +1753,55 @@ impl Flows {
         self.changed.clear();
     }
 
-    /// Runs the flows that a motion moves through a variable: those that read a
-    /// parameter only take its value.
+    /// Does something, then passes on what the `midi` signals have received from
+    /// it, one message after the other. No signal depends on itself, so there is
+    /// an end.
+    fn relayed(
+        &mut self,
+        send: &mut dyn FnMut(PortId, &Message),
+        action: impl FnOnce(&mut Self, &mut dyn FnMut(PortId, &Message)),
+    ) {
+        if self.relays.is_empty() {
+            return action(self, send);
+        }
+        let outputs = self.outputs;
+        let mut passing = std::mem::take(&mut self.passing);
+        let mut give = |to: PortId, message: &Message| {
+            if to.0 < outputs {
+                send(to, message);
+            } else {
+                passing.push((to, message.clone()));
+            }
+        };
+        action(self, &mut give);
+        let mut next = 0;
+        while let Some((to, message)) = passing.get_mut(next) {
+            next += 1;
+            let to = *to;
+            // What is left in its place is never read.
+            let message = std::mem::replace(message, Message::RealTime(RealTime::Clock));
+            let relay = &self.relays[to.0 - outputs];
+            if relay.muted {
+                continue;
+            }
+            let event = (relay.port, key(&message), Event::Midi(&message));
+            self.update_variables(Some(event), &mut |to, message| {
+                if to.0 < outputs {
+                    send(to, message);
+                } else {
+                    passing.push((to, message.clone()));
+                }
+            });
+        }
+        passing.clear();
+        self.passing = passing;
+        for relay in &mut self.relays {
+            relay.muted = false;
+        }
+    }
+
+    /// Runs the flows that a motion or a signal moves: those that read a parameter
+    /// only take its value.
     fn update_variables(
         &mut self,
         event: Option<(PortId, (u8, u8), Event<'_>)>,
@@ -1729,7 +1809,7 @@ impl Flows {
     ) {
         let known = self.changed.len();
         self.set_variables(known, event);
-        self.run(known, None, send);
+        self.run(known, event, send);
         self.changed.truncate(known);
     }
 
@@ -1754,8 +1834,17 @@ impl Flows {
         }
     }
 
-    /// The signals that `input` moved last hold nothing any more.
+    /// The signals that `input` moved last hold nothing any more, nor do those
+    /// whose messages all come from it. The others receive the releases.
     fn unplug_signals(&mut self, input: PortId, send: &mut dyn FnMut(PortId, &Message)) {
+        for index in 0..self.relays.len() {
+            let to = PortId(self.outputs + index);
+            let mut feeders = self.list.iter().filter(|flow| flow.to == to).peekable();
+            if feeders.peek().is_some() && feeders.all(|flow| flow.origin.device == input) {
+                self.relays[index].muted = true;
+                self.unplug(self.relays[index].port, send);
+            }
+        }
         for index in 0..self.variables.list.len() {
             let variable = &mut self.variables.list[index];
             let port = PortId(self.variables.first + index);
@@ -1839,6 +1928,21 @@ impl Flows {
     }
 
     fn panic(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
+        self.relayed(send, Self::rest);
+        self.agenda.clear();
+        self.arpeggiators.iter_mut().for_each(Arpeggiator::clear);
+        self.relayed(send, |flows, send| {
+            // The outputs of the flows that read them are reset too.
+            for relay in &mut flows.relays {
+                relay.muted = true;
+            }
+            flows.tracker.panic(send);
+        });
+        self.list.iter_mut().for_each(Flow::rest);
+    }
+
+    /// Puts every motion back to 0.
+    fn rest(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
         for index in 0..self.motions.len() {
             self.motions[index].clear();
             self.stop_motion(index, send);
@@ -1848,10 +1952,6 @@ impl Flows {
             motion.halt();
         }
         self.settle(send);
-        self.agenda.clear();
-        self.arpeggiators.iter_mut().for_each(Arpeggiator::clear);
-        self.tracker.panic(send);
-        self.list.iter_mut().for_each(Flow::rest);
     }
 
     fn send_clock(&self, message: &Message, send: &mut dyn FnMut(PortId, &Message)) {
@@ -1897,6 +1997,46 @@ impl Flows {
         }
     }
 
+    /// Stops the motions of the active scene, and wakes those of the `selected`
+    /// one.
+    fn leave_scene(&mut self, selected: Option<usize>, send: &mut dyn FnMut(PortId, &Message)) {
+        for index in 0..self.motions.len() {
+            let motion = &mut self.motions[index];
+            let scene = self.list[motion.flow].scene;
+            if scene.is_some() && scene == selected {
+                motion.wake();
+                // The settings of another scene may have changed it.
+                let reader = &mut self.list[motion.reader];
+                reader.combined.iter_mut().for_each(|c| c.last = None);
+            } else if scene.is_some() {
+                motion.sleep();
+                self.stop_motion(index, send);
+            }
+        }
+        // The settings of another scene may have changed what these send.
+        let variables = &self.variables;
+        for flow in &mut self.list {
+            if flow.scene.is_some() && flow.scene == selected && flow.reads_motion(variables) {
+                flow.combined.iter_mut().for_each(|c| c.last = None);
+            }
+        }
+        let setters = &self.setters;
+        let scene = |motion: &Motion| setters[motion.flow].scene;
+        for motion in &mut self.setter_motions {
+            if scene(motion).is_some() && scene(motion) != selected {
+                motion.sleep();
+                motion.halt();
+            }
+        }
+        self.settle(send);
+        let setters = &self.setters;
+        for motion in &mut self.setter_motions {
+            if selected.is_some() && setters[motion.flow].scene == selected {
+                motion.wake();
+            }
+        }
+    }
+
     fn dispatch(
         &mut self,
         input: PortId,
@@ -1904,6 +2044,12 @@ impl Flows {
         event: Event<'_>,
         send: &mut dyn FnMut(PortId, &Message),
     ) {
+        self.waiting.clear();
+        self.served.clear();
+        // These outputs receive no other clock.
+        if matches!(event, Event::Midi(message) if is_clock(message)) {
+            self.served.extend_from_slice(&self.tempo.to);
+        }
         self.read_selectors(input, event);
         let mut selected = None;
         for trigger in &mut self.triggers {
@@ -1924,51 +2070,16 @@ impl Flows {
                     }
                 }
                 // Before the settings of the new scene, which have the last word.
-                for index in 0..self.motions.len() {
-                    let motion = &mut self.motions[index];
-                    let scene = self.list[motion.flow].scene;
-                    if scene.is_some() && scene == selected {
-                        motion.wake();
-                        // The settings of another scene may have changed it.
-                        let reader = &mut self.list[motion.reader];
-                        reader.combined.iter_mut().for_each(|c| c.last = None);
-                    } else if scene.is_some() {
-                        motion.sleep();
-                        self.stop_motion(index, send);
-                    }
-                }
-                // The settings of another scene may have changed what these send.
-                let variables = &self.variables;
-                for flow in &mut self.list {
-                    if flow.scene.is_some()
-                        && flow.scene == selected
-                        && flow.reads_motion(variables)
-                    {
-                        flow.combined.iter_mut().for_each(|c| c.last = None);
-                    }
-                }
-                let setters = &self.setters;
-                let scene = |motion: &Motion| setters[motion.flow].scene;
-                for motion in &mut self.setter_motions {
-                    if scene(motion).is_some() && scene(motion) != selected {
-                        motion.sleep();
-                        motion.halt();
-                    }
-                }
-                self.settle(send);
-                let setters = &self.setters;
-                for motion in &mut self.setter_motions {
-                    if selected.is_some() && setters[motion.flow].scene == selected {
-                        motion.wake();
-                    }
-                }
+                self.relayed(send, |flows, send| flows.leave_scene(selected, send));
             }
             self.scene = selected;
             self.send_settings(|settings| settings.scene == selected, send);
         }
         self.control_clock(input, event, send);
         self.set_variables(0, Some((input, key, event)));
-        self.run(0, Some((input, key, event)), send);
+        self.relayed(send, |flows, send| {
+            flows.run(0, Some((input, key, event)), send);
+        });
         // A `delay` of 0 holds nothing back.
         self.resume(send);
     }
@@ -1989,16 +2100,7 @@ impl Flows {
         let arpeggiators = &mut self.arpeggiators;
         let motions = &mut self.motions;
         let beat = self.tempo.beat;
-        let served = &mut self.served;
-        served.clear();
-        // These outputs receive no other clock.
-        if matches!(event, Some((_, _, Event::Midi(message))) if is_clock(message)) {
-            served.extend_from_slice(&self.tempo.to);
-        }
-        let waiting = &mut self.waiting;
-        if event.is_some() {
-            waiting.clear();
-        }
+        let (served, waiting) = (&mut self.served, &mut self.waiting);
         // A key or pedal pressed in another scene is released there only.
         let elsewhere = |source: Source| {
             let is_from = event
@@ -2146,13 +2248,16 @@ impl Flows {
         loop {
             for index in 0..self.arpeggiators.len() {
                 if let Some(ended) = self.arpeggiators[index].end(self.agenda.now) {
-                    self.end_step(index, ended, send);
+                    self.relayed(send, |flows, send| flows.end_step(index, ended, send));
                 }
             }
-            let moved = self.move_setters(send)
-                || self.leave_delay(send)
-                || self.play_step(send)
-                || self.move_motion(send);
+            let mut moved = false;
+            self.relayed(send, |flows, send| {
+                moved = flows.move_setters(send)
+                    || flows.leave_delay(send)
+                    || flows.play_step(send)
+                    || flows.move_motion(send);
+            });
             if !moved {
                 return;
             }
@@ -2721,6 +2826,20 @@ fn calculate(through: &[Node], first: Option<Value>, give: &mut dyn FnMut(Signal
             None if *operation == Operation::Diff => return,
             None => {}
         }
+    }
+}
+
+/// What tells apart the keys, pedals and buttons of one device: the channel, and
+/// the note or controller number.
+fn key(message: &Message) -> (u8, u8) {
+    match *message {
+        Message::NoteOn { channel, note, .. } | Message::NoteOff { channel, note, .. } => {
+            (channel, note)
+        }
+        Message::ControlChange {
+            channel, number, ..
+        } => (channel, number),
+        _ => (message.channel().unwrap_or(0), 0),
     }
 }
 

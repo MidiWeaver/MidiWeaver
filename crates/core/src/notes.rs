@@ -61,6 +61,8 @@ impl Spring {
 
 #[derive(Debug)]
 pub(crate) struct Tracker {
+    /// From this one, the outputs are signals of the patches.
+    signals: usize,
     /// In the order the notes started.
     notes: Vec<(Target, Source)>,
     /// How many note ons each sounding note received.
@@ -101,8 +103,11 @@ impl Controllers {
 }
 
 impl Tracker {
-    pub fn new(outputs: usize) -> Self {
+    /// The signals come after the outputs.
+    pub fn new(outputs: usize, signals: usize) -> Self {
+        let (signals, outputs) = (outputs, outputs + signals);
         Self {
+            signals,
             // Large enough not to grow while playing.
             notes: Vec::with_capacity(1024),
             strikes: Vec::with_capacity(1024),
@@ -287,10 +292,12 @@ impl Tracker {
     }
 
     /// Sends as many note offs as there were note ons: a synthesizer may have
-    /// started a voice for each.
+    /// started a voice for each. Behind a signal, the flows that read it do this.
     fn silence(&mut self, target: Target, velocity: u8, send: &mut dyn FnMut(PortId, &Message)) {
         if let Some(i) = self.strikes.iter().position(|(t, _)| *t == target) {
-            for _ in 0..self.strikes.swap_remove(i).1 {
+            let strikes = self.strikes.swap_remove(i).1;
+            let is_signal = target.output.index() >= self.signals;
+            for _ in 0..if is_signal { 1 } else { strikes } {
                 send(target.output, &note_off(target, velocity));
             }
         }
