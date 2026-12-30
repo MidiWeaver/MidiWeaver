@@ -70,6 +70,11 @@ pub const fn state(closed: bool) -> &'static str {
     if closed { "on" } else { "off" }
 }
 
+/// The movement of an encoder, for people.
+pub const fn direction(clicks: i16) -> &'static str {
+    if clicks > 0 { "right" } else { "left" }
+}
+
 /// Watches the inputs of `hardware.toml` until Ctrl-C, or for `limit`.
 pub fn folder(dir: &Path, limit: Option<Duration>) -> ExitCode {
     let Some(mut config) = crate::report(midiweaver_core::config::load_hardware(dir)) else {
@@ -119,6 +124,8 @@ enum Watched {
     Control,
     Pot(Movement, Noise),
     Switch(Contact),
+    /// The clicks to the right and to the left.
+    Encoder([usize; 2]),
 }
 
 impl Monitor {
@@ -151,6 +158,7 @@ impl Monitor {
                     Noise::default(),
                 ),
                 Input::Switch { debounce_ms, .. } => Watched::Switch(Contact::new(*debounce_ms)),
+                Input::Encoder { .. } => Watched::Encoder([0, 0]),
             };
             (name.clone(), watched)
         });
@@ -175,9 +183,10 @@ impl Monitor {
     /// The line to print, if this event is worth one.
     fn handle(&mut self, event: &Event, now: Duration) -> Option<String> {
         let (input, width) = match event {
-            Event::Midi(input, _) | Event::Adc(input, _) | Event::Switch(input, _) => {
-                (input.index(), self.width)
-            }
+            Event::Midi(input, _)
+            | Event::Adc(input, _)
+            | Event::Switch(input, _)
+            | Event::Turn(input, _) => (input.index(), self.width),
             _ => return None,
         };
         let (name, watched) = &mut self.inputs[input];
@@ -199,12 +208,16 @@ impl Monitor {
                 contact.change(now);
                 state(*closed).into()
             }
+            (Watched::Encoder(counts), Event::Turn(_, clicks)) => {
+                counts[usize::from(*clicks < 0)] += 1;
+                direction(*clicks).into()
+            }
             _ => return None,
         };
         Some(format!("{name:width$}  {text}"))
     }
 
-    /// What the potentiometers and the switches showed about their settings.
+    /// What the potentiometers, the switches and the encoders showed about their settings.
     fn summary(&self, now: Duration) -> Vec<String> {
         let inputs = self.inputs.iter();
         inputs
@@ -213,6 +226,9 @@ impl Monitor {
                     Some(format!("{name}: {}", noise.advice(movement.deadband, now)))
                 }
                 Watched::Switch(contact) => Some(format!("{name}: {}", contact.advice())),
+                Watched::Encoder([right, left]) => Some(format!(
+                    "{name}: {right} to the right, {left} to the left; if this is not the number of clicks you made, change clicks_per_pulse"
+                )),
                 _ => None,
             })
             .collect()
@@ -602,6 +618,19 @@ mod tests {
         assert!(clock.shows(&message(&[0xFA]), ms(21)));
         assert!(!clock.shows(&tick, ms(40)));
         assert!(clock.shows(&tick, ms(2000)));
+    }
+
+    #[test]
+    fn the_clicks_of_an_encoder_are_counted() {
+        let config = config("14-wired-encoder");
+        let encoder = Router::new(&config).input("encoder").unwrap();
+        let mut monitor = Monitor::new(&config);
+        let mut line = |clicks| monitor.handle(&Event::Turn(encoder, clicks), ms(0));
+        assert_eq!(line(1).unwrap(), "encoder  right");
+        assert_eq!(line(1).unwrap(), "encoder  right");
+        assert_eq!(line(-1).unwrap(), "encoder  left");
+        let summary = monitor.summary(ms(0));
+        assert!(summary[0].starts_with("encoder: 2 to the right, 1 to the left;"));
     }
 
     #[test]

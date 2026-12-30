@@ -50,6 +50,7 @@ enum Kind {
         deadband: u16,
     },
     Switch(Switch),
+    Encoder,
 }
 
 #[derive(Debug)]
@@ -217,15 +218,19 @@ struct Origin {
 /// That of a selector is the state of its [`Origin`].
 #[derive(Debug)]
 struct Encoder {
-    relative: Relative,
+    /// `None` if it is wired to the Pi.
+    relative: Option<Relative>,
+    /// How many clicks go from one end to the other.
+    steps: u16,
+    bipolar: bool,
     /// 0 to 1, or -1 to 1 if it is bipolar.
     value: f64,
 }
 
 impl Encoder {
-    fn turn(&mut self, clicks: i16, bipolar: bool) {
-        let lowest = if bipolar { -1.0 } else { 0.0 };
-        let step = (1.0 - lowest) / f64::from(self.relative.steps);
+    fn turn(&mut self, clicks: i16) {
+        let lowest = if self.bipolar { -1.0 } else { 0.0 };
+        let step = (1.0 - lowest) / f64::from(self.steps);
         let new = (self.value + f64::from(clicks) * step).clamp(lowest, 1.0);
         // One click never misses the centre, whatever the value it starts from.
         let crosses = clicks.abs() == 1 && self.value * new < 0.0;
@@ -243,6 +248,8 @@ enum Event<'a> {
         deadband: u16,
     },
     Switch(bool),
+    /// The clicks of an encoder wired to the Pi.
+    Turn(i16),
     /// A button of a [`Selector`] was pressed.
     Position(u8),
 }
@@ -261,6 +268,7 @@ impl Router {
                     Input::Adc { deadband, .. } => Kind::Adc {
                         deadband: *deadband,
                     },
+                    Input::Encoder { .. } => Kind::Encoder,
                     Input::Switch { debounce_ms, .. } => {
                         Kind::Switch(Switch::new(Duration::from_millis((*debounce_ms).into())))
                     }
@@ -295,10 +303,21 @@ impl Router {
                     ..
                 }) => {
                     encoder = relative.map(|relative| Encoder {
-                        relative,
+                        relative: Some(relative),
+                        steps: relative.steps,
+                        bipolar: *reads == Reads::Bipolar,
                         value: 0.0,
                     });
                     (source.as_str(), Some((*channel, *message, *reads)))
+                }
+                Some(Input::Encoder { reads, steps, .. }) => {
+                    encoder = Some(Encoder {
+                        relative: None,
+                        steps: *steps,
+                        bipolar: *reads == Reads::Bipolar,
+                        value: 0.0,
+                    });
+                    (name, None)
                 }
                 _ => (name, None),
             };
@@ -534,6 +553,15 @@ impl Router {
             && let Some(closed) = switch.read(closed, now)
         {
             self.switched(input, closed, &mut send);
+        }
+    }
+
+    /// The movement of an encoder wired to the Pi, in clicks: positive to the
+    /// right.
+    pub fn turn(&mut self, input: PortId, clicks: i16, mut send: impl FnMut(PortId, &Message)) {
+        if let Some((_, Kind::Encoder)) = self.inputs.get(input.0) {
+            self.flows
+                .dispatch(input, (0, 0), Event::Turn(clicks), &mut send);
         }
     }
 
@@ -974,7 +1002,10 @@ impl Origin {
     }
 
     const fn is_bipolar(&self) -> bool {
-        matches!(self.control, Some((_, _, Reads::Bipolar)))
+        match &self.encoder {
+            Some(encoder) => encoder.bipolar,
+            None => matches!(self.control, Some((_, _, Reads::Bipolar))),
+        }
     }
 
     /// The value that an encoder starts from.
@@ -994,10 +1025,7 @@ impl Origin {
     }
 
     /// Moves what this encoder controls.
-    fn turn(&mut self, value: u8) -> Option<Signal<'static>> {
-        let bipolar = self.is_bipolar();
-        let encoder = self.encoder.as_mut()?;
-        let clicks = encoder.relative.clicks(value);
+    fn turn(&mut self, clicks: i16) -> Option<Signal<'static>> {
         if clicks == 0 {
             return None;
         }
@@ -1007,8 +1035,9 @@ impl Origin {
             self.state = Some(position);
             return (position != last).then_some(Signal::Position(position));
         }
-        encoder.turn(clicks, bipolar);
-        Some(Signal::numeric(encoder.value, bipolar))
+        let encoder = self.encoder.as_mut()?;
+        encoder.turn(clicks);
+        Some(Signal::numeric(encoder.value, encoder.bipolar))
     }
 
     /// Leaves out the noise of a potentiometer, whose ends stay reachable.
@@ -1029,7 +1058,7 @@ impl Origin {
         moved
     }
 
-    /// Whether an event of the device is a CC of this control.
+    /// Whether an event of the device comes from this encoder.
     fn is_from(&self, event: Event<'_>) -> bool {
         matches!(
             (event, self.control),
@@ -1037,7 +1066,7 @@ impl Origin {
                 Event::Midi(Message::ControlChange { channel, number, .. }),
                 Some((own, ControlMessage::Cc(n), _)),
             ) if *channel == own && *number == n
-        )
+        ) || matches!(event, Event::Turn(_))
     }
 
     /// What an event of the device gives, if anything.
@@ -1052,10 +1081,9 @@ impl Origin {
                     (ControlMessage::Cc(n), Message::ControlChange { number, value, .. })
                         if n == *number =>
                     {
-                        if self.encoder.is_some() {
-                            self.turn(*value)
-                        } else {
-                            self.read(reads, *value)
+                        match self.encoder.as_ref().and_then(|encoder| encoder.relative) {
+                            Some(relative) => self.turn(relative.clicks(*value)),
+                            None => self.read(reads, *value),
                         }
                     }
                     (ControlMessage::Aftertouch, Message::ChannelPressure { value, .. }) => {
@@ -1098,6 +1126,7 @@ impl Origin {
                 }
             },
             (Event::Switch(closed), _) => Some(Signal::OnOff(closed)),
+            (Event::Turn(clicks), _) => self.turn(clicks),
             (Event::Position(position), _) => (position < self.positions?
                 && self.changed(position))
             .then_some(Signal::Position(position)),

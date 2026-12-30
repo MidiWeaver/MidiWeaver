@@ -47,6 +47,18 @@ source = "desk"
 channel = 1
 cc = 31
 as = "on_off"
+[inputs.wired]
+type = "encoder"
+pins = ["GPIO5", "GPIO6"]
+[inputs.wired_pan]
+type = "encoder"
+pins = ["GPIO12", "GPIO13"]
+as = "bipolar"
+steps = 4
+[inputs.wired_choice]
+type = "encoder"
+pins = ["GPIO22", "GPIO23"]
+as = "selector"
 [outputs]
 synth = { type = "midi", device = "b" }
 "#;
@@ -261,6 +273,38 @@ fn it_only_moves_the_active_scene_and_starts_from_it() {
     assert_eq!(velocity(&mut router), 85);
     turn(&mut router, CHOICE, LEFT);
     assert_eq!(router.scene(), Some(2));
+}
+
+#[test]
+fn a_wired_encoder_works_in_the_same_way() {
+    let wired = |router: &mut Router, name: &str, clicks| {
+        let mut sent = Vec::new();
+        let input = router.input(name).unwrap();
+        router.turn(input, clicks, |_, message| sent.push(bytes(message)));
+        sent
+    };
+    let setup = to_cc("wired") + &to_cc("other") + &route("wired_choice", "test");
+    let programs = patch(
+        "{ type = \"selector\", positions = 3 }",
+        "{ node = \"to_program\", channel = 1 }",
+    );
+    let mut router = router("wired", &setup, &programs);
+    assert_eq!(turn(&mut router, OTHER, 100), cutoff(100));
+    assert_eq!(wired(&mut router, "wired", 1), cutoff(102));
+    assert_eq!(wired(&mut router, "wired", -1), cutoff(100));
+    assert_eq!(wired(&mut router, "wired", 0), NOTHING);
+    assert_eq!(wired(&mut router, "wired_choice", 1), [[0xC0, 1]]);
+    assert_eq!(wired(&mut router, "wired_choice", 5), [[0xC0, 2]]);
+    assert_eq!(wired(&mut router, "wired_choice", 1), NOTHING);
+    // Not an encoder wired to the Pi.
+    assert_eq!(wired(&mut router, "enc", 1), NOTHING);
+
+    let pan = patch("\"bipolar\"", "{ node = \"to_cc\", cc = 74, channel = 1 }");
+    let config = load("wired_pan", HARDWARE, &route("wired_pan", "test"), &pan).unwrap();
+    let mut router = Router::new(&config);
+    // From the centre, with 4 steps.
+    assert_eq!(wired(&mut router, "wired_pan", -1), cutoff(32));
+    assert_eq!(wired(&mut router, "wired_pan", 1), cutoff(64));
 }
 
 #[test]

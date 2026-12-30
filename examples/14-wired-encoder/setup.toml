@@ -1,0 +1,17 @@
+# The encoder starts from the last value sent, so this is its first value.
+[[send]]
+to = "synth"
+channel = 1
+cc = { 74 = 0.3 }
+
+[[routes]]
+from = "encoder"
+use = "to_cc"
+params = { cc = 74, channel = 1 }   # filter cutoff
+to = "synth"
+
+[[routes]]
+from = "push"
+use = "to_note"
+params = { note = 36, channel = 10 }
+to = "synth"

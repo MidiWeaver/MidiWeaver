@@ -9,16 +9,16 @@ use std::time::{Duration, Instant};
 use midiweaver_core::config::Config;
 use midiweaver_core::router::{PortId, Router, Waiting};
 use midiweaver_io::midi::Alsa;
-use midiweaver_io::{expander, spi};
+use midiweaver_io::{expander, gpio, spi};
 use signal_hook::consts::{SIGINT, SIGTERM, SIGUSR1};
 use signal_hook::iterator::Signals;
 
+use crate::contacts::{self, Watch};
 use crate::devices::{Devices, Notice};
 use crate::engine::{Engine, Event, Log};
-use crate::monitor::{Clock, Movement, reading, state};
+use crate::monitor::{Clock, Movement, direction, reading, state};
 use crate::pots::Pots;
 use crate::state::State;
-use crate::switches;
 
 /// How often plugged and unplugged devices are looked for, and the active scene
 /// is saved.
@@ -86,7 +86,13 @@ pub fn drive(
     let router = Router::new(config);
     let (events, received) = mpsc::channel();
     let mut pots = Pots::new(config, &router, spi::open)?;
-    let mut chips = switches::open(config, &router, expander::open, expander::open_interrupt)?;
+    let mut watched: Vec<Box<dyn Watch>> = Vec::new();
+    if let Some(direct) = contacts::open_direct(config, &router, gpio::open_contacts)? {
+        watched.push(Box::new(direct));
+    }
+    for chip in contacts::open_chips(config, &router, expander::open, gpio::open_interrupt)? {
+        watched.push(Box::new(chip));
+    }
 
     let mut devices = Devices::new(alsa, config, &router, events.clone());
     let notices = devices.scan();
@@ -97,16 +103,16 @@ pub fn drive(
 
     // Switches that are closed at startup send nothing.
     let mut closed = Vec::new();
-    for chip in &mut chips {
-        closed.extend(chip.start()?);
+    for contacts in &mut watched {
+        closed.extend(contacts.start()?);
     }
     let consumer = thread::spawn(move || consume(router, closed, received));
-    // These threads mostly sleep on their interrupt, and end with the process.
-    for mut chip in chips {
+    // These threads mostly sleep until a change, and end with the process.
+    for mut contacts in watched {
         let changes = events.clone();
         thread::spawn(move || {
             loop {
-                if let Some(problem) = chip.watch(&changes) {
+                if let Some(problem) = contacts.watch(&changes) {
                     eprintln!("{problem}");
                 }
             }
@@ -238,6 +244,9 @@ impl Names {
             Log::Switched(id, closed) => {
                 format!("in  {}: {}", self.inputs[id.index()].0, state(closed))
             }
+            Log::Turned(id, clicks) => {
+                format!("in  {}: {}", self.inputs[id.index()].0, direction(clicks))
+            }
             Log::Sent(id, message) => {
                 let (name, clock) = &mut self.outputs[id.index()];
                 if !clock.shows(&message, now) {
@@ -301,6 +310,7 @@ mod tests {
         // Noise, below the deadband.
         assert_eq!(line(Log::Read(pot, 514)), None);
         assert_eq!(line(Log::Switched(button, true)), ok("in  button: on"));
+        assert_eq!(line(Log::Turned(button, 1)), ok("in  button: right"));
         let cc = Message::parse(&[0xB0, 91, 64]).unwrap();
         assert_eq!(
             line(Log::Sent(synth, cc)),

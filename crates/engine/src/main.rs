@@ -1,5 +1,6 @@
 //! The `midiweaver` binary.
 
+mod contacts;
 mod devices;
 mod engine;
 mod latency;
@@ -9,7 +10,6 @@ mod pots;
 mod run;
 mod send;
 mod state;
-mod switches;
 #[cfg(test)]
 mod test_support;
 mod tools;
