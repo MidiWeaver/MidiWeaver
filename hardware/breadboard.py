@@ -36,6 +36,24 @@ BLUE, GREEN, ORANGE, PURPLE, TEAL, BROWN = (
     "#1f6fd6", "#2e9e44", "#e8820c", "#8a3ffc", "#0d9aa5", "#8d5a2b",
 )  # fmt: skip
 
+# The colour code of resistors: the digits 0 to 9, then gold.
+BANDS = {
+    "black": "#111111", "brown": "#7b4a21", "red": "#d62828", "orange": "#f07f13", "yellow": "#f4d11f",
+    "green": "#2e9e44", "blue": "#1f6fd6", "violet": "#8a3ffc", "grey": "#8b9096", "white": "#ffffff",
+    "gold": "#b8901c",
+}  # fmt: skip
+
+
+def bands(label):
+    """The four bands of a 5 % resistor, from a label such as `220 Ω, 0.25 W`."""
+    number, unit = label.split(",")[0].split()
+    ohms = int(number) * {"Ω": 1, "kΩ": 1000}[unit]
+    digits = str(ohms)
+    if ohms < 10 or digits[2:].strip("0"):
+        sys.exit(f"{label}: not a value of two digits and zeros")
+    colors = list(BANDS)
+    return [colors[int(digits[0])], colors[int(digits[1])], colors[len(digits) - 2], "gold"]
+
 
 def column(col):
     return LEFT + STEP * col
@@ -136,7 +154,7 @@ class Board:
             self.text(middle, y + 3.5, ref, 9, weight="bold")
         else:
             width = abs(x2 - x1) - 24
-            fill, ink = ("#d9b98a", "#222") if kind == "resistor" else ("#c4553a", "#fff")
+            fill, ink = ("#ead7b0", "#222") if kind == "resistor" else ("#c4553a", "#fff")
             self.above.append(
                 f'<rect x="{middle - width / 2}" y="{y - 7}" width="{width}" height="14" rx="5" '
                 f'fill="{fill}" stroke="#7a5a33"/>'
@@ -144,9 +162,22 @@ class Board:
             if kind == "diode":
                 ring = middle - width / 2 + 5 if x1 < x2 else middle + width / 2 - 9
                 self.above.append(f'<rect x="{ring}" y="{y - 7}" width="4" height="14" fill="#111"/>')
-            self.text(middle + (4 if kind == "diode" else 0), y + 3.5, ref, 9, color=ink, weight="bold")
+            if kind == "resistor":
+                self.stripes(min(x1, x2) + 12, width, y, bands(label))
+                self.text(middle, y - 11, ref, 9, weight="bold")
+            else:
+                self.text(middle + 4, y + 3.5, ref, 9, color=ink, weight="bold")
         ring = f", ring in {first}" if kind == "diode" else ""
         self.parts.append(f"{ref}: {label}, {first} to {second}{ring}")
+        if kind == "resistor":
+            self.parts.append(f" {', '.join(bands(label))}")
+
+    def stripes(self, left, width, y, colors):
+        """The last band stands apart, as on most resistors."""
+        for color, place in zip(colors, (0.16, 0.34, 0.52, 0.82)):
+            self.above.append(
+                f'<rect x="{left + width * place - 2.5:g}" y="{y - 6.5}" width="5" height="13" fill="{BANDS[color]}"/>'
+            )
 
     def pot(self, ref, label, col):
         """A potentiometer, its legs two columns apart in row e."""
@@ -323,7 +354,7 @@ class Board:
         self.text(PANEL, y, "Parts", 13, "start", weight="bold", layer=out)
         for part in self.parts:
             y += 18
-            self.text(PANEL, y, part, 11, "start", layer=out)
+            self.text(PANEL + (16 if part[0] == " " else 0), y, part.strip(), 11, "start", layer=out)
         y += 32
         self.text(PANEL, y, "Wires", 13, "start", weight="bold", layer=out)
         for start, stop, color, _ in self.wires:

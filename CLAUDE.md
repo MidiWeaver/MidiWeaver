@@ -20,7 +20,7 @@ Cargo workspace:
 - Never claim something works on hardware unless the maintainer has tested it.
 - Support for a piece of hardware comes with its Raspberry Pi connection guide in `docs/`, in the same pull request. Raspberry Pi 3, 3+, 4 and 5 are all covered.
 - Each hardware component also gets its own KiCad schematic and PDF export in `hardware/`, in that pull request: components are drawn connected by wires, one component per schematic. Of several identical parts (pots, switches), draw the first and the last, with a note between them.
-- The parts must suit a breadboard: chips in DIP packages, the others through-hole, never surface-mount (SMD). The schematic and the list of parts give the package and the exact reference of each chip.
+- The parts must suit a breadboard: chips in DIP packages, the others through-hole, never surface-mount (SMD). The schematic and the list of parts give the package and the exact reference of each chip. The list of parts and the breadboard layout give the colour code of each resistor.
 - Each schematic comes with a breadboard layout, drawn by `hardware/breadboard.py`, which checks that both have the same connections. The connection guide shows it.
 
 ## Git workflow

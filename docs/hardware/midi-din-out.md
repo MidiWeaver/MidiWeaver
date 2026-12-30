@@ -6,8 +6,8 @@ A round 5-pin MIDI OUT socket wired to the Pi. It sends to a synthesizer, a drum
 
 ## Parts
 - 1 female DIN socket, 5 pins at 180° (sold for MIDI)
-- 1 resistor, 33 Ω, 0.5 W
-- 1 resistor, 10 Ω, 0.25 W
+- 1 resistor, 33 Ω, 0.5 W ([orange, orange, black, gold](README.md#resistor-colours))
+- 1 resistor, 10 Ω, 0.25 W ([brown, black, black, gold](README.md#resistor-colours))
 
 These are the values of the MIDI specification for 3.3 V. Most drawings on the web are for 5 V, with two resistors of 220 Ω: they do not suit the Pi.
 
