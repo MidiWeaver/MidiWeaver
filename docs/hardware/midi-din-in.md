@@ -42,7 +42,7 @@ From the optocoupler to the Pi:
 
 - The 470 Ω resistor goes between pin 4 of the H11L1 and **3.3 V, never 5 V**: 5 V there can destroy the Pi.
 - The capacitor goes between pins 6 and 5 of the H11L1, next to it.
-- **The pins of the socket are not in order:** along the arc, they go 1, 4, 2, 5, 3. The numbers are usually moulded next to them. The order reads the other way round from the back.
+- **The pins of the socket are not in order.** Seen from the back, where the wires are soldered, with the notch at the top, they go 1, 4, 2, 5, 3 from left to right. From the front, it is the mirror image: 3, 5, 2, 4, 1. The numbers are usually moulded next to them: trust those.
 - Leave pin 2 free, and do not connect the metal shell to the Pi: they would join the ground of the device to that of the Pi.
 - If pins 1 and 6 of the Pi are taken by another component, use 3.3 V (17) and GND (14): they are the same supply.
 
