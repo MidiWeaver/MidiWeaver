@@ -97,3 +97,4 @@ to = "synth"
 | `16-dynamics` | a knob that sets two parameters through nodes |
 | `17-echo` | an echo, and a knob for its time |
 | `18-synced-echo` | an echo that follows the tempo of a drum machine |
+| `19-clock` | a clock for a drum machine, with a knob for the tempo and a button to start |

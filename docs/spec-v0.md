@@ -68,7 +68,14 @@ Routes can also belong to a scene, `[[scenes.<scene>.routes]]`; `start = "<scene
 
 `from` and `scenes` cannot be names of scenes. A scene that is neither `start` nor selected by a control gives a warning.
 
-`[clock]` gives the tempo: `tempo`, required, a duration with a unit, from 200 ms (300 bpm) to 3 s (20 bpm), which is that of a beat; and optional `from`, a MIDI input whose clock is followed. It is required when a connected flow uses a note value, and gives a warning when none does.
+`[clock]` gives the tempo: `tempo`, required, a duration with a unit, from 200 ms (300 bpm) to 3 s (20 bpm), which is that of a beat; and optional keys:
+- `from`: a MIDI input whose clock is followed. Without it, the clock is that of the engine.
+- `to`: an output or a list without duplicates, which receive the clock.
+- `play`: an `on_off` input that sends Start and Stop in turn each time it turns on. An error with `from`, and a warning without `to`.
+
+`tempo` can also be `{ from = "<input>", out = [first, last], default = <tempo> }`, all required, with a `unipolar` input: the beat is first × (last / first) ^ value, rounded to a whole number of bpm and limited to `out`. An error with `from`.
+
+`[clock]` is required when a connected flow uses a note value. It gives a warning when none does and there is no `to`.
 
 ## patches/&lt;name&gt;.toml
 A patch name contains letters, digits, `-` and `_`. `thru`, `set_channel`, `to_cc` and `to_note` are built in, and a file with one of these names is an error. Only the patches that a route uses are read.
@@ -138,6 +145,9 @@ As a result, `range`, `curve`, the calculations and the `to_` nodes on a `midi` 
 - A flow that ends in a parameter gives it its result, limited to the range of its type, and sends nothing. It runs before the flows that read the parameter, for the same event, whatever the order in the file; a parameter that depends on itself is an error. The parameter keeps the value of the route, or its default, until a control of the flow moves, and for good if the input is not connected. When several flows set it, the last control moved wins. In a route, such a parameter cannot also follow a control.
 - What a `delay` holds back resumes at its time, before the next event, with the nodes that follow and their settings of that moment. The release of a key waits as long as its note on did, even if `time` has changed. Notes may overtake each other when `time` gets shorter; everything else keeps its order. When the scene changes, only the notes that wait in the old scene are still sent, and what brings a pedal, a pitch bend or an aftertouch back to 0, even if this scene comes back. Unplugging a device drops what comes from it, and a panic drops everything.
 - A note value takes its length from the tempo when an event enters `delay`. With `from` in `[clock]`, a beat is 24 times the average interval between ticks, over the last 24 at most and 6 at least, limited to 20..300 bpm. An interval longer than 250 ms, or than 3 times the average, is left out and starts a new measure. Until the first measure, during a pause and once the device is unplugged, the last tempo stays. With `--log-events`, `run` prints it once 24 intervals are known, then when it has changed by 1 bpm.
+- The clock of the engine ticks from startup, 24 times per beat, on the outputs in `to`. Each tick is planned from the time planned for the previous one; when it is late by more than a beat, it goes on from the present. A new tempo counts from the next tick. A tick goes out before what a `delay` lets go at the same time.
+- With `from`, the clock, Start, Continue, Stop and song position of this input go to the outputs in `to`, before the flows run. Whatever `from` is, these outputs receive none of these messages from the flows.
+- Start is sent when `play` turns on, and the beat is the next tick. When the engine stops, or the device of `from` is unplugged, Stop is sent if the last of Start, Continue and Stop was not Stop. A panic does not send it.
 - 1024 events can wait. The release of a note is counted from its note on. When there is no room, new notes are ignored, which gives one message until there is room again, and a value replaces the last one that waits for the same control. An encoder goes on from its own value while something of its flow waits.
 - `[[send]]`, then the `send` of the active scene, are sent to an output each time it is connected, startup included. The `send` of a scene is also sent each time a control selects it, even if it is already active, before the flows run for the same event. In each block: the bank as CC 0 then CC 32, the program, then the other CCs by number. Nothing is sent when a scene ends.
 - The scene changes before the flows run for the same event, and sends only its `send`. A key, switch or sustain pedal held during the change is released through the old scene, and this release is not sent through the new one. Other messages go to the active scene only.
@@ -152,7 +162,7 @@ As a result, `range`, `curve`, the calculations and the `to_` nodes on a `midi` 
 - The package installs the systemd service `midiweaver@<user>`, off by default. It runs `~/midiweaver` as this user from the start of the Pi, and again 2 seconds after a failure, except status 78.
 
 ## Testing
-`core` is tested with scenario files and a simulated clock (`tests/scenarios/`). Event keys: `note_on = [channel, note, velocity]`, `note_off = [channel, note, velocity]`, `poly_pressure = [channel, note, value]`, `cc = [channel, number, value]`, `program = [channel, number]`, `channel_pressure = [channel, value]`, `pitch_bend = [channel, -8192..8191]`, `sysex = [bytes]`, `realtime = "clock"|"start"|"continue"|"stop"`, `adc = raw`, `switch = 0|1`, `turn = clicks` (an encoder wired to the Pi, positive to the right). Two events are not messages: `panic = true`, and `unplug = true` with `from`. The output list must match exactly, in order.
+`core` is tested with scenario files and a simulated clock (`tests/scenarios/`). Event keys: `note_on = [channel, note, velocity]`, `note_off = [channel, note, velocity]`, `poly_pressure = [channel, note, value]`, `cc = [channel, number, value]`, `program = [channel, number]`, `channel_pressure = [channel, value]`, `pitch_bend = [channel, -8192..8191]`, `sysex = [bytes]`, `realtime = "clock"|"start"|"continue"|"stop"`, `adc = raw`, `switch = 0|1`, `turn = clicks` (an encoder wired to the Pi, positive to the right). Three events are not messages: `panic = true`, `stop = true` (the engine stops), and `unplug = true` with `from`. The output list must match exactly, in order.
 
 Add property tests: no stuck note after all sources are released; all output values in range.
 

@@ -34,7 +34,7 @@ In the status byte, `n` is the channel. A CC, a note, a channel pressure, a pitc
 | Pitch Bend | `En` | position | -8192..8191 | `bipolar` | -1.0..1.0 | 14 bits; sent as 0..16383, 8192 being the centre |
 
 ## System messages
-They have no channel, and give no value to a control. Routes pass them on, unless they have a [`filter`](../nodes/filter.md) that keeps something else, or drops `clock` or `sysex`. The Timing Clock of one device can also give the [tempo](../guides/tempo.md).
+They have no channel, and give no value to a control. Routes pass them on, unless they have a [`filter`](../nodes/filter.md) that keeps something else, or drops `clock` or `sysex`. The Timing Clock of one device can also give the [tempo](../guides/tempo.md). The outputs that receive the clock of `[clock]` take no other one from the routes.
 
 | Message | Status | Passed on |
 |---|---|---|
