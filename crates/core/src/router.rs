@@ -1615,6 +1615,9 @@ impl Flows {
     fn set_variables(&mut self, known: usize, event: Option<(PortId, (u8, u8), Event<'_>)>) {
         let given = event.map(|(input, _, event)| (input, event));
         let now = self.agenda.now;
+        // While some go to rest, the others wait: one that begins again would
+        // hide it.
+        let settling = self.setter_motions.iter().any(|motion| motion.halted);
         for index in 0..self.setters.len() {
             let mut motions = self.setter_motions.iter_mut();
             // The flows before this one have told it which keys are down.
@@ -1623,7 +1626,7 @@ impl Flows {
                     return Some((motion.port, Event::Set(motion.rest())));
                 }
                 let node = self.setters[motion.flow].through.last()?;
-                if !motion.is_due(node, now) {
+                if settling || !motion.is_due(node, now) {
                     return None;
                 }
                 let value = motion.advance_setter(node, &self.tempo, now)?;
