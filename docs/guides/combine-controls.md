@@ -59,6 +59,32 @@ to = "out"
 
 **The nodes placed before a calculation only change the value that comes from `from`.** An input named in `with` arrives as it is: put the one to transform in `from`.
 
+### Set a parameter with the result
+A calculation does not have to be sent. With `to = "$name"`, it sets a [parameter](live-control.md#adjust-what-the-knob-does). Here, a pedal takes a part of the loudest velocity chosen with a knob:
+
+```toml
+[inputs]
+keys = "midi"
+knob = "unipolar"
+pedal = "unipolar"
+
+[outputs]
+out = "midi"
+
+[params]
+force = { type = "unipolar", default = 1 }
+
+[[flows]]
+from = "knob"
+through = [{ node = "mul", with = "pedal" }]
+to = "$force"
+
+[[flows]]
+from = "keys"
+through = [{ node = "velocity", out = [0, "$force"] }]
+to = "out"
+```
+
 ## 3. Connect the controls
 In `setup.toml`, each input receives its own control:
 
@@ -72,7 +98,7 @@ to = "synth"
 An input used in a calculation can only be connected to one control, not to a list.
 
 ## What to expect
-- **Moving any of the controls sends the new result.** This is the difference with a [parameter](live-control.md), which sends nothing by itself.
+- **Moving any of the controls sends the new result.** This is the difference with a [parameter](live-control.md), which sends nothing by itself, even when a calculation sets it.
 - A CC is sent only when its value changes. With `mul` and a fader at 0, moving the pedal sends nothing.
 - **A control whose position is not known yet is left out.** A MIDI controller does not tell its position at startup: until the pedal moves, the fader acts alone. `diff` waits for the value of `from`.
 - Potentiometers and switches wired to the Pi are known from the start. Potentiometers are read one after the other, so a first result may be sent before all of them are counted.

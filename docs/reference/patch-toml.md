@@ -71,8 +71,47 @@ In a node, write `"$name"` in place of a value. The page of each [node](../nodes
 |---|---|---|
 | `from` | an input of the patch; nodes such as [`mul`](../nodes/mul.md) and [`to_program`](../nodes/to_program.md#banks) can use others | required |
 | `through` | a list of [nodes](../nodes/README.md), run in order | none: everything passes |
-| `to` | an output of the patch | required |
+| `to` | an output of the patch, or `"$name"` to set a [parameter](#flows-that-set-a-parameter) | required |
 
-Each flow receives its own copy of the events. It must end with MIDI, and every node must be able to receive something it handles; otherwise, loading the patch is an error.
+Each flow receives its own copy of the events. To an output, it must end with MIDI. Every node must be able to receive something it handles; otherwise, loading the patch is an error.
 
-An input, an output or a parameter that no flow uses gives a warning.
+An input, an output or a parameter that no flow uses gives a warning. Setting a parameter does not count as using it.
+
+### Flows that set a parameter
+With `to = "$name"`, the flow sends nothing: it gives its result to a parameter. A control can then go through nodes before it changes a setting:
+
+```toml
+[inputs]
+keys = "midi"
+knob = { type = "unipolar", optional = true }
+
+[outputs]
+out = "midi"
+
+[params]
+force = { type = "unipolar", default = 0.8 }
+
+[[flows]]
+from = "knob"
+through = [{ node = "range", out = [0.3, 1] }]
+to = "$force"
+
+[[flows]]
+from = "keys"
+through = [{ node = "velocity", out = [0, "$force"] }]
+to = "out"
+```
+
+| Type of the parameter | The flow must end with |
+|---|---|
+| `unipolar` | a `unipolar` or an `on_off` |
+| `bipolar` | a `bipolar` |
+| `selector` | a `selector` with as many positions as the parameter has `options` |
+
+The other types cannot be set by a flow.
+
+- Until a control of the flow moves, the parameter keeps its value: the one of the route, or its `default`. It also does if the input is not connected.
+- The value is limited to the range of the type: 0 to 1, or -1 to 1.
+- The order in the file does not matter: a parameter is always set before the flows that read it run. A parameter that depends on itself is an error.
+- If several flows set the same parameter, the last control moved wins.
+- In a route, a parameter that a connected flow sets cannot also follow a control.

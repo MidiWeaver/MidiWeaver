@@ -107,6 +107,8 @@ params = { chord = "chord_knob", bass_channel = 3 }
 
 The knob `chord_knob` sends nothing by itself: it changes the chord played by the next key. [Change a setting while playing](guides/live-control.md) explains it.
 
+A flow can also end in a parameter, with `to = "$name"`: it sends nothing, and its result becomes the setting of other flows. See [Adjust what the knob does](guides/live-control.md#adjust-what-the-knob-does).
+
 Nodes in `through` run in the order they are written. Flows run side by side: each one receives its own copy of the events. A message without a channel, such as the clock or SysEx, is still sent only once to each output. A flow starts from one input, but a node can calculate with others: see [Combine several controls](guides/combine-controls.md).
 
 ## Values are normalised
@@ -167,7 +169,7 @@ To treat two devices *differently*, write a patch with two inputs.
 - Every device of a list must match the type of the input. The same name twice is an error.
 - A note held on two keyboards stops when the last one releases it. The synthesizer then gets one note off per note on, 16 at most, in case it started a voice for each.
 - When two knobs feed one input, the last one moved wins.
-- A parameter follows a single control, never a list.
+- In a route, a parameter follows a single control, never a list.
 
 ## Order
 Routes run one after the other, never at the same time, and everything caused by one event is sent before the next is handled. [setup.toml](reference/setup-toml.md#order) gives the exact order.
