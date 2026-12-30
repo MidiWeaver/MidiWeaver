@@ -52,7 +52,7 @@ Routes disappear when the files are read: each becomes a list of flows, one per 
 1. **Settings.** If the event moves a control that a parameter follows, or changes a parameter that [another flow sets](#flows-that-set-a-parameter), the nodes take the new value. Nothing is sent.
 2. **Entry.** If the flow does not read this device or this control, it is finished. Otherwise it gets its own copy of the event, converted into the [type](concepts.md#types) that it reads: CC 74 = 127 becomes 1.0.
 3. **Release.** When a key goes up, the notes that it started are released directly, as they were played, or after the same delay if the flow has one. If an `arpeggiator` holds the key, it only forgets it. They do not go through the nodes, whose settings may have changed since.
-4. **Nodes.** The event goes through the nodes in the order of `through`. Each may let it pass, change it, drop it, or give several. A result goes all the way to the output before the next one starts. Three nodes interrupt the way: a [`delay`](nodes/delay.md) puts the event in the [agenda](#time), an [`arpeggiator`](nodes/arpeggiator.md) keeps the notes [for its steps](#the-arpeggios), and an [`envelope`](nodes/envelope.md) only keeps [which keys are down](#the-envelopes). A flow without `from` receives no event: its [`lfo`](nodes/lfo.md) starts [by itself](#the-lfos).
+4. **Nodes.** The event goes through the nodes in the order of `through`. Each may let it pass, change it, drop it, or give several. A result goes all the way to the output before the next one starts. Four nodes interrupt the way: a [`delay`](nodes/delay.md) puts the event in the [agenda](#time), an [`arpeggiator`](nodes/arpeggiator.md) keeps the notes [for its steps](#the-arpeggios), and an [`envelope`](nodes/envelope.md) or an [`lfo`](nodes/lfo.md) only keeps [which keys are down](#the-envelopes). A flow without `from` receives no event: its `lfo` runs [by itself](#the-lfos).
 
 The flows of the other scenes also do steps 1 and 2 for their controls, without sending. They are then up to date when their scene comes back. Encoders are the exception: they only move what is active.
 
@@ -204,11 +204,12 @@ flowchart LR
 The flows made from the same list of devices and going to the same output share one envelope, like an arpeggio.
 
 ### The LFOs
-A flow that begins with an [`lfo`](nodes/lfo.md) has nothing before it. The rest is read in the same way as after an envelope: the nodes that follow see a control that turns by itself, all the time.
+A flow with an [`lfo`](nodes/lfo.md) is cut in two in the same way: the nodes that follow see a control that turns by itself. Without `from`, there is nothing before it and it turns all the time. With one, the first part tells it which keys go down and up, as for an envelope.
 
 ```mermaid
 flowchart LR
-  time[Every 5 ms] --> lfo[LFO]
+  keys[Keys, if there is a from] -. start and stop .-> lfo[LFO]
+  time[Every 5 ms] --> lfo
   lfo -- 0 to 1, or -1 to 1 --> after[Nodes after]
   knob[Knob of a calculation] --> after
   after --> out[Output or parameter]
@@ -218,18 +219,20 @@ flowchart LR
 
 | | The place is |
 |---|---|
-| the clock plays, and `period` is a note value | the ticks since Start, divided by the ticks of a cycle: 48 for `"1/2"` |
+| there is no `from`, the clock plays, and `period` is a note value | the ticks since Start, divided by the ticks of a cycle: 48 for `"1/2"` |
 | otherwise | the last one, plus the time that has gone by divided by `period` |
 
-In the first case, nothing can drift from the drum machine. In the second, a new `period` only counts for the time that comes: the movement changes speed without jumping.
+A key puts it back to 0. In the first case, nothing can drift from the drum machine. In the second, a new `period` only counts for the time that comes: the movement changes speed without jumping.
 
 **The value** then comes from this place alone: the shape, the symmetry and the phase, multiplied by the depth. If the program was late, the values that were missed are left out, and the next one is where it would have been.
+
+**When the last key goes up**, the engine notes the next whole number of cycles. The movement goes on until this place, and stops there. For all the shapes made of lines, this is where the value is at rest, so nothing jumps.
 
 **The ends.** Values come every 5 ms, but also exactly at the top and at the end of a cycle. The highest and the lowest points are therefore always sent, and a `square` changes on time.
 
 **Random values** are calculated from the number of the cycle and from the place of the flow in the files. They look random, but the same events at the same times give the same result, like everything else.
 
-**It never stops by itself.** The engine therefore wakes up 200 times per second as soon as there is an LFO in the active scene. Those of the other scenes sleep.
+**Without `from`, it never stops.** The engine therefore wakes up 200 times per second as soon as there is such an LFO in the active scene. Those of the other scenes sleep, and those with a `from` too when no key is down.
 
 ### The tempo
 A tempo is kept as the duration of a beat. When an event reaches a `delay` whose time is a note value, the engine calculates how long this is at that moment, then writes the result in the agenda. What waits there is therefore a time, which a new tempo does not change.
@@ -276,5 +279,5 @@ The engine does nothing that could make a note wait: it does not read or write f
 |---|---|
 | Receive | `crates/io`, then `devices.rs`, `pots.rs` and `contacts.rs` in `crates/engine` |
 | The queue and its loop | `crates/engine/src/run.rs` |
-| Prepare to check | `crates/core/src/router.rs`; nodes in `node.rs`, held notes in `notes.rs`, agenda in `agenda.rs`, arpeggios in `arpeggiator.rs`, envelopes in `envelope.rs`, LFOs in `lfo.rs`, what both have in common in `motion.rs`, tempo in `tempo.rs` |
+| Prepare to check | `crates/core/src/router.rs`; nodes in `node.rs`, held notes in `notes.rs`, agenda in `agenda.rs`, arpeggios in `arpeggiator.rs`, envelopes in `envelope.rs`, LFOs in `lfo.rs`, what both have in common in `motion.rs` and `keys.rs`, tempo in `tempo.rs` |
 | Send | `crates/engine/src/engine.rs` |

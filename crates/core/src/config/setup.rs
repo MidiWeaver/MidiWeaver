@@ -803,7 +803,10 @@ fn route(
             match node {
                 Node::Arpeggiator(settings) => settings.id = id,
                 Node::Envelope(settings) => settings.id = id,
-                Node::Lfo(settings) => settings.id = id,
+                Node::Lfo(settings) => {
+                    settings.id = id;
+                    settings.by_keys = flow.from.is_some();
+                }
                 _ => {}
             }
         }
@@ -879,9 +882,9 @@ fn single_controls(
         .filter(|flow| flow.through.iter().any(Node::is_combined))
         .flat_map(|flow| {
             let with = flow.through.iter().flat_map(Node::with);
-            // An envelope can have several keyboards.
+            // An envelope or an LFO can have several keyboards.
             let mut nodes = flow.through.iter();
-            let shared = nodes.any(|node| matches!(node, Node::Envelope(_)));
+            let shared = nodes.any(|node| matches!(node, Node::Envelope(_) | Node::Lfo(_)));
             with.chain(flow.from.filter(|_| !shared))
         })
         .collect();

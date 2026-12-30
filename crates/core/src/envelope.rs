@@ -1,5 +1,4 @@
-//! What an `envelope` node remembers: the keys that are down, and where its
-//! movement is.
+//! What an `envelope` node remembers: where its movement is.
 //!
 //! The movement is worked out from the time, not from the last value, so a late
 //! wake-up changes nothing to what comes next. A phase keeps the length that it
@@ -8,30 +7,8 @@
 use std::time::Duration;
 
 use crate::config::Adsr;
-use crate::midi::Message;
+use crate::keys::Keys;
 use crate::motion::STEP;
-use crate::node::{self, Signal};
-use crate::notes::Source;
-use crate::router::PortId;
-
-/// How many keys an envelope can hold.
-const KEYS: usize = 128;
-
-#[derive(Debug)]
-struct Key {
-    source: Source,
-    /// `false` when it was down before the scene changed: only its release
-    /// belongs here.
-    awake: bool,
-}
-
-/// A key that has just gone down.
-#[derive(Clone, Copy, Debug)]
-struct Strike {
-    velocity: f64,
-    /// No other key was down.
-    first: bool,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -45,10 +22,6 @@ enum Phase {
 
 #[derive(Debug)]
 pub(crate) struct Envelope {
-    keys: Vec<Key>,
-    strike: Option<Strike>,
-    /// A key went up since the last value.
-    released: bool,
     phase: Phase,
     /// When the phase began, how long it lasts and the level it began at.
     start: Duration,
@@ -63,11 +36,8 @@ pub(crate) struct Envelope {
 }
 
 impl Envelope {
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
-            keys: Vec::with_capacity(KEYS),
-            strike: None,
-            released: false,
             phase: Phase::Rest,
             start: Duration::ZERO,
             length: Duration::ZERO,
@@ -78,82 +48,11 @@ impl Envelope {
         }
     }
 
-    /// What reaches the node: a note on or a button that is on goes down. The
-    /// releases go through [`Self::release`].
-    pub fn take(&mut self, source: Source, signal: &Signal<'_>) {
-        let velocity = match signal {
-            Signal::OnOff(true) => 1.0,
-            Signal::Midi(message) => match **message {
-                Message::NoteOn { velocity, .. } => node::from_midi(velocity),
-                _ => return,
-            },
-            _ => return,
-        };
-        let first = !self.is_held() || self.strike.is_some_and(|strike| strike.first);
-        self.strike = Some(Strike { velocity, first });
-        self.keys.retain(|key| key.source != source);
-        if self.keys.len() < KEYS {
-            self.keys.push(Key {
-                source,
-                awake: true,
-            });
-        }
-    }
-
-    /// A key goes up. `false` if it is not down here.
-    pub fn release(&mut self, source: Source) -> bool {
-        let found = self.remove(|key| key.source == source);
-        self.released |= found;
-        found
-    }
-
-    /// The device of `input` is unplugged. Returns whether its keys were the
-    /// last ones: the envelope must then stop.
-    pub fn forget(&mut self, input: PortId) -> bool {
-        let was_held = self.is_held();
-        self.remove(|key| key.source.input == input);
-        was_held && !self.is_held()
-    }
-
-    fn remove(&mut self, matches: impl Fn(&Key) -> bool) -> bool {
-        let count = self.keys.len();
-        self.keys.retain(|key| !matches(key));
-        self.keys.len() < count
-    }
-
-    fn is_held(&self) -> bool {
-        self.keys.iter().any(|key| key.awake)
-    }
-
-    /// Whether a matching key is down.
-    pub fn holds_key(&self, matches: impl Fn(Source) -> bool) -> bool {
-        self.keys.iter().any(|key| matches(key.source))
-    }
-
-    /// The scene has changed: the keys that are down do nothing more.
-    pub fn sleep(&mut self) {
-        for key in &mut self.keys {
-            key.awake = false;
-        }
-    }
-
-    /// Forgets the keys.
-    pub fn clear(&mut self) {
-        self.keys.clear();
-    }
-
     /// Goes back to 0 at once. Returns whether it was elsewhere.
-    pub fn stop(&mut self) -> bool {
-        self.strike = None;
-        self.released = false;
+    pub const fn stop(&mut self) -> bool {
         self.phase = Phase::Rest;
         self.length = Duration::ZERO;
         std::mem::replace(&mut self.level, 0.0) != 0.0
-    }
-
-    /// Whether a key has gone down since the last call of [`Self::advance`].
-    pub const fn is_struck(&self) -> bool {
-        self.strike.is_some()
     }
 
     /// The last value given.
@@ -162,8 +61,8 @@ impl Envelope {
     }
 
     /// When [`Self::advance`] must next be called.
-    pub fn next(&self, settings: &Adsr) -> Option<Duration> {
-        if self.strike.is_some() || self.released {
+    pub fn next(&self, settings: &Adsr, keys: &Keys) -> Option<Duration> {
+        if keys.have_moved() {
             return Some(Duration::ZERO);
         }
         match self.phase {
@@ -179,11 +78,16 @@ impl Envelope {
 
     /// Moves to `now`, when a beat lasts `beat`. Returns the value if it has
     /// changed.
-    pub fn advance(&mut self, settings: &Adsr, beat: Duration, now: Duration) -> Option<f64> {
+    pub fn advance(
+        &mut self,
+        settings: &Adsr,
+        keys: &mut Keys,
+        beat: Duration,
+        now: Duration,
+    ) -> Option<f64> {
         let mut due = self.next <= now;
         self.follow(settings, beat, now);
-        self.released = false;
-        if let Some(strike) = self.strike.take()
+        if let Some(strike) = keys.settle()
             && (strike.first || settings.retrigger)
         {
             let from = self.value(settings, now);
@@ -194,8 +98,8 @@ impl Envelope {
             due = true;
         }
         let ends = match self.phase {
-            Phase::Attack | Phase::Decay => !settings.one_shot && !self.is_held(),
-            Phase::Sustain => settings.one_shot || !self.is_held(),
+            Phase::Attack | Phase::Decay => !settings.one_shot && !keys.is_held(),
+            Phase::Sustain => settings.one_shot || !keys.is_held(),
             Phase::Rest | Phase::Release => false,
         };
         if ends {

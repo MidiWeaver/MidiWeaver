@@ -17,6 +17,7 @@ knob = { type = "cc", source = "desk", channel = 1, cc = 1 }
 go = { type = "cc", source = "desk", channel = 1, cc = 3, as = "on_off" }
 back = { type = "cc", source = "desk", channel = 1, cc = 4, as = "on_off" }
 wheel = { type = "cc", source = "desk", channel = 1, cc = 5, as = "selector" }
+hold = { type = "cc", source = "desk", channel = 1, cc = 6, as = "on_off" }
 [outputs]
 synth = { type = "midi", device = "c" }
 other = { type = "midi", device = "d" }
@@ -582,7 +583,7 @@ fn mistakes() {
         ),
         (
             whole(&format!("{lfo}, {lfo}, {TO_CC}")),
-            "node `lfo` must be the first node of a flow without `from`",
+            "node `lfo` expects on/off or note but receives unipolar 0..1",
         ),
         (
             whole(&format!(
@@ -599,7 +600,7 @@ fn mistakes() {
         (
             with_knob(&format!("{lfo}, {TO_CC}"))
                 .replace("[[flows]]", "[[flows]]\nfrom = \"knob\""),
-            "node `lfo` must be the first node of a flow without `from`",
+            "node `lfo` expects on/off or note but receives unipolar 0..1",
         ),
     ]
     .into_iter()
@@ -623,6 +624,356 @@ fn mistakes() {
     );
 }
 
+/// With keys: the notes are heard, then the movement.
+const KEYS_ROUTE: &str = "[[routes]]\nuse = \"test\"\nfrom = \"keys\"\nto = \"synth\"\n";
+
+fn with_keys(nodes: &str) -> String {
+    let patch = whole(nodes).replace("[[flows]]", "[[flows]]\nfrom = \"in\"");
+    format!("[inputs]\nin = \"midi\"\n{patch}")
+}
+
+const fn note(note: u8, down: bool) -> Message {
+    let channel = 1;
+    if down {
+        Message::NoteOn {
+            channel,
+            note,
+            velocity: 90,
+        }
+    } else {
+        Message::NoteOff {
+            channel,
+            note,
+            velocity: 0,
+        }
+    }
+}
+
+impl Rig {
+    fn on(&mut self, key: u8) -> &mut Self {
+        self.message("keys", &note(key, true));
+        // What a key starts comes at once.
+        self.at(self.now)
+    }
+
+    fn off(&mut self, key: u8) -> &mut Self {
+        self.message("keys", &note(key, false));
+        self.at(self.now)
+    }
+
+    fn is_idle(&self) -> bool {
+        self.router.next_deadline().is_none()
+    }
+}
+
+fn keyed(name: &str, settings: &str) -> Rig {
+    let patch = with_keys(&format!("{{ node = \"lfo\", {settings} }}, {TO_CC}"));
+    Rig::new(name, KEYS_ROUTE, &patch)
+}
+
+const TRIANGLE: &str = "period = \"40ms\", shape = \"triangle\"";
+
+#[test]
+fn a_key_starts_it_and_its_cycle_goes_to_the_end() {
+    let mut rig = keyed("key", TRIANGLE);
+    assert!(rig.at(7).is_idle());
+    rig.on(60).at(60).off(60).at(200);
+    let cycle = [0, 32, 64, 95, 127, 95, 63, 32];
+    let expected: Vec<_> = (7..)
+        .step_by(5)
+        .zip(cycle.into_iter().chain(cycle).chain([0]))
+        .collect();
+    let mut values = rig.values();
+    // One more when the key goes up: 95 + 13 / 20 of the way down.
+    assert_eq!(values.remove(11), (60, 83));
+    // It then counts 5 ms from there.
+    assert_eq!(values.first(), Some(&(7, 0)));
+    assert_eq!(values[..11], expected[..11]);
+    assert_eq!(values.last(), Some(&(87, 0)));
+    assert!(rig.is_idle());
+}
+
+/// Wherever the movement is, its end is that of the cycle.
+#[test]
+fn it_ends_at_its_rest() {
+    for (name, settings, key_up, end, rest) in [
+        ("short", TRIANGLE.to_owned(), 0, 40, 0),
+        ("on_time", TRIANGLE.to_owned(), 80, 80, 0),
+        ("just_after", TRIANGLE.to_owned(), 81, 120, 0),
+        // It begins in the middle, and goes to the end all the same.
+        ("phase", format!("{TRIANGLE}, phase = 0.5"), 0, 20, 0),
+        (
+            "bipolar",
+            format!("{TRIANGLE}, type = \"bipolar\""),
+            41,
+            80,
+            64,
+        ),
+        (
+            "sine",
+            "period = \"46ms\", type = \"bipolar\", symmetry = 0.3".to_owned(),
+            50,
+            92,
+            64,
+        ),
+        (
+            "square",
+            "period = \"40ms\", shape = \"square\"".to_owned(),
+            5,
+            20,
+            0,
+        ),
+        (
+            "random",
+            "period = \"40ms\", shape = \"random\"".to_owned(),
+            5,
+            40,
+            0,
+        ),
+    ] {
+        let mut rig = keyed(&format!("end_{name}"), &settings);
+        rig.on(60).at(key_up).off(60).at(500);
+        let values = rig.values();
+        assert_eq!(values.last(), Some(&(end, rest)), "{name}: {values:?}");
+        assert!(rig.is_idle(), "{name}");
+        // Without a jump, except for the shapes that have some.
+        if !["square", "random"].contains(&name) {
+            let step = values
+                .windows(2)
+                .map(|pair| pair[0].1.abs_diff(pair[1].1))
+                .max();
+            assert!(step.unwrap() <= 70, "{name}: {values:?}");
+        }
+    }
+}
+
+#[test]
+fn retrigger_or_not() {
+    let mut rig = keyed("retrigger", TRIANGLE);
+    rig.on(60).at(15).on(62).at(20);
+    assert_eq!(
+        rig.values(),
+        [(0, 0), (5, 32), (10, 64), (15, 95), (15, 0), (20, 32)]
+    );
+
+    let mut tied = keyed("tied", &format!("{TRIANGLE}, retrigger = false"));
+    tied.on(60).at(15).on(62).at(17).off(60).at(20);
+    // The second key changes nothing.
+    assert_eq!(tied.values(), every_5_ms(0, [0, 32, 64, 95, 127]));
+    tied.off(62).at(35).values();
+    // Every key was up: a new movement, although the last one is not over.
+    tied.on(64);
+    assert_eq!(tied.values(), [(35, 0)]);
+    // It is held again, so it goes on.
+    tied.at(35 + 45);
+    assert_eq!(tied.values().last(), Some(&(80, 32)));
+}
+
+/// Each key has its own value, but the same playing gives the same ones.
+#[test]
+fn random_values_with_keys() {
+    let play = |name: &str| {
+        let mut rig = keyed(name, "period = \"10s\", shape = \"random\"");
+        for i in 0..20 {
+            rig.at(i * 10).on(60).off(60);
+        }
+        // Not either after a panic.
+        rig.panic().on(60);
+        rig.values()
+    };
+    let values = play("keyed_random");
+    assert!(values.len() >= 21, "{values:?}");
+    assert_eq!(values, play("keyed_random_again"));
+    let first: Vec<_> = values.iter().map(|(_, value)| *value).collect();
+    assert_ne!(first.first(), first.last());
+}
+
+/// The key decides, not the bar.
+#[test]
+fn a_key_does_not_wait_for_the_clock() {
+    let setup = format!("[clock]\nfrom = \"desk\"\ntempo = \"120bpm\"\n{KEYS_ROUTE}");
+    let patch = with_keys(&format!(
+        "{{ node = \"lfo\", period = \"1/4\", shape = \"square\" }}, {TO_CC}"
+    ));
+    let mut rig = Rig::new("keyed_clock", &setup, &patch);
+    rig.message("desk", &Message::RealTime(RealTime::Start));
+    rig.message("desk", &Message::RealTime(RealTime::Clock));
+    rig.at(100).on(60).at(700);
+    assert_eq!(rig.values(), [(100, 127), (350, 0), (600, 127)]);
+}
+
+#[test]
+fn a_new_period_does_not_make_a_key_jump() {
+    let patch = with_keys(&format!(
+        "{{ node = \"lfo\", period = \"$period\", shape = \"triangle\" }}, {TO_CC}"
+    ))
+    .replace("[inputs]", "[inputs]\nknob = \"unipolar\"")
+        + "[params]\nperiod = { type = \"duration\", default = \"100ms\" }\n[[flows]]\nfrom = \"knob\"\nthrough = [{ node = \"to_duration\", out = [\"100ms\", \"400ms\"] }]\nto = \"$period\"\n";
+    let setup = KEYS_ROUTE.replace(
+        "from = \"keys\"",
+        "inputs = { in = \"keys\", knob = \"knob\" }",
+    );
+    let mut rig = Rig::new("keyed_period", &setup, &patch);
+    rig.on(60).at(20).off(60).values();
+    rig.cc(1, 127).at(1000);
+    let values = rig.values();
+    assert!(
+        values
+            .windows(2)
+            .all(|pair| pair[0].1.abs_diff(pair[1].1) <= 4),
+        "{values:?}"
+    );
+    // Four fifths of a cycle were left.
+    assert_eq!(values.last(), Some(&(340, 0)));
+}
+
+/// It stops at once, without the end of its cycle.
+#[test]
+fn what_stops_it_at_once() {
+    let mut rig = keyed("panic_key", TRIANGLE);
+    rig.on(60).at(20).panic();
+    assert_eq!(rig.values().last(), Some(&(20, 0)));
+    assert!(rig.is_idle());
+
+    let mut rig = keyed("unplug_key", TRIANGLE);
+    rig.on(60).at(20);
+    let keys = rig.router.input("keys").unwrap();
+    let mut last = None;
+    rig.router
+        .unplug(keys, |_, message| last = Some(message.clone()));
+    assert_eq!(last, Some(cc(74, 0)));
+    assert!(rig.is_idle());
+
+    let setup = "start = \"one\"\n[controls]\nscene = { one = \"back\", two = \"go\" }\n[[scenes.one.routes]]\nuse = \"test\"\nfrom = \"keys\"\nto = \"synth\"\n[[scenes.two.routes]]\nfrom = \"desk\"\nto = \"other\"\n";
+    let patch = with_keys(&format!("{{ node = \"lfo\", {TRIANGLE} }}, {TO_CC}"));
+    let mut rig = Rig::new("scene_key", setup, &patch);
+    rig.on(60).at(20).cc(3, 127);
+    assert_eq!(rig.values().last(), Some(&(20, 0)));
+    assert!(rig.is_idle());
+    // The key that is still down does nothing in the scene that comes back.
+    rig.cc(4, 127).at(100).off(60);
+    assert_eq!(rig.values(), []);
+    assert!(rig.is_idle());
+    // The settings of the other scene may have changed the CC.
+    assert_eq!(rig.on(62).values(), [(100, 0)]);
+    assert_eq!(rig.at(105).values(), [(105, 32)]);
+}
+
+/// A button, an arpeggio and a delay can start it.
+#[test]
+fn what_starts_it() {
+    let nodes = format!("{{ node = \"lfo\", {TRIANGLE} }}, {TO_CC}");
+    let patch = with_keys(&nodes).replace("\"midi\"\n[out", "\"on_off\"\n[out");
+    let mut rig = Rig::new("button", &KEYS_ROUTE.replace("keys", "go"), &patch);
+    rig.cc(3, 127).at(10).cc(3, 0).at(100);
+    let values = rig.values();
+    assert_eq!((values[1], values.last()), ((5, 32), Some(&(40, 0))));
+
+    let before = |node: &str| with_keys(&format!("{node}, {nodes}"));
+    let mut rig = Rig::new(
+        "arpeggio",
+        KEYS_ROUTE,
+        &before("{ node = \"arpeggiator\", step = \"100ms\" }"),
+    );
+    rig.on(60).at(210).off(60).at(400);
+    let starts: Vec<_> = rig
+        .values()
+        .iter()
+        .filter(|(_, value)| *value == 32)
+        .map(|(at, _)| at / 100)
+        .collect();
+    // Two short cycles for each note.
+    assert_eq!(starts, [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2]);
+    assert!(rig.is_idle());
+
+    let mut rig = Rig::new(
+        "delay",
+        KEYS_ROUTE,
+        &before("{ node = \"delay\", time = \"50ms\" }"),
+    );
+    rig.on(60).at(10).off(60).at(300);
+    let values = rig.values();
+    assert_eq!((values[0], values.last()), ((50, 0), Some(&(90, 0))));
+}
+
+/// The vibrato comes little by little, then stops with the key.
+#[test]
+fn an_envelope_can_move_its_depth() {
+    let patch = r#"
+[inputs]
+in = "midi"
+[outputs]
+out = "midi"
+[params]
+depth = { type = "unipolar", default = 0 }
+[[flows]]
+from = "in"
+through = [{ node = "envelope", attack = "400ms", retrigger = false }]
+to = "$depth"
+[[flows]]
+from = "in"
+through = [
+  { node = "lfo", period = "40ms", shape = "triangle", type = "bipolar", depth = "$depth", retrigger = false },
+  { node = "to_cc", cc = 74, channel = 1 },
+]
+to = "out"
+"#;
+    let mut rig = Rig::new("vibrato", KEYS_ROUTE, patch);
+    rig.on(60).at(410).off(60);
+    let values = rig.values();
+    let tops: Vec<_> = (0..10)
+        .map(|i| {
+            let cycle = values.iter().filter(|(at, _)| at / 40 == i);
+            cycle.map(|(_, value)| *value).max().unwrap()
+        })
+        .collect();
+    // A quarter of a cycle after its beginning.
+    let expected: Vec<_> = (0..10)
+        .map(|i| (64.0 + f64::from(10 + 40 * i) / 400.0 * 63.0).round())
+        .collect();
+    let tops: Vec<_> = tops.into_iter().map(f64::from).collect();
+    assert_eq!(tops, expected);
+    // No depth, no movement, although the cycle goes on to its end.
+    assert_eq!(values.last(), Some(&(410, 64)));
+    assert_eq!(rig.at(1000).values(), []);
+    assert!(rig.is_idle());
+}
+
+#[test]
+fn two_keyboards_share_it() {
+    let setup = KEYS_ROUTE.replace("from = \"keys\"", "from = [\"keys\", \"desk\"]");
+    let patch = with_keys(&format!(
+        "{{ node = \"lfo\", {TRIANGLE}, retrigger = false }}, {TO_CC}"
+    ));
+    let mut rig = Rig::new("two_keyboards", &setup, &patch);
+    rig.on(60).at(10).message("desk", &note(60, true));
+    rig.at(12).off(60).at(45);
+    assert_eq!(rig.values().last(), Some(&(45, 32)));
+    rig.message("desk", &note(60, false)).at(300);
+    assert_eq!(rig.values().last(), Some(&(80, 0)));
+}
+
+#[test]
+fn mistakes_with_keys() {
+    let load = |name: &str, patch: &str, setup: &str| match load(name, setup, patch) {
+        Ok(config) => config.warnings.iter().map(ToString::to_string).collect(),
+        Err(errors) => errors,
+    };
+    let delayed = with_keys(&format!(
+        "{{ node = \"lfo\", {TRIANGLE} }}, {{ node = \"delay\", time = \"1s\" }}, {TO_CC}"
+    ));
+    let errors = load("late_delay", &delayed, KEYS_ROUTE);
+    assert!(
+        errors[0].contains("node `delay` must come before `lfo`"),
+        "{errors:?}"
+    );
+
+    let useless = patch(&format!("{TRIANGLE}, retrigger = false"));
+    let warnings = load("useless_retrigger", &useless, ROUTE);
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("`retrigger` has no effect without `from`"));
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Op {
     Wait(u64),
@@ -632,6 +983,7 @@ enum Op {
     Shape(u8),
     Scene(bool),
     Clock(RealTime),
+    Key(u8, bool),
     Unplug,
     Panic,
 }
@@ -651,19 +1003,23 @@ fn op() -> impl Strategy<Value = Op> {
         2 => (0..=127u8).prop_map(Op::Shape),
         2 => any::<bool>().prop_map(Op::Scene),
         8 => clock.prop_map(Op::Clock),
+        8 => (60..63u8, any::<bool>()).prop_map(|(key, down)| Op::Key(key, down)),
         1 => Just(Op::Unplug),
         1 => Just(Op::Panic),
     ]
 }
 
-/// Two movements, one of which moves a setting of the other. Every setting
-/// follows the knob.
+/// Two movements, one of which moves a setting of the other, and the same two
+/// with keys. Every setting follows the knob.
 const ANY: &str = r#"
 [inputs]
 knob = "unipolar"
+in = "midi"
 [outputs]
 out = "midi"
 [params]
+button = { type = "on_off", default = false }
+swing = { type = "unipolar", default = 0 }
 period = { type = "duration", default = "100ms" }
 shape = { type = "selector", options = ["sine", "triangle", "saw", "square", "random", "drift"], default = 0 }
 part = { type = "unipolar", default = 0.5 }
@@ -681,6 +1037,19 @@ through = [
   { node = "to_cc", cc = 74, channel = 1 },
 ]
 to = "out"
+[[flows]]
+from = "in"
+through = [{ node = "lfo", period = "$period", shape = "$shape", symmetry = "$part", phase = "$part", retrigger = "$button" }]
+to = "$swing"
+[[flows]]
+from = "in"
+through = [
+  { node = "delay", time = "10ms" },
+  { node = "lfo", period = "$period", shape = "$shape", symmetry = "$part", phase = "$part", depth = "$swing", retrigger = "$button" },
+  { node = "mul", with = "knob" },
+  { node = "to_cc", cc = 75, channel = 1 },
+]
+to = "out"
 "#;
 
 proptest! {
@@ -690,7 +1059,7 @@ proptest! {
     /// goes back to rest at the end.
     #[test]
     fn it_always_goes_back_to_rest(ops in prop::collection::vec(op(), 0..60)) {
-        let setup = "start = \"one\"\n[clock]\nfrom = \"keys\"\ntempo = \"120bpm\"\n[controls]\nscene = { one = \"back\", two = \"go\" }\n[[scenes.one.routes]]\nuse = \"test\"\ninputs = { knob = \"knob\" }\nto = \"synth\"\nparams = { shape = \"wheel\", part = \"knob\" }\n[[scenes.two.routes]]\nfrom = \"keys\"\nto = \"other\"\n";
+        let setup = "start = \"one\"\n[clock]\nfrom = \"keys\"\ntempo = \"120bpm\"\n[controls]\nscene = { one = \"back\", two = \"go\" }\n[[scenes.one.routes]]\nuse = \"test\"\ninputs = { knob = \"knob\", in = \"keys\" }\nto = \"synth\"\nparams = { shape = \"wheel\", part = \"knob\", button = \"hold\" }\n[[scenes.two.routes]]\nfrom = \"keys\"\nto = \"other\"\n";
         let run = |name: &str| {
             let mut rig = Rig::new(name, setup, ANY);
             let mut ms = 0;
@@ -705,15 +1074,21 @@ proptest! {
                         rig.wake(Duration::from_millis(ms));
                     }
                     Op::Knob(value) => _ = rig.cc(1, value),
-                    Op::Shape(value) => _ = rig.cc(5, value),
+                    Op::Shape(value) => _ = rig.cc(5, value).cc(6, value),
                     Op::Scene(one) => {
                         let button = if one { 4 } else { 3 };
                         rig.cc(button, 127).cc(button, 0);
                     }
                     Op::Clock(message) => _ = rig.message("keys", &Message::RealTime(message)),
+                    Op::Key(key, down) => _ = rig.message("keys", &note(key, down)),
                     Op::Unplug => {
-                        let desk = rig.router.input("desk").unwrap();
-                        rig.router.unplug(desk, |_, _| {});
+                        for device in ["desk", "keys"] {
+                            let device = rig.router.input(device).unwrap();
+                            let mut sent = Vec::new();
+                            rig.router
+                                .unplug(device, |to, message| sent.push((to, message.clone())));
+                            rig.keep(sent);
+                        }
                     }
                     Op::Panic => _ = rig.panic(),
                 }
@@ -723,7 +1098,14 @@ proptest! {
             rig
         };
         let mut rig = run("any");
+        // What the delay holds still goes through, in the old scene.
+        rig.at(rig.now + 100);
         prop_assert!(rig.router.next_deadline().is_none());
+        let keyed = rig.sent.iter().rev().find_map(|(.., message)| match message {
+            Message::ControlChange { number: 75, value, .. } => Some(*value),
+            _ => None,
+        });
+        prop_assert!(keyed.is_none_or(|value| value == 0), "{keyed:?}");
         let values = rig.values();
         prop_assert_eq!(&values, &run("any_again").values());
         prop_assert!(values.iter().all(|(_, value)| *value <= 127));

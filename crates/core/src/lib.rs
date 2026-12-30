@@ -6,6 +6,7 @@ mod agenda;
 mod arpeggiator;
 pub mod config;
 mod envelope;
+mod keys;
 mod lfo;
 pub mod midi;
 mod motion;

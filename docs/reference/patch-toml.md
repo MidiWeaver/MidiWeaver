@@ -44,7 +44,7 @@ to = "out"
 | `on_off` | two states |
 | `selector` | one position out of `positions`, counted from 0 |
 
-A patch whose flows all begin with [`lfo`](../nodes/lfo.md) needs no `[inputs]`.
+A patch whose flows all have no `from`, because they begin with [`lfo`](../nodes/lfo.md), needs no `[inputs]`.
 
 The flows of an optional input or output that is not connected are ignored. At least one flow must remain.
 
@@ -93,7 +93,7 @@ Write `"$name"` in place of a value. The page of each [node](../nodes/README.md)
 
 | Key | Value | Default |
 |---|---|---|
-| `from` | an input of the patch; nodes such as [`mul`](../nodes/mul.md) and [`to_program`](../nodes/to_program.md#banks) can use others | required, except when the first node is [`lfo`](../nodes/lfo.md), which has no input |
+| `from` | an input of the patch; nodes such as [`mul`](../nodes/mul.md) and [`to_program`](../nodes/to_program.md#banks) can use others | required, except when the first node is [`lfo`](../nodes/lfo.md), which then runs by itself |
 | `through` | a list of [nodes](../nodes/README.md), run in order | none: everything passes |
 | `to` | an output of the patch, or `"$name"` to set a [parameter](#flows-that-set-a-parameter) | required |
 
@@ -140,6 +140,6 @@ The other types cannot be set by a flow.
 - The value is limited to the range of the type: 0 to 1, or -1 to 1.
 - The order in the file does not matter: a parameter is always set before the flows that read it run. A parameter that depends on itself is an error.
 - If several flows set the same parameter, the last control moved wins.
-- With an [`envelope`](../nodes/envelope.md#move-a-setting), the keys move the parameter. It counts as a control that moves at each key, then as long as its value changes. With an [`lfo`](../nodes/lfo.md#move-a-setting), it moves by itself, all the time.
+- With an [`envelope`](../nodes/envelope.md#move-a-setting), the keys move the parameter. It counts as a control that moves at each key, then as long as its value changes. With an [`lfo`](../nodes/lfo.md#move-a-setting), the parameter moves all the time, or while a key is down.
 - [`delay`](../nodes/delay.md) and [`arpeggiator`](../nodes/arpeggiator.md) cannot be used in such a flow.
 - In a route, a parameter that a connected flow sets cannot also follow a control.

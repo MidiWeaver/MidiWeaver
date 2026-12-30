@@ -73,6 +73,8 @@ assets = [
     ["../../examples/23-fading-arpeggio/patches/*.toml", "usr/share/doc/midiweaver/examples/23-fading-arpeggio/patches/", "644"],
     ["../../examples/24-lfo/*.toml", "usr/share/doc/midiweaver/examples/24-lfo/", "644"],
     ["../../examples/24-lfo/patches/*.toml", "usr/share/doc/midiweaver/examples/24-lfo/patches/", "644"],
+    ["../../examples/25-vibrato/*.toml", "usr/share/doc/midiweaver/examples/25-vibrato/", "644"],
+    ["../../examples/25-vibrato/patches/*.toml", "usr/share/doc/midiweaver/examples/25-vibrato/patches/", "644"],
     ["../../examples/latency/*.toml", "usr/share/doc/midiweaver/examples/latency/", "644"],
 ]
 

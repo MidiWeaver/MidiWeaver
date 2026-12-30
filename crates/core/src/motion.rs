@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::config::Node;
 use crate::envelope::Envelope;
+use crate::keys::Keys;
 use crate::lfo::Lfo;
 use crate::node::Signal;
 use crate::notes::Source;
@@ -26,6 +27,8 @@ pub(crate) struct Motion {
     /// Stands for the input of this flow.
     pub port: PortId,
     bipolar: bool,
+    /// What starts it. Always empty for an `lfo` that runs by itself.
+    keys: Keys,
     kind: Kind,
 }
 
@@ -42,7 +45,7 @@ impl Motion {
         let (kind, bipolar) = match node {
             Node::Envelope(_) => (Kind::Envelope(Envelope::new()), false),
             Node::Lfo(settings) => {
-                let lfo = Lfo::new(settings.id, active);
+                let lfo = Lfo::new(settings, active);
                 (Kind::Lfo(lfo), settings.bipolar)
             }
             _ => return None,
@@ -52,6 +55,7 @@ impl Motion {
             reader: flow,
             port,
             bipolar,
+            keys: Keys::new(),
             kind,
         })
     }
@@ -78,62 +82,51 @@ impl Motion {
         }
     }
 
+    /// A key goes down.
     pub fn take(&mut self, source: Source, signal: &Signal<'_>) {
-        if let Kind::Envelope(envelope) = &mut self.kind {
-            envelope.take(source, signal);
-        }
+        self.keys.take(source, signal);
     }
 
     /// A key goes up. `false` if it is not down here.
     pub fn release(&mut self, source: Source) -> bool {
-        match &mut self.kind {
-            Kind::Envelope(envelope) => envelope.release(source),
-            Kind::Lfo(_) => false,
-        }
+        self.keys.release(source)
     }
 
     /// The device of `input` is unplugged. Returns whether its keys were the
     /// last ones: the value must then go to rest.
     pub fn forget(&mut self, input: PortId) -> bool {
-        match &mut self.kind {
-            Kind::Envelope(envelope) => envelope.forget(input),
-            Kind::Lfo(_) => false,
-        }
+        self.keys.forget(input)
     }
 
     /// Whether a matching key is down.
     pub fn holds_key(&self, matches: impl Fn(Source) -> bool) -> bool {
-        match &self.kind {
-            Kind::Envelope(envelope) => envelope.holds_key(matches),
-            Kind::Lfo(_) => false,
-        }
+        self.keys.holds(matches)
     }
 
     /// Forgets the keys.
     pub fn clear(&mut self) {
-        if let Kind::Envelope(envelope) = &mut self.kind {
-            envelope.clear();
-        }
+        self.keys.clear();
     }
 
     /// Its scene begins.
-    pub fn wake(&mut self) {
+    pub const fn wake(&mut self) {
         if let Kind::Lfo(lfo) = &mut self.kind {
-            lfo.set_awake(true);
+            lfo.wake();
         }
     }
 
     /// Its scene ends. [`Self::stop`] puts the value to rest.
     pub fn sleep(&mut self) {
-        match &mut self.kind {
-            Kind::Envelope(envelope) => envelope.sleep(),
-            Kind::Lfo(lfo) => lfo.set_awake(false),
+        self.keys.sleep();
+        if let Kind::Lfo(lfo) = &mut self.kind {
+            lfo.sleep();
         }
     }
 
-    /// Goes to rest at once. Returns whether it was elsewhere. An `lfo` that is
-    /// awake begins again just after.
-    pub fn stop(&mut self) -> bool {
+    /// Goes to rest at once. Returns whether it was elsewhere. An `lfo` that
+    /// runs by itself begins again just after.
+    pub const fn stop(&mut self) -> bool {
+        self.keys.settle();
         match &mut self.kind {
             Kind::Envelope(envelope) => envelope.stop(),
             Kind::Lfo(lfo) => lfo.stop(),
@@ -143,8 +136,10 @@ impl Motion {
     /// When [`Self::advance`] must next be called. `node` has the settings.
     pub fn next(&self, node: &Node) -> Option<Duration> {
         match (&self.kind, node) {
-            (Kind::Envelope(envelope), Node::Envelope(settings)) => envelope.next(settings),
-            (Kind::Lfo(lfo), _) => lfo.next(),
+            (Kind::Envelope(envelope), Node::Envelope(settings)) => {
+                envelope.next(settings, &self.keys)
+            }
+            (Kind::Lfo(lfo), _) => lfo.next(&self.keys),
             _ => None,
         }
     }
@@ -168,9 +163,11 @@ impl Motion {
     pub fn advance(&mut self, node: &Node, tempo: &Tempo, now: Duration) -> Option<Value> {
         let level = match (&mut self.kind, node) {
             (Kind::Envelope(envelope), Node::Envelope(settings)) => {
-                envelope.advance(settings, tempo.beat, now)
+                envelope.advance(settings, &mut self.keys, tempo.beat, now)
             }
-            (Kind::Lfo(lfo), Node::Lfo(settings)) => lfo.advance(settings, tempo, now),
+            (Kind::Lfo(lfo), Node::Lfo(settings)) => {
+                lfo.advance(settings, &mut self.keys, tempo, now)
+            }
             _ => None,
         };
         level.map(|level| self.value(level))
@@ -179,11 +176,14 @@ impl Motion {
     /// The same, but a key that goes down always gives a value: a parameter may
     /// have been moved elsewhere.
     pub fn advance_param(&mut self, node: &Node, tempo: &Tempo, now: Duration) -> Option<Value> {
-        let struck = matches!(&self.kind, Kind::Envelope(envelope) if envelope.is_struck());
+        let struck = self.keys.is_struck();
         let value = self.advance(node, tempo, now);
-        value.or_else(|| match &self.kind {
-            Kind::Envelope(envelope) if struck => Some(self.value(envelope.level())),
-            _ => None,
+        value.or_else(|| {
+            let level = match &self.kind {
+                Kind::Envelope(envelope) => envelope.level(),
+                Kind::Lfo(lfo) => lfo.level(),
+            };
+            struck.then(|| self.value(level))
         })
     }
 }

@@ -103,3 +103,4 @@ to = "synth"
 | `22-envelope` | a filter that opens with each key, and a volume that pumps with the bass drum |
 | `23-fading-arpeggio` | an arpeggio that fades away while you hold the chord |
 | `24-lfo` | a filter that opens and closes in time with a drum machine, with a knob for the depth |
+| `25-vibrato` | a vibrato that comes little by little on long notes |

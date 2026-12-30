@@ -119,7 +119,7 @@ The same principle gives other effects. Replace the first flow, and the setting 
 |---|---|
 | a filter that moves with each note of an arpeggio | `envelope` after [`arpeggiator`](../nodes/arpeggiator.md) |
 | a sound that swells | a long `attack` on CC 11, the expression |
-| a vibrato that comes after a while | a long `attack` on CC 1, the modulation |
+| a vibrato that comes after a while | a long `attack` on CC 1, the modulation; or [your own vibrato](lfos.md#add-a-vibrato-to-long-notes) |
 | a note that falls when it is released | `release`, then [`curve`](../nodes/curve.md) with `in = [0, 1]` and `out = [-0.2, 0]`, then [`to_pitchbend`](../nodes/to_pitchbend.md) |
 | a stronger effect for the notes played harder | `velocity = 1` |
 | a movement for the left hand only | [`split`](../nodes/split.md) before |
