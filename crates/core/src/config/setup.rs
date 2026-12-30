@@ -10,7 +10,7 @@ use toml::{Spanned, Value};
 use super::Library;
 use super::fields::{Fields, Problem, Problems, RawTable, table};
 use super::hardware::{ENCODER, Input, Names, Reads};
-use super::node::{Adsr, Arpeggio, Node, Setting, Slot};
+use super::node::{Adsr, Arpeggio, Node, Oscillation, Setting, Slot};
 use super::params::{duration, number};
 use super::patch::{Instance, Patch, Port, PortType, Target};
 use super::send::{RawSend, Send, outputs, send};
@@ -96,8 +96,9 @@ pub struct Trigger {
 pub struct Flow {
     /// `None` when it is always active.
     pub scene: Option<usize>,
-    /// Name of an input or of a selector.
-    pub from: String,
+    /// Name of an input or of a selector. `None` for a flow that begins with an
+    /// `lfo`.
+    pub from: Option<String>,
     /// How many positions the input has, if it is a selector.
     pub positions: Option<u8>,
     pub through: Vec<Node>,
@@ -117,6 +118,7 @@ impl Flow {
                 match node {
                     Node::Delay { time } => is_beats(time),
                     Node::Arpeggiator(Arpeggio { step, .. }) => is_beats(step),
+                    Node::Lfo(Oscillation { period, .. }) => is_beats(period),
                     Node::Envelope(Adsr {
                         attack,
                         decay,
@@ -131,7 +133,7 @@ impl Flow {
     /// Whether `pickup` on the input `name` has an effect here. A calculation
     /// also depends on other controls, which have no reason to wait.
     pub(super) fn picks_up(&self, name: &str) -> bool {
-        self.from == name
+        self.from.as_deref() == Some(name)
             && !self.through.iter().any(Node::is_combined)
             && self.through.iter().any(|n| matches!(n, Node::ToCc { .. }))
     }
@@ -342,7 +344,8 @@ pub(super) fn parse(
     for name in selector_names {
         let used = |control: &String| control == name.get_ref();
         let follows = |live: &Live| matches!(&live.control, Control::Input(name) if used(name));
-        let in_flow = |flow: &Flow| used(&flow.from) || flow.live.iter().any(follows);
+        let in_flow =
+            |flow: &Flow| flow.from.as_ref().is_some_and(used) || flow.live.iter().any(follows);
         let setters = all.setters.iter().map(|setter| &setter.flow);
         // A route with an error has no flow.
         if problems.errors.is_empty()
@@ -726,7 +729,7 @@ fn route(
     let mut set = BTreeMap::new();
     for flow in &instances {
         if let Target::Param(param) = flow.to
-            && inputs.contains_key(flow.from)
+            && flow.from.is_none_or(|from| inputs.contains_key(from))
             && !set.contains_key(param)
             && let Some(start) = patch.params[param].start(&values[param])
         {
@@ -786,8 +789,12 @@ fn route(
     let mut connected = false;
     for mut flow in in_order(instances) {
         // An optional port may be left unconnected.
-        let Some(sources) = inputs.get(flow.from) else {
-            continue;
+        let sources: Vec<_> = match flow.from {
+            Some(from) => match inputs.get(from) {
+                Some(names) => names.iter().cloned().map(Some).collect(),
+                None => continue,
+            },
+            None => vec![None],
         };
         let live = live(&flow);
         // Every device of a list plays the same arpeggio or envelope.
@@ -796,13 +803,14 @@ fn route(
             match node {
                 Node::Arpeggiator(settings) => settings.id = id,
                 Node::Envelope(settings) => settings.id = id,
+                Node::Lfo(settings) => settings.id = id,
                 _ => {}
             }
         }
-        let instance = |from: &String, to: &str| Flow {
+        let instance = |from: &Option<String>, to: &str| Flow {
             scene,
             from: from.clone(),
-            positions: patch.inputs[flow.from].positions,
+            positions: flow.from.and_then(|from| patch.inputs[from].positions),
             through: flow.through.clone(),
             live: live.clone(),
             to: to.to_owned(),
@@ -874,7 +882,7 @@ fn single_controls(
             // An envelope can have several keyboards.
             let mut nodes = flow.through.iter();
             let shared = nodes.any(|node| matches!(node, Node::Envelope(_)));
-            with.chain((!shared).then_some(flow.from))
+            with.chain(flow.from.filter(|_| !shared))
         })
         .collect();
     for name in combined {
@@ -995,7 +1003,11 @@ impl Ends<'_> {
             }
             (Some(short), None) => {
                 let Some(name) = only else {
-                    let reason = format!("patch `{patch}` has several {what}s: use `{long_key}`");
+                    let reason = if self.ports.is_empty() {
+                        format!("patch `{patch}` has no {what}: remove `{short_key}`")
+                    } else {
+                        format!("patch `{patch}` has several {what}s: use `{long_key}`")
+                    };
                     problems.add(short.span(), reason);
                     return connected;
                 };

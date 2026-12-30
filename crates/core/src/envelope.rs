@@ -9,14 +9,13 @@ use std::time::Duration;
 
 use crate::config::Adsr;
 use crate::midi::Message;
+use crate::motion::STEP;
 use crate::node::{self, Signal};
 use crate::notes::Source;
 use crate::router::PortId;
 
 /// How many keys an envelope can hold.
 const KEYS: usize = 128;
-/// The time between two values while it moves.
-const STEP: Duration = Duration::from_millis(5);
 
 #[derive(Debug)]
 struct Key {
@@ -46,13 +45,6 @@ enum Phase {
 
 #[derive(Debug)]
 pub(crate) struct Envelope {
-    /// The flow that gives the settings, with its last node. Others may bring
-    /// keys.
-    pub flow: usize,
-    /// The flow that reads the value.
-    pub reader: usize,
-    /// Stands for the input of this flow.
-    pub port: PortId,
     keys: Vec<Key>,
     strike: Option<Strike>,
     /// A key went up since the last value.
@@ -65,17 +57,14 @@ pub(crate) struct Envelope {
     /// The top of the attack, which depends on the velocity.
     peak: f64,
     /// When the next value comes, while it moves.
-    next: Duration,
+    pub next: Duration,
     /// The last value given.
     level: f64,
 }
 
 impl Envelope {
-    pub fn new(flow: usize, port: PortId) -> Self {
+    pub fn new() -> Self {
         Self {
-            flow,
-            reader: flow,
-            port,
             keys: Vec::with_capacity(KEYS),
             strike: None,
             released: false,
@@ -172,11 +161,6 @@ impl Envelope {
         self.level
     }
 
-    /// Whether [`Self::advance`] must be called at `now`.
-    pub fn is_due(&self, settings: &Adsr, now: Duration) -> bool {
-        self.next(settings).is_some_and(|next| next <= now)
-    }
-
     /// When [`Self::advance`] must next be called.
     pub fn next(&self, settings: &Adsr) -> Option<Duration> {
         if self.strike.is_some() || self.released {
@@ -190,13 +174,6 @@ impl Envelope {
                 moves.then_some(Duration::ZERO)
             }
             _ => Some(self.next),
-        }
-    }
-
-    /// After a long interruption, only the present value counts.
-    pub fn catch_up(&mut self, now: Duration) {
-        if self.next.saturating_add(STEP) < now {
-            self.next = now;
         }
     }
 

@@ -1,6 +1,6 @@
 # Nodes
 
-A node is a single operation in a flow of a [patch](../reference/patch-toml.md). It handles some types of value and passes the others unchanged, except `envelope`, which stops them.
+A node is a single operation in a flow of a [patch](../reference/patch-toml.md). It handles some types of value and passes the others unchanged, except `envelope`, which stops them, and `lfo`, which has no input.
 
 | Node | Does | Handles | Gives |
 |---|---|---|---|
@@ -13,6 +13,7 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`velocity`](velocity.md) | changes how hard notes are played | notes | notes |
 | [`arpeggiator`](arpeggiator.md) | plays the notes that are held one after the other | notes | notes |
 | [`envelope`](envelope.md) | makes a movement when a key goes down, then up | notes, `on_off` | `unipolar` |
+| [`lfo`](lfo.md) | makes a movement that repeats by itself | nothing: it begins a flow | `unipolar`, or `bipolar` |
 | [`delay`](delay.md) | holds everything back for a while | all but `duration` | the same |
 | [`range`](range.md) | narrows, stretches or reverses a movement | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` for a `bipolar` |
 | [`curve`](curve.md) | follows points: other response, neutral zone, change of type | `unipolar`, `on_off`, `bipolar` | the type received, or `as` |
@@ -47,7 +48,7 @@ Every setting can be written as a value. Most also accept `"$name"`, the value o
 | a number of semitones | `semitones`, or `selector` of numbers of semitones |
 | intervals | `intervals`, or `selector` of lists of intervals |
 | a duration | `duration`, or `selector` of durations |
-| a choice in a list of words, such as `order` | `selector` of these words |
+| a choice in a list of words, such as `order` or `shape` | `selector` of these words |
 | a number of octaves, hits or steps | `selector` of numbers |
 | `true` or `false` | `on_off`, or `selector` of these values |
 

@@ -1,6 +1,6 @@
 # Make a sound move
 
-An envelope is a movement that a key starts: it goes up, stays while the key is down, then comes back. Synthesizers have their own for each sound. The node [`envelope`](../nodes/envelope.md) makes one more, for any CC, with a depth and a speed that you can put on knobs.
+An envelope is a movement that a key starts: it goes up, stays while the key is down, then comes back. Synthesizers have their own for each sound. The node [`envelope`](../nodes/envelope.md) makes one more, for any CC, with a depth and a speed that you can put on knobs. For a movement that repeats by itself, see [Make a movement that repeats](lfos.md).
 
 The example `22-envelope` does the first two uses below.
 

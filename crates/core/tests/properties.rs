@@ -26,7 +26,7 @@ fn config() -> Config {
     }
     let flow = |from: &str, through| Flow {
         scene: None,
-        from: from.into(),
+        from: Some(from.into()),
         positions: None,
         through,
         live: Vec::new(),

@@ -24,6 +24,7 @@ You describe this in a few text files, without programming.
 - [Follow a tempo](guides/tempo.md)
 - [Play arpeggios](guides/arpeggios.md)
 - [Make a sound move](guides/envelopes.md)
+- [Make a movement that repeats](guides/lfos.md)
 - [Combine several controls](guides/combine-controls.md)
 - [Use scenes](guides/scenes.md)
 - [Start with the Pi](guides/start-with-the-pi.md)

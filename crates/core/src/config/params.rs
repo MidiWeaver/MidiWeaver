@@ -6,7 +6,7 @@ use std::time::Duration;
 use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable, table};
-use super::node::{HITS, OCTAVES, OFFSET, ORDERS, Order, STEPS, Setting, Slot};
+use super::node::{HITS, OCTAVES, OFFSET, ORDERS, Order, SHAPES, STEPS, Setting, Shape, Slot};
 use super::patch::PortType;
 use crate::value::{self, Time, TypeSet, ValueType};
 
@@ -27,6 +27,7 @@ pub(super) enum Kind {
     Duration,
     /// Only a node takes them: a parameter gives them with a selector.
     Order,
+    Shape,
     Octaves,
     Hits,
     Steps,
@@ -61,6 +62,7 @@ impl Kind {
             Self::Bank => "bank",
             Self::Duration => "duration",
             Self::Order => "a selector of orders",
+            Self::Shape => "a selector of shapes",
             Self::Octaves => "a selector of numbers from 1 to 4",
             Self::Hits => "a selector of numbers from 0 to 32",
             Self::Steps => "a selector of numbers from 1 to 32",
@@ -81,6 +83,7 @@ impl Kind {
             Self::Bank => "a number from 0 to 16383 or a pair such as [63, 2]",
             Self::Duration => DURATION,
             Self::Order => ORDERS,
+            Self::Shape => SHAPES,
             Self::Octaves => "an integer from 1 to 4",
             Self::Hits => "an integer from 0 to 32",
             Self::Steps => "an integer from 1 to 32",
@@ -110,6 +113,7 @@ impl Kind {
             Self::Bank => bank(value).is_some(),
             Self::Duration => duration(value).is_ok(),
             Self::Order => Order::parse(value).is_some(),
+            Self::Shape => Shape::parse(value).is_some(),
             Self::Octaves => integer(value, *OCTAVES.start(), *OCTAVES.end()),
             Self::Hits => integer(value, *HITS.start(), *HITS.end()),
             Self::Steps => integer(value, *STEPS.start(), *STEPS.end()),
@@ -122,14 +126,23 @@ impl Kind {
             Slot::Channel | Slot::Channels(_) | Slot::ExceptChannels(_) => Self::Channel,
             Slot::Note | Slot::First | Slot::Below | Slot::Root => Self::Note,
             Slot::Cc | Slot::Ccs(_) | Slot::ExceptCcs(_) => Self::Cc,
-            Slot::Velocity | Slot::Gate | Slot::Swing | Slot::Sustain => Self::Unipolar,
+            Slot::Velocity
+            | Slot::Gate
+            | Slot::Swing
+            | Slot::Sustain
+            | Slot::Symmetry
+            | Slot::Depth
+            | Slot::Phase => Self::Unipolar,
             Slot::Hold | Slot::Retrigger | Slot::OneShot => Self::OnOff,
             Slot::Out(_) | Slot::With(_) => Self::Number,
             Slot::Semitones => Self::Semitones,
             Slot::Intervals => Self::Intervals,
             Slot::Bank => Self::Bank,
-            Slot::Time | Slot::Step | Slot::Attack | Slot::Decay | Slot::Release => Self::Duration,
+            Slot::Time | Slot::Step | Slot::Attack | Slot::Decay | Slot::Release | Slot::Period => {
+                Self::Duration
+            }
             Slot::Order => Self::Order,
+            Slot::Shape => Self::Shape,
             Slot::Octaves => Self::Octaves,
             Slot::Hits => Self::Hits,
             Slot::Steps => Self::Steps,
@@ -171,6 +184,7 @@ impl Kind {
             Self::Bank => bank(value).map(Setting::Bank),
             Self::Duration => duration(value).ok().map(Setting::Duration),
             Self::Order => Order::parse(value).map(Setting::Order),
+            Self::Shape => Shape::parse(value).map(Setting::Shape),
         }
     }
 }

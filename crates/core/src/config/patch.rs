@@ -7,7 +7,7 @@ use serde::Deserialize;
 use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable, table};
-use super::node::{self, Node, Slot};
+use super::node::{self, Node, Oscillation, Shape, Slot};
 use super::params::{self, Param, Scope};
 use crate::value::{TypeSet, ValueType};
 
@@ -97,7 +97,8 @@ impl PortType {
 
 /// A flow with the values of a route, between two ports of its patch.
 pub(super) struct Instance<'a> {
-    pub from: &'a str,
+    /// `None` for a flow that begins with an `lfo`.
+    pub from: Option<&'a str>,
     pub through: Vec<Node>,
     /// Where each parameter is: its name, the position of the node, the slot.
     pub uses: Vec<(String, usize, Slot)>,
@@ -117,6 +118,8 @@ type RawPorts = BTreeMap<Spanned<String>, Spanned<Value>>;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawPatch {
+    /// A patch may only have an `lfo`.
+    #[serde(default)]
     inputs: RawPorts,
     outputs: RawPorts,
     #[serde(default)]
@@ -127,13 +130,17 @@ struct RawPatch {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawFlow {
-    from: Spanned<String>,
+    from: Option<Spanned<String>>,
     #[serde(default)]
     through: Vec<Spanned<RawTable>>,
     to: Spanned<String>,
 }
 
 impl RawFlow {
+    fn from(&self) -> Option<&str> {
+        self.from.as_ref().map(|from| from.get_ref().as_str())
+    }
+
     fn target(&self) -> Target<'_> {
         let to = self.to.get_ref();
         params::name(to).map_or(Target::Output(to), Target::Param)
@@ -268,7 +275,7 @@ impl Patch {
             let mut read = BTreeSet::new();
             self.check_flow(flow, &scope, (&mut inputs, &mut read), problems);
             params.extend(read.iter().cloned());
-            inputs.insert(flow.from.get_ref().clone());
+            inputs.extend(flow.from().map(str::to_owned));
             match flow.target() {
                 Target::Output(output) => _ = outputs.insert(output.into()),
                 Target::Param(param) => set.push((param, read, flow.to.span())),
@@ -302,11 +309,19 @@ impl Patch {
         (used_inputs, used): (&mut BTreeSet<String>, &mut BTreeSet<String>),
         problems: &mut Problems,
     ) {
-        let from = flow.from.get_ref();
-        let mut types = self.inputs.get(from).map(|port| port.kind.carries());
-        if types.is_none() {
-            problems.add(flow.from.span(), format!("unknown input `{from}`"));
-        }
+        let mut types = match &flow.from {
+            Some(from) => {
+                let port = self.input(from.get_ref());
+                if port.is_none() {
+                    let reason = format!("unknown input `{}`", from.get_ref());
+                    problems.add(from.span(), reason);
+                }
+                port.map(|port| port.kind.carries())
+            }
+            None => Some(TypeSet::default()),
+        };
+        // Whether something gives a value to the next node.
+        let mut has_source = flow.from.is_some();
         let expected = match self.target_type(flow) {
             Ok(expected) => expected,
             Err(reason) => {
@@ -321,6 +336,7 @@ impl Patch {
         let mut delayed = false;
         let mut arpeggiated = false;
         let mut enveloped = false;
+        let mut oscillates = false;
         for raw in &flow.through {
             let mut raw = raw.clone();
             let span = raw.span();
@@ -337,9 +353,23 @@ impl Patch {
                 if constant && let Err(reason) = node.check_zone() {
                     problems.add(span.clone(), format!("node `{name}`: {reason}"));
                 }
+                let has_no_effect = constant
+                    && matches!(
+                        node,
+                        Node::Lfo(Oscillation {
+                            shape: Shape::Saw | Shape::Random | Shape::Drift,
+                            symmetry,
+                            ..
+                        }) if symmetry != 0.5
+                    );
+                if has_no_effect {
+                    let reason = "node `lfo`: `symmetry` has no effect on this shape";
+                    problems.warn(span.clone(), reason);
+                }
                 Some((name, node, large))
             });
             let Some((name, mut node, large)) = node else {
+                has_source = true;
                 // The types after a wrong node are unknown.
                 types = None;
                 continue;
@@ -351,7 +381,20 @@ impl Patch {
                 problems.warn(span.clone(), reason);
             }
             used_inputs.extend(node.with().map(str::to_owned));
+            let needs_source = !has_source;
+            has_source = true;
             let reason = match (&node, flow.target()) {
+                (Node::Lfo(_), _) if !needs_source => {
+                    Some("must be the first node of a flow without `from`")
+                }
+                (Node::Lfo(_), _) => None,
+                _ if needs_source => {
+                    types = None;
+                    Some("needs a value: only a flow that begins with `lfo` can leave out `from`")
+                }
+                (Node::Delay { .. }, _) if oscillates => {
+                    Some("cannot come after `lfo`: use its setting `phase`")
+                }
                 (Node::Delay { .. } | Node::Arpeggiator(_), Target::Param(_)) => {
                     Some("cannot be used in a flow that sets a parameter")
                 }
@@ -370,6 +413,7 @@ impl Patch {
             delayed |= matches!(node, Node::Delay { .. });
             arpeggiated |= matches!(node, Node::Arpeggiator(_));
             enveloped |= matches!(node, Node::Envelope(_));
+            oscillates |= matches!(node, Node::Lfo(_));
             if let Err(reason) = node.connect(types.unwrap_or_default(), |name| self.input(name)) {
                 problems.add(span, format!("node `{name}`: {reason}"));
                 types = None;
@@ -378,7 +422,7 @@ impl Patch {
             let Some(input) = types else { continue };
             let output = node.output(input);
             types = None;
-            if input.intersection(node.accepts()).is_empty() {
+            if !matches!(node, Node::Lfo(_)) && input.intersection(node.accepts()).is_empty() {
                 let reason = format!(
                     "node `{name}` expects {} but receives {input}",
                     node.accepts()
@@ -393,6 +437,10 @@ impl Patch {
             }
         }
 
+        if !has_source {
+            let reason = "a flow without `from` must begin with the node `lfo`";
+            problems.add(flow.to.span(), reason);
+        }
         if let Some(types) = types
             && !types.difference(expected).is_empty()
         {
@@ -424,8 +472,8 @@ impl Patch {
                 "a flow cannot set parameter `{name}`: its type must be unipolar, bipolar, on_off, selector or duration"
             )
         })?;
-        let from = flow.from.get_ref();
         if let Some(own) = param.positions()
+            && let Some(from) = flow.from()
             && let Some(given) = self.input(from).and_then(|port| port.positions)
             && own != given
         {
@@ -452,7 +500,9 @@ impl Patch {
         };
         let mut instance = |flow: &'a RawFlow| {
             let (mut through, mut uses) = (Vec::new(), Vec::new());
-            let mut types = self.inputs[flow.from.get_ref()].kind.carries();
+            let from = flow.from();
+            let mut types =
+                from.map_or_else(TypeSet::default, |from| self.inputs[from].kind.carries());
             for raw in &flow.through {
                 let mut raw = raw.clone();
                 let found = scope.resolve(raw.get_mut(), problems)?;
@@ -464,7 +514,7 @@ impl Patch {
                 through.push(node);
             }
             Some(Instance {
-                from: flow.from.get_ref(),
+                from,
                 through,
                 uses,
                 to: flow.target(),

@@ -24,7 +24,7 @@ pub use hardware::{
 };
 pub use node::{
     Adsr, Arpeggio, BankChoice, CurveType, Degrees, MessageType, Node, Operand, Operation, Order,
-    Outside, Selection, Setting, Slot,
+    Oscillation, Outside, Selection, Setting, Shape, Slot,
 };
 use patch::{Patch, SYSTEM};
 pub use send::Send;

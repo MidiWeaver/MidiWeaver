@@ -203,7 +203,7 @@ fn run(name: &str) {
                 router.connected(router.output(&to).expect("unknown output"), send);
             }
             Action::Panic => router.panic(send),
-            // The clock never ends by itself.
+            // A clock or an `lfo` never ends by itself.
             Action::Stop => router.stop(send),
         }
     }
@@ -343,4 +343,9 @@ fn envelope() {
 #[test]
 fn fading_arpeggio() {
     run("fading_arpeggio.toml");
+}
+
+#[test]
+fn lfo() {
+    run("lfo.toml");
 }

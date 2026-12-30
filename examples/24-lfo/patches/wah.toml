@@ -1,0 +1,16 @@
+# Opens and closes the filter in rhythm, once in each half note.
+[outputs]
+out = "midi"
+
+[params]
+depth = { type = "unipolar", default = 1 }
+
+# A flow that begins with `lfo` needs no `from`. CC 74 opens the filter of many
+# synthesizers, and `range` chooses the lowest and the highest point.
+[[flows]]
+through = [
+  { node = "lfo", period = "1/2", depth = "$depth" },
+  { node = "range", out = [0.3, 0.9] },
+  { node = "to_cc", cc = 74, channel = 1 },
+]
+to = "out"
