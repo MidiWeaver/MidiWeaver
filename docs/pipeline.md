@@ -94,10 +94,11 @@ The example `05-live` plays chords, and a knob selects the kind of chord:
 Note 64, the major third of the first chord, is released although the knob now says minor. `midiweaver run <folder> --log-events` shows this for your own configuration: `in` is step 1, `out` is step 6.
 
 ## Time
-The engine sleeps until an event arrives. It wakes up by itself in two cases:
+The engine sleeps until an event arrives. It wakes up by itself in three cases:
 
 - the end of a `debounce_ms`, to check whether the switch has changed meanwhile;
-- the time of an event held by a [`delay`](nodes/delay.md).
+- the time of an event held by a [`delay`](nodes/delay.md);
+- the next tick of the [clock that it sends](#sending-the-clock).
 
 Everything else is the immediate result of an event.
 
@@ -140,6 +141,24 @@ The tempo comes from [`[clock]`](reference/setup-toml.md#tempo-clock). With `fro
 4. A gap longer than 250 ms, or than 3 usual ones, is a pause. The measure starts again after it, and the tempo stays meanwhile.
 
 The tick then goes along the flows of its device, as without `[clock]`.
+
+A control can also set the tempo. It is read after the choice of the scene, before the flows run, like the parameters. The next tick is already planned and stays: the new tempo counts from there.
+
+### Sending the clock
+The outputs in `to` receive the clock directly. It goes through no flow:
+
+```mermaid
+flowchart LR
+  own[Own ticks, 24 per beat] --> to[Outputs in to]
+  play[play button] -- Start or Stop --> to
+  device[Device in from] -- its clock --> to
+  routes[Clock of the routes] -- dropped --x to
+```
+
+- **Its own clock** ticks as soon as MidiWeaver runs. When several things are due at the same time, the tick goes out first, then what leaves the agenda.
+- **No drift.** The time of a tick is that planned for the last one, plus 1/24 of a beat. A tick sent late does not delay the next ones. After an interruption of more than one beat, the clock goes on from the present, without the missing ticks.
+- **The clock of a device** is passed on at once, before the flows of its device run.
+- **At the end**, Stop goes out before the notes are released, if the devices were playing.
 
 In the core, time is always given by the caller. The tests use a simulated clock, so they are exact and do not wait.
 

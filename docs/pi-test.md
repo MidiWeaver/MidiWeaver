@@ -45,6 +45,7 @@ Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
 | `16-dynamics` | turn the knob to its end, then play softly and hard | all the notes have the same velocity; with the knob at 0, they follow your touch |
 | `17-echo` | play short and long notes, then turn the knob while you play; stop with Ctrl-C during an echo | each note comes back softer and as long as it was held, sooner or later with the knob; nothing stays stuck, even after Ctrl-C |
 | `18-synced-echo` | with `--log-events`, start the clock of a drum machine or a sequencer, then change its tempo while you play | the printed tempo is that of the device, within 1 bpm; the echo falls in time with it. Report the device and the difference |
+| `19-clock` | set the drum machine to an external clock; press the button several times, turn the tempo knob, play the keyboard fast; stop with Ctrl-C while it plays | it starts and stops with the button, its speed follows the knob, and stays regular while you play; it stops at the end. Report the tempo that it displays and the one that `--log-events` prints |
 
 ### Pots and switches
 With `02-gpio`, check the two default filters. First stop `run` and use [`midiweaver monitor`](reference/commands.md#monitor) on the folder: press the switch 50 times, leave the pot still for the last 5 seconds, then press Ctrl-C. Report its last lines. Then, with `run`:

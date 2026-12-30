@@ -93,22 +93,37 @@ Each CC takes a value of its [default type](midi-messages.md#control-changes):
 See [Prepare the synthesizer](../guides/scenes.md#prepare-the-synthesizer).
 
 ## Tempo: `[clock]`
-The tempo that [note values](patch-toml.md#durations) follow:
+The tempo that [note values](patch-toml.md#durations) follow, and the clock that other devices receive:
 
 ```toml
 [clock]
-from = "drums"
-tempo = "120bpm"
+tempo = { from = "tempo_knob", out = ["60bpm", "180bpm"], default = "120bpm" }
+to = ["drums", "synth"]
+play = "play_button"
 ```
 
 | Key | Value | Default |
 |---|---|---|
-| `tempo` | from `"20bpm"` to `"300bpm"`; with `from`, the tempo until the clock is received | required |
-| `from` | a MIDI input, whose clock gives the tempo | none: the tempo does not change |
+| `tempo` | from `"20bpm"` to `"300bpm"`, or a table to set it with a control; with `from`, the tempo until the clock is received | required |
+| `from` | a MIDI input, whose clock gives the tempo | none: MidiWeaver has its own clock |
+| `to` | an output or a list of outputs that receive the clock | none: it is not sent |
+| `play` | an `on_off` input or control that sends Start, then Stop, in turn; not with `from` | none |
+
+To set the tempo with a control, not with `from`:
+
+| Key of `tempo` | Value | Default |
+|---|---|---|
+| `from` | a `unipolar` input or control | required |
+| `out` | the tempo at both ends of its travel | required |
+| `default` | the tempo until it moves | required |
+
+Equal movements multiply the tempo by the same amount, as in [`to_duration`](../nodes/to_duration.md#the-progression). The result is a whole number of beats per minute, except at both ends.
+
 
 - There is one tempo for the whole setup, whatever the scene.
 - A tempo is the duration of a beat, a quarter note. It can therefore be written like any duration, except a note value: `"500ms"` is `"120bpm"`.
-- A route that uses note values without `[clock]` is an error. A `[clock]` without note values gives a warning.
+- A route that uses note values without `[clock]` is an error. A `[clock]` without `to` gives a warning when nothing uses note values.
+- The outputs in `to` receive no other clock: that of the routes is dropped there, with Start, Stop, Continue and the position in the song.
 
 See [Follow a tempo](../guides/tempo.md).
 
