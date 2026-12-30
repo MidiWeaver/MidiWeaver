@@ -791,10 +791,11 @@ fn route(
         };
         let live = live(&flow);
         // Every device of a list plays the same arpeggio or envelope.
+        let id = all.flows.len() + all.setters.len();
         for node in &mut flow.through {
             match node {
-                Node::Arpeggiator(settings) => settings.id = all.flows.len(),
-                Node::Envelope(settings) => settings.id = all.flows.len(),
+                Node::Arpeggiator(settings) => settings.id = id,
+                Node::Envelope(settings) => settings.id = id,
                 _ => {}
             }
         }
@@ -870,7 +871,10 @@ fn single_controls(
         .filter(|flow| flow.through.iter().any(Node::is_combined))
         .flat_map(|flow| {
             let with = flow.through.iter().flat_map(Node::with);
-            with.chain([flow.from])
+            // An envelope can have several keyboards.
+            let mut nodes = flow.through.iter();
+            let shared = nodes.any(|node| matches!(node, Node::Envelope(_)));
+            with.chain((!shared).then_some(flow.from))
         })
         .collect();
     for name in combined {

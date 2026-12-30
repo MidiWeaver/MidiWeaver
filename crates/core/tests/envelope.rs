@@ -149,6 +149,26 @@ impl Rig {
         .collect()
     }
 
+    /// The velocities of the notes since the last call.
+    fn velocities(&mut self) -> Vec<(u64, u8)> {
+        let sent = self.sent.drain(..);
+        sent.filter_map(|(at, _, message)| match message {
+            Message::NoteOn { velocity, .. } => Some((at, velocity)),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// The velocity of a drum, which follows `$force`.
+    fn force(&mut self) -> u8 {
+        self.sent.clear();
+        self.message("drums", &on(36, 127));
+        let force = self.velocities()[0].1;
+        self.message("drums", &off(36));
+        self.sent.clear();
+        force
+    }
+
     /// The last value of CC 74 since the last call.
     fn last(&mut self) -> Option<(u64, u8)> {
         self.values().last().copied()
@@ -715,6 +735,13 @@ fn mistakes() {
         assert!(errors[0].contains(expected), "{nodes}: {errors:?}");
     }
 
+    let arpeggio = r#"{ node = "arpeggiator", step = "1s" }, { node = "envelope" }"#;
+    let errors = load("param_arpeggio", &drums("\"keys\"", ""), &force(arpeggio)).unwrap_err();
+    assert!(
+        errors[0].contains("node `arpeggiator` cannot be used in a flow that sets a parameter"),
+        "{errors:?}"
+    );
+
     let errors = load(
         "alone",
         ROUTE,
@@ -725,6 +752,217 @@ fn mistakes() {
         errors[0].contains("add a node such as `to_cc`"),
         "{errors:?}"
     );
+}
+
+/// The drums play with the velocity `$force`, which these nodes set.
+fn force(nodes: &str) -> String {
+    format!(
+        r#"
+[inputs]
+in = "midi"
+drums = "midi"
+knob = {{ type = "unipolar", optional = true }}
+[outputs]
+out = "midi"
+[params]
+force = {{ type = "unipolar", default = 0.5 }}
+[[flows]]
+from = "drums"
+through = [{{ node = "velocity", out = [0, "$force"] }}]
+to = "out"
+[[flows]]
+from = "in"
+through = [{nodes}]
+to = "$force"
+"#
+    )
+}
+
+fn drums(input: &str, more: &str) -> String {
+    format!(
+        "[[routes]]\nuse = \"test\"\ninputs = {{ in = {input}, drums = \"drums\"{more} }}\nto = \"synth\"\n"
+    )
+}
+
+#[test]
+fn it_moves_a_parameter() {
+    let mut rig = Rig::new("param", &drums("\"keys\"", ""), &force(SHAPE));
+    // The default, until the first key.
+    assert_eq!(rig.force(), 64);
+    rig.on(60);
+    assert!(rig.sent.is_empty());
+    let mut forces = Vec::new();
+    for ms in [5, 10, 20, 40, 60] {
+        forces.push(rig.at(ms).force());
+    }
+    assert_eq!(forces, [32, 64, 127, 95, 64]);
+    assert!(rig.is_idle());
+    rig.at(100).off(60);
+    assert_eq!(rig.at(110).force(), 32);
+    // The smallest velocity, since 0 would be a release.
+    assert_eq!(rig.at(200).force(), 1);
+    assert!(rig.is_idle());
+}
+
+/// The parameter is set before the notes of the same instant.
+#[test]
+fn an_arpeggio_fades() {
+    let patch = |more: &str| {
+        whole(
+            "in = \"midi\"",
+            "{ node = \"arpeggiator\", step = \"100ms\" }, { node = \"velocity\", out = [\"$force\", \"$force\"] }",
+            &format!(
+                "[params]\nforce = {{ type = \"unipolar\", default = 0 }}\n[[flows]]\nfrom = \"in\"\nthrough = [{{ node = \"envelope\", decay = \"400ms\", sustain = 0{more} }}]\nto = \"$force\"\n"
+            ),
+        )
+    };
+    let mut rig = Rig::new("fade", ROUTE, &patch(", retrigger = false"));
+    rig.on(60).at(50).on(64).at(550);
+    let fade = [
+        (0, 127),
+        (100, 95),
+        (200, 64),
+        (300, 32),
+        (400, 1),
+        (500, 1),
+    ];
+    assert_eq!(rig.velocities(), fade);
+    rig.off(60).off(64).at(1000).on(60).at(1100);
+    assert_eq!(rig.velocities(), [(1000, 127), (1100, 95)]);
+
+    // Each key makes it loud again.
+    let mut rig = Rig::new("fade_again", ROUTE, &patch(""));
+    rig.on(60).at(200).on(64).at(300);
+    let loud = [(0, 127), (100, 95), (200, 64), (300, 95)];
+    assert_eq!(rig.velocities(), loud);
+}
+
+#[test]
+fn an_arpeggio_slows_down() {
+    let patch = whole(
+        "in = \"midi\"",
+        "{ node = \"arpeggiator\", step = \"$step\" }",
+        "[params]\nstep = { type = \"duration\", default = \"1s\" }\n[[flows]]\nfrom = \"in\"\nthrough = [{ node = \"envelope\", attack = \"200ms\" }, { node = \"to_duration\", out = [\"50ms\", \"200ms\"] }]\nto = \"$step\"\n",
+    );
+    let mut rig = Rig::new("slow", ROUTE, &patch);
+    rig.on(60).at(1000);
+    let times: Vec<_> = rig.velocities().iter().map(|(at, _)| *at).collect();
+    let steps: Vec<_> = times.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    assert!(steps.is_sorted(), "{steps:?}");
+    assert!(steps[0] < 100, "{steps:?}");
+    assert_eq!(steps.last(), Some(&200));
+}
+
+/// Two keyboards share it, a knob sets its depth, and a control that sets the
+/// same parameter takes over until the envelope moves again.
+#[test]
+fn a_parameter_has_several_sources() {
+    let nodes = r#"{ node = "envelope" }, { node = "mul", with = "knob" }"#;
+    let setup = drums("[\"keys\", \"pads\"]", ", knob = \"knob\"");
+    let mut rig = Rig::new("param_mul", &setup, &force(nodes));
+    rig.cc(1, 100).on(60).message("pads", &on(60, 9)).at(10);
+    assert_eq!(rig.force(), 100);
+    assert_eq!(rig.cc(1, 50).force(), 50);
+    assert_eq!(rig.off(60).at(20).force(), 50);
+    assert_eq!(rig.message("pads", &off(60)).at(30).force(), 1);
+
+    let more = "[[flows]]\nfrom = \"knob\"\nto = \"$force\"\n";
+    let patch = force(r#"{ node = "envelope" }"#) + more;
+    let mut rig = Rig::new("param_takeover", &setup, &patch);
+    assert_eq!(rig.on(60).force(), 127);
+    assert_eq!(rig.cc(1, 30).at(100).force(), 30);
+    assert_eq!(rig.on(62).force(), 127);
+    assert_eq!(rig.off(62).at(110).cc(1, 30).force(), 30);
+    assert_eq!(rig.off(60).at(200).force(), 1);
+}
+
+/// Each flow that sets a parameter has its own, and one can set another.
+#[test]
+fn parameters_have_their_own_envelopes() {
+    let patch = whole(
+        "in = \"midi\"",
+        &format!("{{ node = \"envelope\", sustain = \"$a\" }}, {TO_CC}"),
+        r#"[params]
+a = { type = "unipolar", default = 0 }
+b = { type = "unipolar", default = 0 }
+[[flows]]
+from = "in"
+through = [{ node = "split", first = 60 }, { node = "envelope", decay = "10ms", sustain = "$b" }]
+to = "$a"
+[[flows]]
+from = "in"
+through = [{ node = "split", below = 60 }, { node = "envelope" }, { node = "range", out = [0, 0.5] }]
+to = "$b"
+"#,
+    );
+    let mut rig = Rig::new("param_chain", ROUTE, &patch);
+    // `a` falls to `b`, which is at 0.
+    rig.on(60).at(100);
+    assert_eq!(rig.values(), [(0, 127), (5, 64), (10, 0)]);
+    // This key sets `b`, then `a` follows, then the CC.
+    rig.on(40).at(200);
+    assert_eq!(rig.values(), [(100, 64)]);
+    rig.off(40).at(300);
+    assert_eq!(rig.values(), [(200, 0)]);
+}
+
+#[test]
+fn a_parameter_goes_back_to_rest_at_once() {
+    let mut rig = Rig::new("param_panic", &drums("\"keys\"", ""), &force(SHAPE));
+    assert_eq!(rig.on(60).at(20).force(), 127);
+    rig.panic();
+    assert!(rig.is_idle());
+    assert_eq!(rig.force(), 1);
+
+    let nodes = r#"{ node = "envelope", release = "1s" }"#;
+    let mut rig = Rig::new("param_unplug", &drums("\"keys\"", ""), &force(nodes));
+    assert_eq!(rig.on(60).force(), 127);
+    assert_eq!(rig.unplug("keys").force(), 1);
+
+    let setup = drums("\"keys\"", "").replace("[[routes]]", "[[scenes.one.routes]]");
+    let setup = format!(
+        "start = \"one\"\n[controls]\nscene = {{ one = \"back\", two = \"go\" }}\n{setup}[[scenes.two.routes]]\nfrom = \"pads\"\nto = \"synth\"\n"
+    );
+    let mut rig = Rig::new("param_scene", &setup, &force(nodes));
+    assert_eq!(rig.on(60).force(), 127);
+    rig.cc(3, 127).at(100);
+    assert!(rig.is_idle());
+    // The keys of another scene do nothing.
+    rig.on(62).cc(4, 127);
+    assert_eq!(rig.force(), 1);
+    rig.off(60).off(62);
+    assert_eq!(rig.on(62).force(), 127);
+}
+
+#[test]
+fn a_button_moves_a_parameter() {
+    let patch = force(r#"{ node = "envelope" }"#).replace("in = \"midi\"", "in = \"on_off\"");
+    let mut rig = Rig::new("param_button", &drums("\"latch\"", ""), &patch);
+    assert_eq!(rig.cc(5, 127).cc(5, 0).force(), 127);
+    assert_eq!(rig.cc(5, 127).cc(5, 0).force(), 1);
+
+    // A switch that is closed at startup is not a press.
+    let mut rig = Rig::new("param_switch", &drums("\"switch\"", ""), &patch);
+    let switch = rig.router.input("switch").unwrap();
+    rig.router.init_switch(switch, true);
+    assert_eq!(rig.force(), 64);
+}
+
+/// The keyboards share the envelope: it is not a calculation between them.
+#[test]
+fn a_list_can_have_a_depth() {
+    let setup = ROUTE.replace(
+        "in = \"keys\"",
+        "in = [\"keys\", \"pads\"], knob = \"knob\"",
+    );
+    let nodes =
+        format!("{{ node = \"envelope\" }}, {{ node = \"mul\", with = \"knob\" }}, {TO_CC}");
+    let patch = whole("in = \"midi\"\nknob = \"unipolar\"", &nodes, "");
+    let mut rig = Rig::new("list_depth", &setup, &patch);
+    rig.cc(1, 40).values();
+    rig.message("pads", &on(60, 127)).on(60).at(10);
+    rig.message("pads", &off(60)).at(20).off(60);
+    assert_eq!(rig.values(), [(0, 40), (20, 0)]);
 }
 
 #[derive(Clone, Debug)]
@@ -759,13 +997,26 @@ proptest! {
         let patch = r#"
 [inputs]
 in = "midi"
+drums = "midi"
 knob = "unipolar"
 [outputs]
 out = "midi"
 [params]
 time = { type = "duration", default = "20ms" }
 level = { type = "unipolar", default = 0.5 }
+force = { type = "unipolar", default = 0 }
 button = { type = "on_off", default = false }
+[[flows]]
+from = "drums"
+through = [{ node = "velocity", out = [0, "$force"] }]
+to = "out"
+[[flows]]
+from = "in"
+through = [
+  { node = "envelope", attack = "$time", decay = "$time", sustain = "$level", release = "$time", one_shot = "$button" },
+  { node = "mul", with = "knob" },
+]
+to = "$force"
 [[flows]]
 from = "knob"
 through = [{ node = "to_duration", out = ["1ms", "300ms"] }]
@@ -787,7 +1038,7 @@ through = [
 ]
 to = "out"
 "#;
-        let setup = "start = \"one\"\n[controls]\nscene = { one = \"back\", two = \"go\" }\n[[scenes.one.routes]]\nuse = \"test\"\ninputs = { in = [\"keys\", \"pads\"], knob = \"knob\" }\nto = \"synth\"\nparams = { level = \"knob\", button = \"button\" }\n[[scenes.two.routes]]\nfrom = \"drums\"\nto = \"synth\"\n";
+        let setup = "start = \"one\"\n[controls]\nscene = { one = \"back\", two = \"go\" }\n[[scenes.one.routes]]\nuse = \"test\"\ninputs = { in = [\"keys\", \"pads\"], drums = \"drums\", knob = \"knob\" }\nto = \"synth\"\nparams = { level = \"knob\", button = \"button\" }\n[[scenes.two.routes]]\nfrom = \"drums\"\nto = \"synth\"\n";
         let mut rig = Rig::new("any", setup, patch);
         let mut ms = 0;
         let ends = (60..63).flat_map(|note| [Op::Key(note, false), Op::Pad(note, false)]);
@@ -815,5 +1066,8 @@ to = "out"
             });
             prop_assert!(last.is_none_or(|value| value == 0), "CC {number}: {last:?}");
         }
+        // In the scene that has the flow.
+        rig.cc(4, 0).cc(4, 127);
+        prop_assert_eq!(rig.force(), 1);
     }
 }
