@@ -129,6 +129,18 @@ sequenceDiagram
 - **Panic and unplugged devices** remove what they concern.
 - **Size.** The agenda has room for 1024 events, reserved at startup. The room for the release of a note is taken when the note comes in, so a release always fits.
 
+### The tempo
+A tempo is kept as the duration of a beat. When an event reaches a `delay` whose time is a note value, the engine calculates how long this is at that moment, then writes the result in the agenda. What waits there is therefore a time, which a new tempo does not change.
+
+The tempo comes from [`[clock]`](reference/setup-toml.md#tempo-clock). With `from`, the engine measures the clock of a device:
+
+1. Each tick is an event like the others. The time that counts is the one when it leaves the queue.
+2. The tempo is updated before the flows run for this tick.
+3. It is the average over the last 24 ticks, a beat. An error of 3 ms on a tick changes a tempo of 120 bpm by 1 bpm at most.
+4. A gap longer than 250 ms, or than 3 usual ones, is a pause. The measure starts again after it, and the tempo stays meanwhile.
+
+The tick then goes along the flows of its device, as without `[clock]`.
+
 In the core, time is always given by the caller. The tests use a simulated clock, so they are exact and do not wait.
 
 ## Real time
@@ -144,5 +156,5 @@ The engine does nothing that could make a note wait: it does not read or write f
 |---|---|
 | Receive | `crates/io`, then `devices.rs`, `pots.rs` and `contacts.rs` in `crates/engine` |
 | The queue and its loop | `crates/engine/src/run.rs` |
-| Prepare to check | `crates/core/src/router.rs`; nodes in `node.rs`, held notes in `notes.rs`, agenda in `agenda.rs` |
+| Prepare to check | `crates/core/src/router.rs`; nodes in `node.rs`, held notes in `notes.rs`, agenda in `agenda.rs`, tempo in `tempo.rs` |
 | Send | `crates/engine/src/engine.rs` |

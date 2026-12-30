@@ -8,7 +8,7 @@ Holds back everything it receives, then lets it go on after a set time.
 
 | Key | Values | Default | `"$name"` |
 |---|---|---|---|
-| `time` | a [duration](../reference/patch-toml.md#durations) from 0 to 60 s, such as `"300ms"` | required | yes |
+| `time` | a [duration](../reference/patch-toml.md#durations) from 0 to 60 s, such as `"300ms"` or `"1/8"` | required | yes |
 
 ## Example: an echo
 `delay` does not send the original. For an echo, a first flow plays the notes at once, and a second one plays them again:
@@ -47,9 +47,13 @@ This is the example `17-echo`. The first flow, with [`to_duration`](to_duration.
 
 Only notes have an echo here, thanks to `filter`. Without it, the late values of the pedal and of the pitch wheel would mix with those of the moment.
 
+## Example: an echo in time
+With a tempo in [`setup.toml`](../reference/setup-toml.md#tempo-clock), `time` can be a note value, such as `"1/8."` for a dotted eighth note. See [Follow a tempo](../guides/tempo.md) and the example `18-synced-echo`.
+
 ## What stays right
 - **Each note keeps its length.** Its release waits as long as the note did, even if `time` has changed since. No note stays stuck.
 - **A note held by the keyboard and by its echo** stops when both have let it go.
+- **When the tempo changes**, what already waits keeps its time. The next notes take the new tempo.
 - **When `time` gets shorter**, a new note may come out before older ones, but a CC, a pitch bend or a pedal never does: the old value would come last, and stay.
 - **Nodes before `delay` run at once, those after it when the event comes out**, with their settings of that moment.
 
