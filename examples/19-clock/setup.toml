@@ -1,0 +1,9 @@
+# MidiWeaver gives the tempo to the drum machine and to the synthesizer.
+[clock]
+tempo = { from = "tempo_knob", out = ["60bpm", "180bpm"], default = "100bpm" }
+to = ["drums", "synth"]
+play = "play_button"        # Start, then Stop at the next press
+
+[[routes]]
+from = "keyboard"
+to = "synth"

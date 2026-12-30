@@ -8,12 +8,12 @@ use serde::Deserialize;
 use toml::{Spanned, Value};
 
 use super::Library;
-use super::fields::{Fields, Problem, Problems, RawTable};
+use super::fields::{Fields, Problem, Problems, RawTable, table};
 use super::hardware::{ENCODER, Input, Names, Reads};
 use super::node::{Node, Setting, Slot};
 use super::params::{duration, number};
 use super::patch::{Instance, Patch, Port, PortType, Target};
-use super::send::{RawSend, Send, send};
+use super::send::{RawSend, Send, outputs, send};
 use crate::value::{self, Time};
 
 /// What the engine runs: each flow of each patch, between two devices.
@@ -51,6 +51,20 @@ pub struct Clock {
     pub beat: Duration,
     /// Name of the input whose clock is followed.
     pub from: Option<String>,
+    /// What sets the tempo while playing. Never with `from`.
+    pub control: Option<TempoControl>,
+    /// Names of the outputs that receive the clock, and no other clock.
+    pub to: Vec<String>,
+    /// Name of the input that sends Start and Stop in turn. Never with `from`.
+    pub play: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TempoControl {
+    /// Name of an input.
+    pub from: String,
+    /// The durations of a beat at both ends of its travel.
+    pub out: [Duration; 2],
 }
 
 impl Clock {
@@ -312,9 +326,10 @@ pub(super) fn parse(
     }
     if let Some(span) = clock_span
         && !follows_tempo
+        && clock.as_ref().is_some_and(|clock| clock.to.is_empty())
         && problems.errors.is_empty()
     {
-        let reason = "`[clock]` has no effect: no duration is a note value, such as \"1/8\"";
+        let reason = "`[clock]` has no effect: it has no `to`, and no duration is a note value, such as \"1/8\"";
         problems.warn(span, reason);
     }
     for name in selector_names {
@@ -343,44 +358,127 @@ pub(super) fn parse(
     })
 }
 
-/// The tempo, in `[clock]`.
+/// The tempo and what receives the clock, in `[clock]`.
 fn clock(table: Spanned<RawTable>, sources: Sources, problems: &mut Problems) -> Option<Clock> {
     let span = table.span();
     let owner = "`[clock]`";
     let mut fields = Fields::new(table.into_inner(), span, owner.into(), problems);
-    let tempo = fields.required("tempo");
-    let beat = tempo.and_then(|tempo| {
-        let beat = match duration(tempo.get_ref()) {
-            Ok(Time::Fixed(beat))
-                if (Clock::SHORTEST_BEAT..=Clock::LONGEST_BEAT).contains(&beat) =>
-            {
-                Some(beat)
-            }
-            _ => None,
-        };
-        if beat.is_none() {
-            let reason = "`tempo` must be from 20 to 300 bpm, such as \"120bpm\"";
-            fields.error(tempo.span(), reason);
-        }
-        beat
-    });
     let from = fields.optional("from");
     let from = fields.string("from", from);
-    let problems = fields.finish();
-    if let Some(from) = &from {
-        check_source(
-            owner,
-            (PortType::Midi, None),
-            "input",
-            (from.get_ref(), find_input(sources, from.get_ref())),
-            from.span(),
-            problems,
-        );
+    let to = fields.optional("to");
+    let to = to.map_or_else(Vec::new, |to| outputs(&to, sources.names, &mut fields));
+    let play_span = fields.span_of("play");
+    let play = fields.optional("play");
+    let play = fields.string("play", play);
+    if let Some(span) = play_span {
+        if from.is_some() {
+            let reason = "`play` cannot be used with `from`: the device that gives the clock also starts and stops it";
+            fields.error(span, reason);
+        } else if to.is_empty() {
+            fields.warn(span, "`play` has no effect without `to`");
+        }
+    }
+    let raw = fields.required("tempo");
+    let mut control = None;
+    let beat = match raw {
+        Some(raw) if raw.get_ref().is_table() => {
+            if from.is_some() {
+                let reason =
+                    "`tempo` cannot follow a control with `from`: the device gives the tempo";
+                fields.error(raw.span(), reason);
+            }
+            let problems = fields.finish();
+            control = tempo_control(raw, sources, problems);
+            control.as_ref().map(|(_, beat)| *beat)
+        }
+        raw => {
+            let beat = raw.and_then(|raw| tempo("tempo", &raw, &mut fields));
+            fields.finish();
+            beat
+        }
+    };
+    for (name, kind) in [(&from, PortType::Midi), (&play, PortType::OnOff)] {
+        if let Some(name) = name {
+            check_source(
+                owner,
+                (kind, None),
+                "input",
+                (name.get_ref(), find_input(sources, name.get_ref())),
+                name.span(),
+                problems,
+            );
+        }
     }
     Some(Clock {
         beat: beat?,
         from: from.map(Spanned::into_inner),
+        control: control.map(|(control, _)| control),
+        to,
+        play: play.map(Spanned::into_inner),
     })
+}
+
+/// A `tempo` that a control sets, and the one that it has before.
+fn tempo_control(
+    raw: Spanned<Value>,
+    sources: Sources,
+    problems: &mut Problems,
+) -> Option<(TempoControl, Duration)> {
+    let span = raw.span();
+    let owner = "`tempo` of `[clock]`";
+    let mut fields = Fields::new(table(raw, owner, problems)?, span, owner.into(), problems);
+    let from = fields.required("from");
+    let from = fields.string("from", from);
+    let out = fields.required("out").and_then(|out| {
+        let ends = match out.get_ref().as_array().map(Vec::as_slice) {
+            Some([first, last]) => beat(first).zip(beat(last)),
+            _ => None,
+        };
+        if ends.is_none() {
+            let reason =
+                "`out` must be two tempos from 20 to 300 bpm, such as [\"60bpm\", \"180bpm\"]";
+            fields.error(out.span(), reason);
+        }
+        ends
+    });
+    let default = fields.required("default");
+    let default = default.and_then(|default| tempo("default", &default, &mut fields));
+    let problems = fields.finish();
+    let from = from?;
+    check_source(
+        owner,
+        (PortType::Unipolar, None),
+        "input",
+        (from.get_ref(), find_input(sources, from.get_ref())),
+        from.span(),
+        problems,
+    );
+    let (first, last) = out?;
+    let control = TempoControl {
+        from: from.into_inner(),
+        out: [first, last],
+    };
+    Some((control, default?))
+}
+
+fn tempo(key: &str, value: &Spanned<Value>, fields: &mut Fields) -> Option<Duration> {
+    let beat = beat(value.get_ref());
+    if beat.is_none() {
+        let reason = format!("`{key}` must be from 20 to 300 bpm, such as \"120bpm\"");
+        fields.error(value.span(), reason);
+    }
+    beat
+}
+
+/// The duration of a beat at this tempo.
+fn beat(value: &Value) -> Option<Duration> {
+    match duration(value) {
+        Ok(Time::Fixed(beat)) => {
+            let limits = Clock::SHORTEST_BEAT..=Clock::LONGEST_BEAT;
+            limits.contains(&beat).then_some(beat)
+        }
+        _ => None,
+    }
 }
 
 /// A group of `[selectors]`: the position that each button selects.

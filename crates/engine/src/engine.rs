@@ -47,7 +47,7 @@ pub enum Log {
     Silent(PortId),
     /// The active scene changed.
     Scene(usize),
-    /// The tempo of the clock that is followed, in beats per minute.
+    /// The tempo of the clock that is followed or that a control sets, in beats per minute.
     Tempo(f64),
     /// Too many notes wait in `delay` nodes.
     Full,
@@ -223,7 +223,7 @@ impl Engine {
             Event::Unplugged(input) | Event::Silent(input) => router.unplug(input, send),
             Event::Panic => router.panic(send),
             Event::Stop => {
-                router.panic(send);
+                router.stop(send);
                 return false;
             }
             Event::OutputConnected(..) | Event::OutputDisconnected(..) => {}
@@ -292,6 +292,27 @@ mod tests {
         assert_eq!(sink.take(), [[0x90, 60, 76], [0x90, 62, 127]]);
         assert!(!engine.handle(Event::Stop, ms(320)));
         assert_eq!(engine.next_deadline(), None);
+    }
+
+    #[test]
+    fn the_clock_ticks_on_time_and_stops_at_the_end() {
+        let ms = Duration::from_millis;
+        let router = Router::new(&config("19-clock"));
+        let controller = router.input("controller").unwrap();
+        let drums = router.output("drums").unwrap();
+        let (log, _logged) = sync_channel(64);
+        let mut engine = Engine::new(router, 2, log, false);
+        let sink = FakeSink::default();
+        engine.handle(Event::OutputConnected(drums, Box::new(sink.clone())), NOW);
+        assert_eq!(engine.next_deadline(), Some(ms(25)));
+        engine.poll(ms(25));
+        assert_eq!(sink.take(), [[0xF8]]);
+        let press = Message::parse(&[0xB0, 41, 127]).unwrap();
+        // The tick that is due goes out first.
+        engine.handle(Event::Midi(controller, press), ms(51));
+        assert_eq!(sink.take(), [[0xF8], [0xFA]]);
+        assert!(!engine.handle(Event::Stop, ms(60)));
+        assert_eq!(sink.take(), [[0xFC]]);
     }
 
     #[test]

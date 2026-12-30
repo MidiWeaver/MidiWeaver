@@ -313,9 +313,9 @@ fn mistakes() {
             "setup.toml:1: `[clock]`: missing key `tempo`".into(),
         ),
         (
-            clock("tempo = \"120bpm\"\nto = \"synth\""),
+            clock("tempo = \"120bpm\"\nrate = 1"),
             quarter.clone(),
-            "setup.toml:3: `[clock]`: unknown key `to`".into(),
+            "setup.toml:3: `[clock]`: unknown key `rate`".into(),
         ),
         (
             clock("tempo = \"120bpm\"\nfrom = \"drum\""),
@@ -409,8 +409,7 @@ fn a_useless_clock_gives_a_warning() {
             .map(ToString::to_string)
             .collect::<Vec<_>>()
     };
-    let warning =
-        "setup.toml:1: `[clock]` has no effect: no duration is a note value, such as \"1/8\"";
+    let warning = "setup.toml:1: `[clock]` has no effect: it has no `to`, and no duration is a note value, such as \"1/8\"";
     let found = warnings("useless", "100ms");
     assert!(found.iter().any(|w| w.ends_with(warning)), "{found:?}");
     let found = warnings("useful", "1/4");

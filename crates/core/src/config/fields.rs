@@ -99,6 +99,11 @@ impl<'a> Fields<'a> {
         self.problems.add(span, reason);
     }
 
+    pub fn warn(&mut self, span: Range<usize>, reason: &str) {
+        self.problems
+            .warn(span, format!("{}: {reason}", self.owner));
+    }
+
     pub fn optional(&mut self, key: &str) -> Option<Spanned<Value>> {
         let found = self.table.keys().find(|k| k.get_ref() == key)?.clone();
         self.table.remove(&found)

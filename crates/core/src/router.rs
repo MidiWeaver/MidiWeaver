@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use crate::agenda::{Agenda, Entry, Held, Place};
 use crate::config::{
-    self, Config, Control, ControlMessage, Input, Node, Operation, Reads, Relative, Setting, Slot,
+    self, Config, Control, ControlMessage, Input, MessageType, Node, Operation, Reads, Relative,
+    Setting, Slot,
 };
 use crate::midi::{Message, RealTime};
 use crate::node::{self, Signal};
@@ -75,6 +76,9 @@ struct Flows {
     tracker: Tracker,
     agenda: Agenda,
     tempo: Tempo,
+    tempo_control: Option<TempoControl>,
+    /// The button that starts and stops the clock.
+    play: Option<Origin>,
     /// The outputs that have received the message being handled, if it has no
     /// channel.
     served: Vec<PortId>,
@@ -129,6 +133,23 @@ struct Selector {
     buttons: Vec<(Origin, u8)>,
     /// The position that the event being handled selects.
     pressed: Option<u8>,
+}
+
+/// A control that sets the tempo.
+#[derive(Debug)]
+struct TempoControl {
+    origin: Origin,
+    /// The durations of a beat at both ends of its travel.
+    out: [Duration; 2],
+}
+
+impl TempoControl {
+    /// The duration of a beat: a whole number of beats per minute.
+    fn beat(&self, position: f64) -> Duration {
+        let [first, last] = self.out;
+        let tempo = 60.0 / node::between(self.out, position).as_secs_f64();
+        Duration::from_secs_f64(60.0 / tempo.round()).clamp(first.min(last), first.max(last))
+    }
 }
 
 /// A control that changes the scene.
@@ -455,6 +476,23 @@ impl Router {
         let settings = settings.collect();
         let clock = config.setup.clock.as_ref();
         let source = clock.and_then(|clock| input_id(clock.from.as_deref()?));
+        let clocked = outputs.iter().enumerate().filter_map(|(i, name)| {
+            let to = &clock?.to;
+            to.contains(name).then_some(PortId(i))
+        });
+        let tempo = Tempo::new(clock, source, clocked.collect());
+        let play = clock.and_then(|clock| find_origin(clock.play.as_deref()?, None));
+        let tempo_control = clock.and_then(|clock| {
+            let config::TempoControl { from, out } = clock.control.as_ref()?;
+            let mut origin = find_origin(from, None)?;
+            // Where an encoder is for the tempo at startup.
+            let [first, last] = out.map(|beat| beat.as_secs_f64().ln());
+            if last != first {
+                let start = (clock.beat.as_secs_f64().ln() - first) / (last - first);
+                origin.start(start.clamp(0.0, 1.0));
+            }
+            Some(TempoControl { origin, out: *out })
+        });
         let panic = config.hardware.panic.as_deref().and_then(input_id);
         Self {
             flows: Flows {
@@ -473,7 +511,9 @@ impl Router {
                 settings,
                 tracker: Tracker::new(outputs.len()),
                 agenda: Agenda::new(),
-                tempo: Tempo::new(clock, source),
+                tempo,
+                tempo_control,
+                play,
                 served: Vec::with_capacity(outputs.len()),
                 waiting: Vec::with_capacity(config.setup.flows.len()),
             },
@@ -543,8 +583,9 @@ impl Router {
             } => (channel, number),
             _ => (message.channel().unwrap_or(0), 0),
         };
-        if *message == Message::RealTime(RealTime::Clock) {
-            self.flows.tempo.tick(input, self.flows.agenda.now);
+        let now = self.flows.agenda.now;
+        if is_clock(message) && self.flows.tempo.follow(input, message, now) {
+            self.flows.send_clock(message, &mut send);
         }
         self.flows
             .dispatch(input, key, Event::Midi(message), &mut send);
@@ -587,8 +628,8 @@ impl Router {
         self.flows.agenda.take_full()
     }
 
-    /// The tempo of the clock that is followed, in beats per minute, to report
-    /// it. Only when it has changed by 1 or more.
+    /// The tempo of the clock that is followed, or that a control sets, in beats
+    /// per minute, to report it. Only when it has changed by 1 or more.
     pub fn take_tempo(&mut self) -> Option<f64> {
         self.flows.tempo.take_change()
     }
@@ -642,15 +683,23 @@ impl Router {
             Kind::Switch(switch) => switch.deadline(),
             _ => None,
         });
-        switches.chain(self.flows.agenda.next()).min()
+        switches
+            .chain(self.flows.agenda.next())
+            .chain(self.flows.tempo.next())
+            .min()
     }
 
-    /// Moves the time to `now`: sends what `delay` nodes held back until then,
-    /// and reports the switches that changed while they were being debounced.
+    /// Moves the time to `now`: sends the ticks of the clock and what `delay`
+    /// nodes held back until then, and reports the switches that changed while they were being debounced.
     /// To be called before each event, and at [`Self::next_deadline`].
     pub fn poll(&mut self, now: Duration, mut send: impl FnMut(PortId, &Message)) {
+        self.flows.tempo.catch_up(now);
         while let Some(deadline) = self.next_deadline().filter(|deadline| *deadline <= now) {
             self.flows.advance(deadline);
+            if self.flows.tempo.tick(deadline) {
+                self.flows
+                    .send_clock(&Message::RealTime(RealTime::Clock), &mut send);
+            }
             self.flows.resume(&mut send);
             for index in 0..self.inputs.len() {
                 if let Kind::Switch(switch) = &mut self.inputs[index].1
@@ -676,7 +725,10 @@ impl Router {
     /// holds, when its device is unplugged.
     pub fn unplug(&mut self, input: PortId, mut send: impl FnMut(PortId, &Message)) {
         self.flows.agenda.forget(input);
-        self.flows.tempo.forget(input);
+        if self.flows.tempo.forget(input) {
+            self.flows
+                .send_clock(&Message::RealTime(RealTime::Stop), &mut send);
+        }
         self.flows.tracker.release(input, &mut send);
         for flow in &mut self.flows.list {
             if flow.origin.device == input {
@@ -703,6 +755,7 @@ impl Router {
         let selectors = self.flows.selectors.iter_mut();
         let buttons = selectors.flat_map(|selector| &mut selector.buttons);
         for origin in flows
+            .chain(&mut self.flows.play)
             .chain(triggers.map(|trigger| &mut trigger.origin))
             .chain(buttons.map(|(origin, _)| origin))
         {
@@ -714,8 +767,18 @@ impl Router {
     }
 
     /// Releases every note, pitch bend and aftertouch, then resets sustain and
-    /// sounding notes on every channel used since startup. Also meant to run when the engine stops.
+    /// sounding notes on every channel used since startup.
     pub fn panic(&mut self, mut send: impl FnMut(PortId, &Message)) {
+        self.flows.panic(&mut send);
+    }
+
+    /// To be called when the engine stops: a panic, once the devices that follow
+    /// the clock have stopped.
+    pub fn stop(&mut self, mut send: impl FnMut(PortId, &Message)) {
+        if self.flows.tempo.end() {
+            self.flows
+                .send_clock(&Message::RealTime(RealTime::Stop), &mut send);
+        }
         self.flows.panic(&mut send);
     }
 }
@@ -1381,6 +1444,35 @@ impl Flows {
         self.list.iter_mut().for_each(Flow::rest);
     }
 
+    fn send_clock(&self, message: &Message, send: &mut dyn FnMut(PortId, &Message)) {
+        for to in &self.tempo.to {
+            send(*to, message);
+        }
+    }
+
+    /// What this event changes in our own clock.
+    fn control_clock(
+        &mut self,
+        input: PortId,
+        event: Event<'_>,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) {
+        if let Some(control) = &mut self.tempo_control
+            && control.origin.device == input
+            && control.origin.has_moved(event)
+            && let Some(position) = control.origin.signal(event).and_then(|s| s.number())
+        {
+            self.tempo.set(control.beat(position));
+        }
+        if let Some(play) = &mut self.play
+            && play.device == input
+            && let Some(Signal::OnOff(true)) = play.signal(event)
+        {
+            let message = Message::RealTime(self.tempo.play());
+            self.send_clock(&message, send);
+        }
+    }
+
     fn send_settings(
         &mut self,
         wanted: impl Fn(&Settings) -> bool,
@@ -1419,6 +1511,7 @@ impl Flows {
             self.scene = selected;
             self.send_settings(|settings| settings.scene == selected, send);
         }
+        self.control_clock(input, event, send);
         self.set_params(input, event);
         self.run(input, key, event, send);
         // A `delay` of 0 holds nothing back.
@@ -1440,6 +1533,10 @@ impl Flows {
         let beat = self.tempo.beat;
         let served = &mut self.served;
         served.clear();
+        // These outputs receive no other clock.
+        if matches!(event, Event::Midi(message) if is_clock(message)) {
+            served.extend_from_slice(&self.tempo.to);
+        }
         let waiting = &mut self.waiting;
         waiting.clear();
         // A key or pedal pressed in another scene is released there only.
@@ -1893,6 +1990,12 @@ fn calculate(through: &[Node], first: Option<Value>, give: &mut dyn FnMut(Signal
             None => {}
         }
     }
+}
+
+/// The clock, and what goes with it: Start, Continue, Stop and the position in
+/// the song.
+fn is_clock(message: &Message) -> bool {
+    node::type_of(message) == Some(MessageType::Clock)
 }
 
 /// Only MIDI reaches an output: a valid configuration leaves nothing else.
