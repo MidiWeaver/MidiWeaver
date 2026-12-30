@@ -41,6 +41,15 @@ channel = 1
 cc = 34
 as = "on_off"
 
+# On at one press, off at the next.
+[inputs.hold_button]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 35
+as = "on_off"
+toggle = true
+
 [outputs.synth]
 type = "midi"
 device = "USB MIDI"

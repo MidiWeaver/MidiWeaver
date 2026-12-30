@@ -324,3 +324,8 @@ fn clock() {
 fn arpeggiator() {
     run("arpeggiator.toml");
 }
+
+#[test]
+fn hold() {
+    run("hold.toml");
+}

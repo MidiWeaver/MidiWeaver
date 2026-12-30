@@ -7,9 +7,9 @@ tempo = "100bpm"
 [selectors]
 order_choice = { button_a = 0, button_b = 1, button_c = 2 }
 
-# Hold a chord.
+# Hold a chord. After a press on the hold button, it goes on without the keys.
 [[routes]]
 use = "arpeggio"
 inputs = { keys = "keyboard" }
 outputs = { out = "synth" }
-params = { order = "order_choice", gate = "gate_knob" }
+params = { order = "order_choice", gate = "gate_knob", hold = "hold_button" }

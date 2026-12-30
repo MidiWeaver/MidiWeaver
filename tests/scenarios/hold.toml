@@ -1,0 +1,36 @@
+# A button keeps the arpeggio going without the keys.
+config = "examples/20-arpeggiator"
+events = [
+  # On, at the press. The release does nothing.
+  { at = "0ms", from = "controller", cc = [1, 35, 127] },
+  { at = "10ms", from = "controller", cc = [1, 35, 0] },
+  # A sixteenth note at 100 bpm is 150 ms.
+  { at = "100ms", from = "keyboard", note_on = [1, 60, 100] },
+  { at = "110ms", from = "keyboard", note_on = [1, 64, 90] },
+  { at = "120ms", from = "keyboard", note_off = [1, 60, 0] },
+  { at = "130ms", from = "keyboard", note_off = [1, 64, 0] },
+  # The next chord takes its place, without a break.
+  { at = "600ms", from = "keyboard", note_on = [1, 57, 80] },
+  { at = "610ms", from = "keyboard", note_on = [1, 62, 80] },
+  { at = "620ms", from = "keyboard", note_off = [1, 57, 0] },
+  # Off: only the key that is still down plays.
+  { at = "900ms", from = "controller", cc = [1, 35, 127] },
+  { at = "910ms", from = "controller", cc = [1, 35, 0] },
+  { at = "1050ms", from = "keyboard", note_off = [1, 62, 0] },
+]
+expect = [
+  { at = "100ms", to = "synth", note_on = [1, 60, 100] },
+  { at = "175ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "250ms", to = "synth", note_on = [1, 64, 90] },
+  { at = "325ms", to = "synth", note_off = [1, 64, 0] },
+  { at = "400ms", to = "synth", note_on = [1, 60, 100] },
+  { at = "475ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "550ms", to = "synth", note_on = [1, 64, 90] },
+  { at = "625ms", to = "synth", note_off = [1, 64, 0] },
+  { at = "700ms", to = "synth", note_on = [1, 57, 80] },
+  { at = "775ms", to = "synth", note_off = [1, 57, 0] },
+  { at = "850ms", to = "synth", note_on = [1, 62, 80] },
+  { at = "925ms", to = "synth", note_off = [1, 62, 0] },
+  { at = "1000ms", to = "synth", note_on = [1, 62, 80] },
+  { at = "1075ms", to = "synth", note_off = [1, 62, 0] },
+]

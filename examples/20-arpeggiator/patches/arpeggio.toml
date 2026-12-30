@@ -8,8 +8,11 @@ out = "midi"
 [params]
 order = { type = "selector", options = ["up", "down", "random"], default = 0 }
 gate = { type = "unipolar", default = 0.5 }
+hold = { type = "on_off", default = false }
 
 [[flows]]
 from = "keys"
-through = [{ node = "arpeggiator", step = "1/16", order = "$order", gate = "$gate" }]
+through = [
+  { node = "arpeggiator", step = "1/16", order = "$order", gate = "$gate", hold = "$hold" },
+]
 to = "out"
