@@ -213,6 +213,21 @@ class Board:
         self.text(x, 454, ref, 10, weight="bold")
         self.parts.append(f"{ref}: {label}, columns {col} and {col + 2}")
 
+    def transistor(self, ref, label, col):
+        """A TO-92 transistor in row e, its flat side towards row a: from left
+        to right, its legs 1, 2 and 3, spread to fit three columns."""
+        places = [f"e{col + i}" for i in range(3)]
+        for number, place in enumerate(places, 1):
+            self.leg(f"{ref}.{number}", place)
+        self.feet(*places)
+        x = column(col + 1)
+        self.below.append(f'<path d="M{x - 27} 474 h54 v-10 a27 22 0 0 0 -54 0 z" fill="#33373b"/>')
+        self.text(x, 456, ref, 11, color="#fff", weight="bold")
+        for dx, name in zip((-STEP, 0, STEP), "EBC"):
+            self.text(x + dx, 471, name, 9, color="#fff")
+        self.parts.append(f"{ref}: {label}, {', '.join(places)}")
+        self.parts.append(" emitter, base, collector; flat side towards row a")
+
     def outside(self, ref, label, x, terminals):
         """A part next to the breadboard. `terminals`: name shown, pin or None."""
         width = 44 * len(terminals)
@@ -253,6 +268,33 @@ class Board:
                     self.points[f"{ref}.{pin}"] = (px, py)
             self.text(cx, y + 76, f"{ref}  {label}, from the {side}", 11, weight="bold")
             self.text(cx, y + 92, "where the wires are soldered" if side == "back" else "where the cable goes", 11)
+        self.parts.append(f"{ref}: {label}, next to the breadboard")
+
+    def jack_socket(self, ref, label, x):
+        """A 3.5 mm mono socket. The places of its lugs depend on the model, so
+        the plug in it shows which lug is which: the tip or the sleeve."""
+        y, self.low = BOTTOM + 14, BOTTOM + 120
+        metal, edge = "#d5dbe1", "#5b636b"
+        self.below.append(
+            f'<path d="M{x - 40} {y - 9} l8 -5 h14 l5 5 v18 l-5 5 h-14 l-8 -5 z" fill="{metal}" stroke="{edge}"/>'
+            f'<rect x="{x - 13}" y="{y - 14}" width="6" height="28" fill="#111"/>'
+            f'<rect x="{x - 7}" y="{y - 14}" width="77" height="28" fill="{metal}" stroke="{edge}"/>'
+            f'<rect x="{x + 70}" y="{y - 26}" width="60" height="52" rx="6" fill="#33373b"/>'
+            f'<path d="M{x + 130} {y} h26" stroke="#33373b" stroke-width="10"/>'
+        )
+        for pin, name, px in (("T", "tip", x - 25), ("S", "sleeve", x + 35)):
+            self.points[f"{ref}.{pin}"] = (px, y)
+            self.text(px, y + 30, name, 11, weight="bold", layer=self.below)
+        self.text(x + 50, y + 60, f"{ref}  {label}", 11, weight="bold")
+        self.text(x + 50, y + 76, "Plug from the side: solder each wire", 11)
+        self.text(x + 50, y + 90, "to the lug that touches this part", 11)
+        front = x + 290
+        self.below.append(
+            f'<circle cx="{front}" cy="{y}" r="30" fill="#b9c0c7" stroke="{edge}"/>'
+            f'<circle cx="{front}" cy="{y}" r="22" fill="{metal}" stroke="{edge}"/>'
+            f'<circle cx="{front}" cy="{y}" r="14" fill="#111"/>'
+        )
+        self.text(front, y + 46, f"{ref}, from the front", 11, weight="bold")
         self.parts.append(f"{ref}: {label}, next to the breadboard")
 
     # Wires
@@ -637,8 +679,70 @@ def midi_din_in():
     return b
 
 
+LUGS = ["Socket: find its lugs with a multimeter, on a cable plugged in,", "and solder wires to them."]
+
+
+def cv_input():
+    b = Board("cv-input", "CV input, 0 to 5 V", [*LUGS, "Before inserting U1, measure a10: 3.3 V at most."])
+    b.chip("U4", "MCP6002-I/P", 8, 10)
+    b.chip("U1", "MCP3008-I/P", 16, 20)
+    b.two_legs("C4", "100 nF", "g10", "g9", "capacitor")
+    b.two_legs("C1", "100 nF", "g21", "g22", "capacitor")
+    b.two_legs("R5", "100 kΩ", "c5", "c1", "resistor")
+    b.two_legs("R6", "180 kΩ", "d5", "d9", "resistor")
+    b.two_legs("R7", "1 kΩ", "d18", "d14", "resistor")
+    b.two_legs("D2", "BAT85", "h1", "h5", "diode")
+    b.two_legs("D3", "BAT85", "b5", "b9", "diode")
+    b.jack_socket("J4", "CV IN", 120)
+    b.wire("J1.1", "T+3", RED, ["y250", "c3"])
+    b.wire("J1.6", "T-6", BLACK, ["y240", "c6"])
+    b.wire("J1.23", "j23", BLUE, ["y210", "c23"])
+    b.wire("J1.21", "j24", GREEN, ["y220", "c24"])
+    b.wire("J1.19", "j25", ORANGE, ["y230", "c25"])
+    b.wire("J1.24", "j26", PURPLE, ["y240", "c26"])
+    for col in (1, 10, 20, 21):
+        b.wire(f"j{col}", f"T+{col}", RED)
+    for col in (9, 13, 22, 27):
+        b.wire(f"j{col}", f"T-{col}", BLACK)
+    for col in (9, 13):
+        b.wire(f"a{col}", f"B-{col}", BLACK)
+    b.wire("e5", "f5", TEAL)
+    b.wire("a5", "a12", TEAL, ["y572", "c12"])
+    b.wire("d10", "d11", BROWN)
+    b.wire("c10", "c14", BROWN)
+    b.wire("h11", "h12", BROWN)
+    b.wire("b18", "b27", GREEN)
+    b.wire("a1", "J4.T", TEAL, ["y655", b.over("J4.T")])
+    b.wire("B-5", "J4.S", BLACK, ["y645", b.over("J4.S")])
+    rails(b)
+    return b
+
+
+def gate_input():
+    b = Board("gate-input", "Gate input", [*LUGS, "Before connecting Pi 13, measure g18: 3.3 V at most."])
+    b.transistor("Q1", "2N3904", 14)
+    b.two_legs("R8", "47 kΩ", "d15", "d9", "resistor")
+    b.two_legs("R9", "100 kΩ", "b15", "b20", "resistor")
+    b.two_legs("R10", "10 kΩ", "h22", "h18", "resistor")
+    b.two_legs("D4", "1N4148", "c15", "c10", "diode")
+    b.jack_socket("J5", "GATE IN", 245)
+    b.wire("J1.1", "T+3", RED, ["y250", "c3"])
+    b.wire("J1.6", "T-6", BLACK, ["y240", "c6"])
+    b.wire("J1.13", "j18", BLUE, ["y230", "c18"])
+    b.wire("j22", "T+22", RED)
+    b.wire("d16", "f18", PURPLE, ["c18"])
+    b.wire("a10", "B-10", BLACK)
+    b.wire("a14", "B-14", BLACK)
+    b.wire("a20", "B-20", BLACK)
+    b.wire("a9", "J5.T", TEAL)
+    b.wire("B-12", "J5.S", BLACK)
+    b.wire("T-29", "B-29", BLACK)
+    return b
+
+
 if __name__ == "__main__":
     for layout in (
         mcp3008, mcp23017_switches, mcp23017_encoders, gpio_switches, gpio_encoders, midi_din_out, midi_din_in,
+        cv_input, gate_input,
     ):  # fmt: skip
         layout().draw()
