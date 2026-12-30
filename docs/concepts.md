@@ -171,3 +171,5 @@ To treat two devices *differently*, write a patch with two inputs.
 
 ## Order
 Routes run one after the other, never at the same time, and everything caused by one event is sent before the next is handled. [setup.toml](reference/setup-toml.md#order) gives the exact order.
+
+[From a key to a sound](pipeline.md) follows an event through the engine, step by step.

@@ -1,0 +1,100 @@
+# From a key to a sound
+
+What MidiWeaver does with each event, from the device that sends it to the synthesizer. You do not need this page to use MidiWeaver. It helps to understand why it behaves as it does, or to work on it. Read [Concepts](concepts.md) first.
+
+## Overview
+
+```mermaid
+flowchart LR
+  usb[USB MIDI] --> queue
+  din[DIN socket] --> queue
+  pots[Potentiometers] --> queue
+  contacts[Switches and encoders] --> queue
+  queue[/Queue/] --> prepare[Prepare]
+  prepare --> scene[Choose the scene]
+  scene --> flows[Run the flows]
+  flows --> check[Check what comes out]
+  check --> out[Send]
+```
+
+Everything after the queue is done by a single thread, the *engine*. It takes one event, finishes with it, then takes the next. Two events never mix, and the same events at the same times always give the same result.
+
+## 1. Receive
+Each source waits for its device on its own, and adds what it receives to the same queue:
+
+| Source | What it adds to the queue |
+|---|---|
+| USB MIDI | each complete message |
+| [DIN socket](hardware/midi-din-in.md) | the same, once its bytes are put back together |
+| [Potentiometer](hardware/mcp3008.md) | its position, 0 to 1023, read every 2 ms, when it differs from the last one |
+| Switch | each time it closes or opens, bounces included |
+| [Encoder](hardware/encoders.md) wired to the Pi | each click, once its contacts have been followed through a whole step |
+
+Active Sensing and malformed messages stop here. The queue keeps the order of arrival. It also carries what is not music: a device plugged in or unplugged, a panic, the end of the program.
+
+## 2. Prepare
+- A note on with velocity 0 becomes a note off.
+- The change of a switch is taken at once, then its bounces are ignored for `debounce_ms`.
+- If the switch is the one named by `panic`, every note is released first.
+- If a button belongs to a [group](reference/setup-toml.md#buttons-that-choose-selectors), it gives its position to the group.
+
+## 3. Choose the scene
+If the event selects a [scene](guides/scenes.md), the scene changes now, and the settings of its `send` go out. The flows then run in the new scene, for the same event.
+
+## 4. Run the flows
+Routes disappear when the files are read: each becomes a list of flows, one per pair of devices, each with its own settings. The engine goes through all the flows, always in the same order: those outside scenes, then those of the scenes, in the order of the files. For each flow:
+
+1. **Settings.** If the event moves a control that a parameter follows, the parameter takes its new value. Nothing is sent.
+2. **Entry.** If the flow does not read this device or this control, it is finished. Otherwise it gets its own copy of the event, converted into the [type](concepts.md#types) that it reads: CC 74 = 127 becomes 1.0.
+3. **Release.** When a key goes up, the notes that it started are released directly, as they were played. They do not go through the nodes, whose settings may have changed since.
+4. **Nodes.** The event goes through the nodes in the order of `through`. Each may let it pass, change it, drop it, or give several. A result goes all the way to the output before the next one starts.
+
+The flows of the other scenes also do steps 1 and 2 for their controls, without sending. They are then up to date when their scene comes back. Encoders are the exception: they only move what is active.
+
+A flow that [calculates with several controls](guides/combine-controls.md) runs again when any of them moves, with the last value of the others.
+
+## 5. Check what comes out
+A flow always ends with MIDI messages. Before a message leaves:
+
+- **Unchanged values** of a potentiometer or an encoder are dropped, and so are the variations smaller than `deadband`.
+- **[Pickup](guides/pickup.md)** holds a control back until it reaches the value in use.
+- **Messages without a channel**, such as the clock, go once to each output, even if several flows bring them.
+- **Held notes** are counted. If two keys hold the same note, it stops with the last one.
+
+The engine also remembers the notes, pedals, pitch bends and aftertouch that each device holds, and the last value of each CC. This is what allows it to release everything when a device is unplugged, or on a panic.
+
+## 6. Send
+The message is written as soon as it is ready, without waiting for the other flows. For a USB device, it goes straight to Linux. For a DIN socket, it waits for its turn on the cable, at about 1 ms per message, and the engine goes on. If a device is missing, what is sent to it is lost.
+
+## An example
+The example `05-live` plays chords, and a knob selects the kind of chord:
+
+| Event | Settings | Nodes | Sent |
+|---|---|---|---|
+| key 60 pressed | – | `chord` gives 3 notes | notes 60, 64 and 67 on |
+| the knob moves | `chord` becomes minor | not run: no flow reads the knob | nothing |
+| key 72 pressed | – | `chord` gives 3 notes | notes 72, 75 and 79 on |
+| key 60 released | – | not run: its own notes are released | notes 60, 64 and 67 off |
+
+Note 64, the major third of the first chord, is released although the knob now says minor. `midiweaver run <folder> --log-events` shows this for your own configuration: `in` is step 1, `out` is step 6.
+
+## Time
+The engine sleeps until an event arrives. It wakes up by itself in one case only: the end of a `debounce_ms`, to check whether the switch has changed meanwhile. Everything else is the immediate result of an event.
+
+In the core, time is always given by the caller. The tests use a simulated clock, so they are exact and do not wait.
+
+## Real time
+The engine does nothing that could make a note wait: it does not read or write files, use the network or print. This is done by others:
+
+- `--log-events` lines are given to another thread to print. If it cannot keep up, lines are missing, never notes.
+- Devices are looked for every 500 ms, and the scene to [resume](guides/scenes.md) is saved, away from the engine.
+- The files are only read at startup.
+
+## In the code
+
+| Step | Where |
+|---|---|
+| Receive | `crates/io`, then `devices.rs`, `pots.rs` and `contacts.rs` in `crates/engine` |
+| The queue and its loop | `crates/engine/src/run.rs` |
+| Prepare to check | `crates/core/src/router.rs`; nodes in `node.rs`, held notes in `notes.rs` |
+| Send | `crates/engine/src/engine.rs` |
