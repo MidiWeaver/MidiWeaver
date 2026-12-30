@@ -30,6 +30,7 @@ assets = [
     ["../../hardware/LICENSE", "usr/share/doc/midiweaver/hardware/", "644"],
     ["../../hardware/*.kicad_sch", "usr/share/doc/midiweaver/hardware/", "644"],
     ["../../hardware/*.pdf", "usr/share/doc/midiweaver/hardware/", "644"],
+    ["../../hardware/*.svg", "usr/share/doc/midiweaver/hardware/", "644"],
     ["../../examples/00-passthrough/*.toml", "usr/share/doc/midiweaver/examples/00-passthrough/", "644"],
     ["../../examples/01-merge/*.toml", "usr/share/doc/midiweaver/examples/01-merge/", "644"],
     ["../../examples/01-merge/patches/*.toml", "usr/share/doc/midiweaver/examples/01-merge/patches/", "644"],

@@ -30,10 +30,19 @@ Everything can be tried on a breadboard, without a printed circuit board. The sa
 - Female-to-male jumper wires connect the header of the Pi to the breadboard.
 - The pins of a DIN socket do not line up with the holes of a breadboard: solder wires to them.
 
+## Breadboard layouts
+Each guide shows a layout for a breadboard of 400 holes, with every part and wire. It is a proposal: other places work, as long as the connections are the same. In the drawings:
+
+- The five holes of a column, a to e or f to j, are joined inside the breadboard. The middle gap separates them.
+- Each + or − rail is one long line. On larger breadboards, the rails are often cut in the middle: add a wire across the cut.
+- `e5` is the hole of row e in column 5.
+- Any free hole of the same column, or of the same rail, does the same.
+- As in the schematics, only the first and the last of several identical parts are drawn.
+
 ## Before wiring
 - Power the Pi off.
 - Use 3.3 V only. **5 V on a pin of the Pi can destroy it.**
-- Put a 100 nF capacitor next to each chip.
+- Put a 100 nF capacitor next to each chip: a ceramic one, with legs 2.54 mm apart.
 - Check the pins against the datasheets.
 
 In the wiring tables, numbers in parentheses are physical pins, of the DIP package or of the Pi header.

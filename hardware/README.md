@@ -2,17 +2,17 @@
 
 Untested: nothing here has been built yet.
 
-One schematic per hardware component, each with a PDF of the same drawing to read without KiCad (version 7 or later):
+One schematic per hardware component, each with a PDF of the same drawing to read without KiCad (version 7 or later), and a layout for a breadboard:
 
-| Component | Schematic | PDF |
-|---|---|---|
-| MIDI DIN output (serial port) | `midi-din-out.kicad_sch` | [PDF](midi-din-out.pdf) |
-| MIDI DIN input (serial port) | `midi-din-in.kicad_sch` | [PDF](midi-din-in.pdf) |
-| Potentiometers on an MCP3008 (SPI) | `mcp3008-potentiometers.kicad_sch` | [PDF](mcp3008-potentiometers.pdf) |
-| Switches on an MCP23017 (I2C) | `mcp23017-switches.kicad_sch` | [PDF](mcp23017-switches.pdf) |
-| Encoders on an MCP23017 (I2C) | `mcp23017-encoders.kicad_sch` | [PDF](mcp23017-encoders.pdf) |
-| Switches on the Pi (GPIO) | `gpio-switches.kicad_sch` | [PDF](gpio-switches.pdf) |
-| Encoders on the Pi (GPIO) | `gpio-encoders.kicad_sch` | [PDF](gpio-encoders.pdf) |
+| Component | Schematic | PDF | Breadboard |
+|---|---|---|---|
+| MIDI DIN output (serial port) | `midi-din-out.kicad_sch` | [PDF](midi-din-out.pdf) | [SVG](midi-din-out-breadboard.svg) |
+| MIDI DIN input (serial port) | `midi-din-in.kicad_sch` | [PDF](midi-din-in.pdf) | [SVG](midi-din-in-breadboard.svg) |
+| Potentiometers on an MCP3008 (SPI) | `mcp3008-potentiometers.kicad_sch` | [PDF](mcp3008-potentiometers.pdf) | [SVG](mcp3008-potentiometers-breadboard.svg) |
+| Switches on an MCP23017 (I2C) | `mcp23017-switches.kicad_sch` | [PDF](mcp23017-switches.pdf) | [SVG](mcp23017-switches-breadboard.svg) |
+| Encoders on an MCP23017 (I2C) | `mcp23017-encoders.kicad_sch` | [PDF](mcp23017-encoders.pdf) | [SVG](mcp23017-encoders-breadboard.svg) |
+| Switches on the Pi (GPIO) | `gpio-switches.kicad_sch` | [PDF](gpio-switches.pdf) | [SVG](gpio-switches-breadboard.svg) |
+| Encoders on the Pi (GPIO) | `gpio-encoders.kicad_sch` | [PDF](gpio-encoders.pdf) | [SVG](gpio-encoders-breadboard.svg) |
 
 Build those you need. Several drawings use the same 3.3 V and ground pins: pins 17 and 14 are the same supply. Of the identical parts, the first and the last are drawn, such as CH0 and CH7; the others are wired the same way. `examples/02-gpio` and `examples/14-wired-encoder` use the first ones. The switches and the encoders share the pins of the Pi or of the chip: to mix them, change the pins of some.
 
@@ -22,6 +22,12 @@ Export a PDF again after changing its schematic:
 
 ```sh
 kicad-cli sch export pdf -o hardware/mcp3008-potentiometers.pdf hardware/mcp3008-potentiometers.kicad_sch
+```
+
+The breadboard layouts are drawn by [breadboard.py](breadboard.py), which needs Python 3 and `kicad-cli`. It stops if the connections of a layout are not those of its schematic, so run it after changing either:
+
+```sh
+python3 hardware/breadboard.py
 ```
 
 The drawings use a 40-pin header symbol named after the Pi 2 and 3: the pins used are the same on the Pi 3, 3+, 4 and 5.

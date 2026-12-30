@@ -1,0 +1,584 @@
+#!/usr/bin/env python3
+"""Draws the breadboard layouts of this folder, one SVG per schematic.
+
+Before writing a drawing, it compares its connections with those of the KiCad
+schematic of the same name, and stops if they differ or if a hole is used twice.
+
+Usage: python3 hardware/breadboard.py    (needs kicad-cli)
+"""
+
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ElementTree
+from html import escape
+from pathlib import Path
+
+FOLDER = Path(__file__).parent
+
+# Drawing units: a hole every 20.
+STEP = 20
+COLUMNS = 30
+LEFT = 40
+HEADER = {"x": 60, "step": 28, "even": 150, "odd": 178}
+ROWS = {"T+": 280, "T-": 300}
+ROWS |= {row: 340 + 20 * i for i, row in enumerate("jihgf")}
+ROWS |= {row: 480 + 20 * i for i, row in enumerate("edcba")}
+ROWS |= {"B+": 600, "B-": 620}
+BOTTOM = 720
+PANEL = 690
+WIDTH = 1080
+
+SUPPLY = {1: "3.3 V", 17: "3.3 V", 2: "5 V", 4: "5 V"}
+SUPPLY |= {pin: "GND" for pin in (6, 9, 14, 20, 25, 30, 34, 39)}
+RED, BLACK = "#d62828", "#222222"
+BLUE, GREEN, ORANGE, PURPLE, TEAL, BROWN = (
+    "#1f6fd6", "#2e9e44", "#e8820c", "#8a3ffc", "#0d9aa5", "#8d5a2b",
+)  # fmt: skip
+
+
+def column(col):
+    return LEFT + STEP * col
+
+
+def hole(name):
+    """`e5`, or `T+5` for the + rail at the top, in column 5."""
+    row = name[:2] if name[0] in "TB" else name[0]
+    return row, int(name[len(row) :])
+
+
+def strip(name):
+    """The holes joined inside the breadboard share the same strip."""
+    row, col = hole(name)
+    if row in ("T+", "T-", "B+", "B-"):
+        return row
+    return ("top" if row in "fghij" else "bottom") + str(col)
+
+
+def spoken(end):
+    """How the list of wires names an end."""
+    if end.startswith("J1."):
+        pin = int(end[3:])
+        return f"Pi {pin}" + (f" ({SUPPLY[pin]})" if pin in SUPPLY else "")
+    if "." in end:
+        return end.replace(".", " ")
+    if end[0] in "TB":
+        return f"{'top' if end[0] == 'T' else 'bottom'} {end[1].replace('-', '−')} rail"
+    return end
+
+
+class Board:
+    def __init__(self, name, title, notes=()):
+        self.name, self.title, self.notes = name, title, notes
+        self.below, self.above = [], []
+        self.legs, self.points, self.wires, self.parts = {}, {}, [], []
+
+    # Parts
+
+    def leg(self, pin, place):
+        if place in self.legs:
+            sys.exit(f"{self.name}: {place} holds both {self.legs[place]} and {pin}")
+        self.legs[place] = pin
+
+    def at(self, place):
+        row, col = hole(place)
+        return column(col), ROWS[row]
+
+    def text(self, x, y, text, size=11, anchor="middle", color="#222", weight="normal", layer=None):
+        (self.above if layer is None else layer).append(
+            f'<text x="{x:g}" y="{y:g}" font-size="{size}" text-anchor="{anchor}" '
+            f'fill="{color}" font-weight="{weight}">{escape(text)}</text>'
+        )
+
+    def feet(self, *places):
+        for place in places:
+            x, y = self.at(place)
+            self.below.append(f'<rect x="{x - 4}" y="{y - 4}" width="8" height="8" fill="#9aa0a6"/>')
+
+    def chip(self, ref, label, pins, col, notch="left"):
+        """A DIP chip across the middle gap, `col` being its leftmost column."""
+        half = pins // 2
+        for pin in range(1, pins + 1):
+            low = pin <= half
+            offset = pin - 1 if low else pins - pin
+            if notch == "right":
+                low, offset = not low, half - 1 - offset
+            place = f"{'e' if low else 'f'}{col + offset}"
+            self.leg(f"{ref}.{pin}", place)
+            self.feet(place)
+            x, y = self.at(place)
+            self.text(x, y + (-10 if low else 17), str(pin), 9, color="#fff")
+        x, end = column(col) - 9, column(col + half - 1) + 9
+        self.below.append(
+            f'<rect x="{x}" y="424" width="{end - x}" height="52" rx="3" fill="#33373b"/>'
+        )
+        dent = x if notch == "left" else end
+        self.below.append(
+            f'<path d="M{dent} 444 a6 6 0 0 {1 if notch == "left" else 0} 0 12 z" fill="#c9ccd0"/>'
+        )
+        self.text((x + end) / 2, 454, ref if half < 5 else f"{ref}  {label}", 11, color="#fff", weight="bold")
+        first = f"{'e' if notch == 'left' else 'f'}{col if notch == 'left' else col + half - 1}"
+        self.parts.append(f"{ref}: {label}, pin 1 in {first}")
+
+    def two_legs(self, ref, label, first, second, kind):
+        """A resistor, a diode (`first` is the side of the ring) or a capacitor."""
+        for number, place in ((1, first), (2, second)):
+            self.leg(f"{ref}.{number}", place)
+        (x1, y), (x2, _) = self.at(first), self.at(second)
+        self.above.append(f'<path d="M{x1} {y} H{x2}" stroke="#8b9096" stroke-width="3"/>')
+        for x in (x1, x2):
+            self.above.append(f'<circle cx="{x}" cy="{y}" r="3.5" fill="#8b9096"/>')
+        middle = (x1 + x2) / 2
+        if kind == "capacitor":
+            self.above.append(
+                f'<ellipse cx="{middle}" cy="{y}" rx="13" ry="7" fill="#e9a23b" stroke="#a86a10"/>'
+            )
+            self.text(middle, y + 3.5, ref, 9, weight="bold")
+        else:
+            width = abs(x2 - x1) - 24
+            fill, ink = ("#d9b98a", "#222") if kind == "resistor" else ("#c4553a", "#fff")
+            self.above.append(
+                f'<rect x="{middle - width / 2}" y="{y - 7}" width="{width}" height="14" rx="5" '
+                f'fill="{fill}" stroke="#7a5a33"/>'
+            )
+            if kind == "diode":
+                ring = middle - width / 2 + 5 if x1 < x2 else middle + width / 2 - 9
+                self.above.append(f'<rect x="{ring}" y="{y - 7}" width="4" height="14" fill="#111"/>')
+            self.text(middle + (4 if kind == "diode" else 0), y + 3.5, ref, 9, color=ink, weight="bold")
+        ring = f", ring in {first}" if kind == "diode" else ""
+        self.parts.append(f"{ref}: {label}, {first} to {second}{ring}")
+
+    def pot(self, ref, label, col):
+        """A potentiometer, its legs two columns apart in row e."""
+        places = [f"e{col + 2 * i}" for i in range(3)]
+        for number, place in enumerate(places, 1):
+            self.leg(f"{ref}.{number}", place)
+        self.feet(*places)
+        x = column(col + 2)
+        self.below.append(
+            f'<rect x="{x - 48}" y="384" width="96" height="88" rx="8" fill="#5b7083"/>'
+            f'<circle cx="{x}" cy="424" r="25" fill="#d5dbe1" stroke="#33424f"/>'
+            f'<path d="M{x} 424 V402" stroke="#33424f" stroke-width="4"/>'
+        )
+        self.text(x, 466, f"{ref}  {label}", 11, color="#fff", weight="bold")
+        self.parts.append(f"{ref}: {label}, {', '.join(places)}")
+
+    def switch(self, ref, label, col):
+        """A push button across the middle gap. The legs that face each other
+        over the gap are joined inside it."""
+        places = []
+        for number, c in ((1, col), (2, col + 2)):
+            for row in "ef":
+                self.leg(f"{ref}.{number}", f"{row}{c}")
+                places.append(f"{row}{c}")
+        self.feet(*places)
+        x = column(col + 1)
+        self.below.append(
+            f'<rect x="{x - 28}" y="425" width="56" height="50" rx="4" fill="#4a4f55"/>'
+            f'<circle cx="{x}" cy="450" r="15" fill="#e4e7ea" stroke="#222"/>'
+        )
+        self.text(x, 454, ref, 10, weight="bold")
+        self.parts.append(f"{ref}: {label}, columns {col} and {col + 2}")
+
+    def outside(self, ref, label, x, terminals):
+        """A part next to the breadboard. `terminals`: name shown, pin or None."""
+        width = 44 * len(terminals)
+        self.below.append(
+            f'<rect x="{x}" y="{BOTTOM - 14}" width="{width}" height="62" rx="8" fill="#e8eef4" stroke="#5b7083"/>'
+        )
+        for i, (shown, pin) in enumerate(terminals):
+            tx = x + 22 + 44 * i
+            self.below.append(f'<circle cx="{tx}" cy="{BOTTOM}" r="6" fill="#fff" stroke="#444"/>')
+            self.text(tx, BOTTOM + 20, shown, 11)
+            if pin:
+                self.points[f"{ref}.{pin}"] = (tx, BOTTOM)
+        self.text(x + width / 2, BOTTOM + 40, f"{ref}  {label}", 11, weight="bold")
+        self.parts.append(f"{ref}: {label}, next to the breadboard")
+
+    # Wires
+
+    def end(self, end):
+        if end.startswith("J1."):
+            pin = int(end[3:])
+            x = HEADER["x"] + HEADER["step"] * ((pin - 1) // 2)
+            return x, HEADER["odd" if pin % 2 else "even"]
+        return self.points[end] if "." in end else self.at(end)
+
+    def wire(self, start, stop, color, via=()):
+        """`via`: `y190` goes there vertically, `c12` horizontally to a column."""
+        x, y = self.end(start)
+        points = [(x, y)]
+        if start.startswith("J1.") and int(start[3:]) % 2 == 0:
+            x += HEADER["step"] / 2  # between two pins of the other row
+            points += [(x, y + 12)]
+        for step in via:
+            if step[0] == "y":
+                y = float(step[1:])
+            else:
+                x = LEFT + STEP * float(step[1:])
+            points.append((x, y))
+        points.append(self.end(stop))
+        self.wires.append((start, stop, color, points))
+
+    # Check and output
+
+    def nets(self):
+        """The groups of connected pins, as in the netlist of the schematic."""
+        groups = {}
+
+        def root(node):
+            groups.setdefault(node, node)
+            while groups[node] != node:
+                node = groups[node]
+            return node
+
+        def join(a, b):
+            groups[root(a)] = root(b)
+
+        for place, pin in self.legs.items():
+            join("pin " + pin, strip(place))
+        used = dict(self.legs)
+        for start, stop, _, _ in self.wires:
+            nodes = []
+            for end in (start, stop):
+                if end in used:
+                    sys.exit(f"{self.name}: {end} is used twice")
+                used[end] = "a wire"
+                nodes.append("pin " + end if "." in end else strip(end))
+            join(*nodes)
+        found = {}
+        for node in list(groups):
+            if node.startswith("pin "):
+                found.setdefault(root(node), set()).add(merged(node[4:]))
+        return {frozenset(net) for net in found.values() if len(net) > 1}
+
+    def check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "net.xml"
+            subprocess.run(
+                ["kicad-cli", "sch", "export", "netlist", "--format", "kicadxml", "-o", out]
+                + [FOLDER / f"{self.name}.kicad_sch"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            tree = ElementTree.parse(out)
+        wanted = set()
+        for net in tree.iter("net"):
+            pins = {merged(f"{n.get('ref')}.{n.get('pin')}") for n in net.iter("node")}
+            if len(pins) > 1:
+                wanted.add(frozenset(pins))
+        found = self.nets()
+        if wanted != found:
+            show = lambda nets: sorted(sorted(net) for net in nets)  # noqa: E731
+            sys.exit(
+                f"{self.name}: not the connections of the schematic\n"
+                f"  only in the schematic: {show(wanted - found)}\n"
+                f"  only on the breadboard: {show(found - wanted)}"
+            )
+
+    def background(self):
+        out = []
+        x, end = HEADER["x"] - 16, HEADER["x"] + HEADER["step"] * 19 + 16
+        out.append(
+            f'<rect x="{x}" y="{HEADER["even"] - 15}" width="{end - x}" height="58" rx="4" fill="#2f6b3c"/>'
+        )
+        self.text(x, 52, "Header of the Pi 3, 3+, 4 or 5, seen from above", 12, "start", weight="bold", layer=out)
+        self.text(end, 52, "USB ports on this side →", 11, "end", "#555", layer=out)
+        used = {end for wire in self.wires for end in wire[:2]}
+        for pin in range(1, 41):
+            px, py = self.end(f"J1.{pin}")
+            on = f"J1.{pin}" in used
+            out.append(
+                f'<circle cx="{px}" cy="{py}" r="9" fill="{"#ffd84d" if on else "#dfe5df"}" stroke="#1d4527"/>'
+            )
+            self.text(px, py + 3, str(pin), 9, color="#111" if on else "#6b756d", layer=out)
+            if on:
+                label = f"{pin}  {SUPPLY.get(pin) or GPIO[pin]}"
+                lx = px + (9 if pin % 2 == 0 else -2)
+                out.append(
+                    f'<text transform="translate({lx} 128) rotate(-90)" font-size="10" fill="#222">{label}</text>'
+                )
+        x, end = column(0) - 10, column(COLUMNS + 1) + 10
+        out.append(
+            f'<rect x="{x}" y="262" width="{end - x}" height="376" rx="8" fill="#fbfaf5" stroke="#b9b5a5"/>'
+            f'<rect x="{x}" y="440" width="{end - x}" height="20" fill="#e6e3d8"/>'
+        )
+        for row, y in ROWS.items():
+            rail = len(row) == 2
+            if rail:
+                color = RED if row[1] == "+" else "#2456b8"
+                edge = y - 9 if row[1] == "+" else y + 9
+                out.append(f'<path d="M{column(1)} {edge} H{column(COLUMNS)}" stroke="{color}" stroke-width="1.5"/>')
+            for side in (column(0), column(COLUMNS + 1)):
+                self.text(side, y + 4, row[-1].replace("-", "−"), 11, color=color if rail else "#777", layer=out)
+            for col in range(1, COLUMNS + 1):
+                out.append(f'<rect x="{column(col) - 3}" y="{y - 3}" width="6" height="6" rx="1" fill="#b5b1a2"/>')
+        for col in [1, *range(5, COLUMNS + 1, 5)]:
+            for y in (329, 581):
+                self.text(column(col), y, str(col), 9, color="#777", layer=out)
+        return out
+
+    def panel(self):
+        out, y = [], 52
+        self.text(PANEL, y, "Parts", 13, "start", weight="bold", layer=out)
+        for part in self.parts:
+            y += 18
+            self.text(PANEL, y, part, 11, "start", layer=out)
+        y += 32
+        self.text(PANEL, y, "Wires", 13, "start", weight="bold", layer=out)
+        for start, stop, color, _ in self.wires:
+            y += 18
+            out.append(f'<path d="M{PANEL} {y - 4} h22" stroke="{color}" stroke-width="4"/>')
+            self.text(PANEL + 32, y, f"{spoken(start)} → {spoken(stop)}", 11, "start", layer=out)
+        y += 32
+        self.text(PANEL, y, "Notes", 13, "start", weight="bold", layer=out)
+        for note in (
+            "Untested on hardware. Power off before wiring.",
+            "3.3 V only, never 5 V.",
+            "Wires that cross are not connected.",
+            *self.notes,
+        ):
+            y += 18
+            self.text(PANEL, y, note, 11, "start", layer=out)
+        return out, y
+
+    def draw(self):
+        self.check()
+        lines = []
+        for _, _, color, points in self.wires:
+            path = rounded(points)
+            lines.append(f'<path d="{path}" fill="none" stroke="#fff" stroke-width="7" stroke-opacity="0.85"/>')
+            lines.append(f'<path d="{path}" fill="none" stroke="{color}" stroke-width="3.5"/>')
+            for x, y in (points[0], points[-1]):
+                lines.append(f'<circle cx="{x:g}" cy="{y:g}" r="4" fill="{color}"/>')
+        panel, low = self.panel()
+        outside = any(ref != "J1" for ref in self.points)
+        height = max(low + 24, BOTTOM + 70 if outside else 660)
+        body = [
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {height}" '
+            f'width="{WIDTH}" height="{height}" font-family="Helvetica, Arial, sans-serif">',
+            f"<title>{escape(self.title)}</title>",
+            "<!-- Drawn by hardware/breadboard.py: change it there. SPDX-License-Identifier: CERN-OHL-S-2.0 -->",
+            f'<rect width="{WIDTH}" height="{height}" fill="#fff"/>',
+        ]
+        self.text(LEFT, 26, self.title, 16, "start", weight="bold", layer=body)
+        body += self.background() + self.below + lines + self.above + panel + ["</svg>"]
+        (FOLDER / f"{self.name}-breadboard.svg").write_text("\n".join(body) + "\n", encoding="utf-8")
+        print(f"{self.name}: same connections as the schematic")
+
+
+def merged(pin):
+    """The supply pins of the header are interchangeable."""
+    ref, number = pin.split(".")
+    if ref == "J1" and int(number) in SUPPLY:
+        return SUPPLY[int(number)]
+    return pin
+
+
+def rounded(points, radius=7):
+    path = f"M{points[0][0]:g} {points[0][1]:g}"
+    for (x0, y0), (x, y), (x2, y2) in zip(points, points[1:], points[2:]):
+        before = ((x - x0) ** 2 + (y - y0) ** 2) ** 0.5 or 1
+        after = ((x2 - x) ** 2 + (y2 - y) ** 2) ** 0.5 or 1
+        a, b = min(radius, before / 2) / before, min(radius, after / 2) / after
+        path += f" L{x - (x - x0) * a:g} {y - (y - y0) * a:g} Q{x:g} {y:g} {x + (x2 - x) * b:g} {y + (y2 - y) * b:g}"
+    return path + f" L{points[-1][0]:g} {points[-1][1]:g}"
+
+
+GPIO = {
+    3: "SDA", 5: "SCL", 7: "GPIO4", 8: "TXD", 10: "RXD", 11: "GPIO17", 13: "GPIO27",
+    19: "MOSI", 21: "MISO", 23: "SCLK", 24: "CE0", 29: "GPIO5", 31: "GPIO6",
+    33: "GPIO13", 37: "GPIO26", 38: "GPIO20", 40: "GPIO21",
+}  # fmt: skip
+
+
+def rails(board):
+    """Brings the supply of the top rails to the bottom ones."""
+    board.wire("T+30", "B+30", RED)
+    board.wire("T-29", "B-29", BLACK)
+
+
+def mcp3008():
+    b = Board(
+        "mcp3008-potentiometers",
+        "Potentiometers on an MCP3008",
+        ["RV2 to RV7: same wiring, on CH1 to CH6 (e6 to e11).", "If the legs of a potentiometer do not fit,",
+         "solder wires to them."],
+    )  # fmt: skip
+    b.chip("U1", "MCP3008-I/P", 16, 5)
+    b.two_legs("C1", "100 nF", "g6", "g7", "capacitor")
+    b.pot("RV1", "10 kΩ", 16)
+    b.pot("RV8", "10 kΩ", 23)
+    b.wire("J1.1", "T+1", RED, ["y250", "c1"])
+    b.wire("J1.6", "T-3", BLACK, ["y240", "c3"])
+    b.wire("J1.23", "j8", BLUE, ["y210", "c8"])
+    b.wire("J1.21", "j9", GREEN, ["y220", "c9"])
+    b.wire("J1.19", "j10", ORANGE, ["y230", "c10"])
+    b.wire("J1.24", "j11", PURPLE, ["y240", "c11"])
+    b.wire("j5", "T+5", RED)
+    b.wire("j6", "T+6", RED)
+    b.wire("j7", "T-7", BLACK)
+    b.wire("j12", "T-12", BLACK)
+    b.wire("c5", "c18", TEAL)
+    b.wire("b12", "b25", BROWN)
+    for col in (16, 23):
+        b.wire(f"a{col}", f"B+{col}", RED)
+        b.wire(f"a{col + 4}", f"B-{col + 4}", BLACK)
+    rails(b)
+    return b
+
+
+def mcp23017(board):
+    """The chip, turned so that the pins of the I2C bus are on the side of the Pi."""
+    b = board
+    b.chip("U2", "MCP23017-E/SP", 28, 5, notch="right")
+    b.two_legs("C2", "100 nF", "g10", "g9", "capacitor")
+    b.wire("J1.17", "T+13", RED, ["y250", "c13"])
+    b.wire("J1.9", "T-11", BLACK, ["y240", "c11"])
+    b.wire("J1.3", "j6", BLUE, ["y220", "c6"])
+    b.wire("J1.5", "j7", GREEN, ["y210", "c7"])
+    b.wire("J1.11", "c10", ORANGE, ["y230", "c3", f"y{ROWS['c']}"])
+    b.wire("j10", "T+10", RED)
+    b.wire("j9", "T-9", BLACK)
+    for col in (5, 6, 7):
+        b.wire(f"a{col}", f"B-{col}", BLACK)
+    b.wire("a8", "B+8", RED)
+    return b
+
+
+def mcp23017_switches():
+    b = mcp23017(
+        Board(
+            "mcp23017-switches",
+            "Switches on an MCP23017",
+            ["The notch of U2 is on the right.", "SW2 to SW13: same wiring, on GPA1 to GPA6 (row e, 12 to 17)",
+             "and GPB0 to GPB5 (row f, 18 to 13).", *PRESSED],
+        )
+    )  # fmt: skip
+    b.switch("SW1", "first switch", 21)
+    b.switch("SW14", "last switch", 25)
+    b.wire("c11", "c21", TEAL)
+    b.wire("h12", "h25", BROWN)
+    b.wire("a23", "B-23", BLACK)
+    b.wire("a27", "B-27", BLACK)
+    rails(b)
+    return b
+
+
+ENCODER = [("A", "A"), ("B", "B"), ("SW", "S1"), ("C", "C"), ("GND", "S2")]
+BARE = ["C: middle leg. SW and GND: the two legs of the button.",
+        "Module: CLK is A, DT is B, and one GND wire replaces C and GND."]  # fmt: skip
+PRESSED = ["A button that stays on: turn it by a quarter turn."]
+
+
+def mcp23017_encoders():
+    b = mcp23017(
+        Board(
+            "mcp23017-encoders",
+            "Encoders on an MCP23017",
+            ["The notch of U2 is on the right.", "ENC2: same wiring, on GPA3 to GPA5 (e14 to e16).",
+             "ENC3: same wiring, on GPB0 to GPB2 (f18 to f16).", *BARE,
+             "The + of a module goes to the + rail."],
+        )
+    )  # fmt: skip
+    b.outside("ENC1", "first encoder", 150, ENCODER)
+    b.outside("ENC4", "last encoder", 410, ENCODER)
+    encoder(b, "ENC1", ["a11", "a12", "a13"], [(670, 0), (660, 0), (650, 0)], 16)
+    for pin, start, row, col, y, color in (
+        ("A", "g15", "g", 20, 670, TEAL), ("B", "h14", "h", 21, 660, BROWN), ("S1", "i13", "i", 22, 650, PURPLE),
+    ):  # fmt: skip
+        x = (b.points[f"ENC4.{pin}"][0] - LEFT) / STEP
+        b.wire(start, f"ENC4.{pin}", color, [f"c{col}", f"y{y}", f"c{x}"])
+    ground(b, "ENC4", 25)
+    rails(b)
+    return b
+
+
+def encoder(b, ref, places, lanes, rail):
+    for pin, place, (y, _), color in zip(("A", "B", "S1"), places, lanes, (TEAL, BROWN, PURPLE)):
+        x = (b.points[f"{ref}.{pin}"][0] - LEFT) / STEP
+        b.wire(place, f"{ref}.{pin}", color, [f"y{y}", f"c{x}"])
+    ground(b, ref, rail)
+
+
+def ground(b, ref, rail):
+    for i, pin in enumerate(("C", "S2")):
+        x = (b.points[f"{ref}.{pin}"][0] - LEFT) / STEP
+        b.wire(f"B-{rail + 2 * i}", f"{ref}.{pin}", BLACK, ["y645", f"c{x}"])
+
+
+def gpio_switches():
+    b = Board(
+        "gpio-switches",
+        "Switches on the Pi",
+        ["SW2 to SW16: same wiring, on the other free pins.", *PRESSED],
+    )
+    b.switch("SW1", "first switch", 7)
+    b.switch("SW17", "last switch", 17)
+    b.wire("J1.9", "T-12", BLACK, ["y240", "c12"])
+    b.wire("J1.7", "j7", BLUE, ["y230", "c7"])
+    b.wire("J1.13", "j17", GREEN, ["y230", "c17"])
+    b.wire("j9", "T-9", BLACK)
+    b.wire("j19", "T-19", BLACK)
+    return b
+
+
+def gpio_encoders():
+    b = Board("gpio-encoders", "Encoders on the Pi", ["ENC2 to ENC4: same wiring, on the pins of the guide.", *BARE,
+                                                   "The + of a module goes to Pi 17 (3.3 V)."])
+    b.outside("ENC1", "first encoder", 110, ENCODER)
+    b.outside("ENC5", "last encoder", 410, ENCODER)
+    b.wire("J1.39", "B-29", BLACK, ["y255", "c29"])
+    b.wire("J1.29", "e5", BLUE, ["y202", "c5"])
+    b.wire("J1.31", "e6", GREEN, ["y211", "c6"])
+    b.wire("J1.33", "e7", ORANGE, ["y220", "c7"])
+    b.wire("J1.37", "e20", BLUE, ["y229", "c20"])
+    b.wire("J1.38", "e21", GREEN, ["y238", "c21"])
+    b.wire("J1.40", "e22", ORANGE, ["y247", "c22"])
+    encoder(b, "ENC1", ["a5", "a6", "a7"], [(650, 0), (660, 0), (670, 0)], 13)
+    encoder(b, "ENC5", ["a20", "a21", "a22"], [(650, 0), (660, 0), (670, 0)], 26)
+    return b
+
+
+ARC = ["Socket: pins in the order of the arc. Check the numbers", "moulded next to them, and solder wires to them."]
+
+
+def midi_din_out():
+    b = Board("midi-din-out", "MIDI DIN output", ARC)
+    b.two_legs("R1", "33 Ω, 0.5 W", "c5", "c10", "resistor")
+    b.two_legs("R2", "10 Ω, 0.25 W", "c16", "c20", "resistor")
+    b.outside("J2", "MIDI OUT socket", 190, [("1", None), ("4", "4"), ("2", "2"), ("5", "5"), ("3", None)])
+    b.wire("J1.1", "e5", RED, ["y250", "c5"])
+    b.wire("J1.6", "e13", BLACK, ["y240", "c13"])
+    b.wire("J1.8", "e20", BLUE, ["y230", "c20"])
+    b.wire("a10", "J2.4", TEAL, ["y660", "c10.8"])
+    b.wire("a13", "J2.2", BLACK)
+    b.wire("a16", "J2.5", BROWN, ["y660", "c15.2"])
+    return b
+
+
+def midi_din_in():
+    b = Board("midi-din-in", "MIDI DIN input", [*ARC, "Pin 2 of the socket and pin 3 of U3 stay free."])
+    b.chip("U3", "H11L1M", 6, 14)
+    b.two_legs("C3", "100 nF", "g14", "g15", "capacitor")
+    b.two_legs("R4", "470 Ω, 0.25 W", "h20", "h16", "resistor")
+    b.two_legs("R3", "220 Ω, 0.25 W", "c10", "c14", "resistor")
+    b.two_legs("D1", "1N4148", "b14", "b17", "diode")
+    b.outside("J3", "MIDI IN socket", 190, [("1", None), ("4", "4"), ("2", None), ("5", "5"), ("3", None)])
+    b.wire("J1.1", "T+5", RED, ["y250", "c5"])
+    b.wire("J1.6", "T-10", BLACK, ["y240", "c10"])
+    b.wire("J1.10", "j16", BLUE, ["y230", "c16"])
+    b.wire("j14", "T+14", RED)
+    b.wire("j15", "T-15", BLACK)
+    b.wire("j20", "T+20", RED)
+    b.wire("d15", "d17", BROWN)
+    b.wire("a10", "J3.4", TEAL, ["y660", "c10.8"])
+    b.wire("a17", "J3.5", BROWN, ["y660", "c15.2"])
+    return b
+
+
+if __name__ == "__main__":
+    for layout in (
+        mcp3008, mcp23017_switches, mcp23017_encoders, gpio_switches, gpio_encoders, midi_din_out, midi_din_in,
+    ):  # fmt: skip
+        layout().draw()
