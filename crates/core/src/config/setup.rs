@@ -162,7 +162,8 @@ pub struct Live {
     pub slot: Slot,
     /// For a selector, what each position gives.
     pub options: Option<Vec<Setting>>,
-    /// The number or position that an encoder starts from.
+    /// The number or position that an encoder starts from. For a control with
+    /// `toggle`, on from 0.5.
     pub start: f64,
 }
 
@@ -762,7 +763,7 @@ fn route(
                 node: *node,
                 slot: *slot,
                 options: patch.params[param].options(*slot),
-                start: values.get(param).and_then(number).unwrap_or(0.0),
+                start: values.get(param).and_then(start).unwrap_or(0.0),
             })
         });
         let nodes = flow.through.iter().enumerate();
@@ -821,6 +822,12 @@ fn route(
         let reason = format!("no flow of patch `{name}` is connected at both ends");
         problems.add(span, reason);
     }
+}
+
+/// Where a control starts from, for the value of the parameter that it changes.
+fn start(value: &Value) -> Option<f64> {
+    let on = value.as_bool().map(|on| if on { 1.0 } else { 0.0 });
+    on.or_else(|| number(value))
 }
 
 /// The flows that set a parameter first, each after those that set what it

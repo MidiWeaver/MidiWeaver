@@ -15,6 +15,7 @@ use crate::value::{self, Time, TypeSet, ValueType};
 pub(super) enum Kind {
     Unipolar,
     Bipolar,
+    OnOff,
     /// Any number. Only a node takes it: a parameter has a range.
     Number,
     Channel,
@@ -30,9 +31,10 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Unipolar,
         Self::Bipolar,
+        Self::OnOff,
         Self::Channel,
         Self::Note,
         Self::Cc,
@@ -46,6 +48,7 @@ impl Kind {
         match self {
             Self::Unipolar => "unipolar",
             Self::Bipolar => "bipolar",
+            Self::OnOff => "on_off",
             Self::Number => "number",
             Self::Channel => "channel",
             Self::Note => "note",
@@ -63,6 +66,7 @@ impl Kind {
         match self {
             Self::Unipolar => "a number from 0 to 1",
             Self::Bipolar => "a number from -1 to 1",
+            Self::OnOff => "true or false",
             Self::Number => "a number",
             Self::Channel => "an integer from 1 to 16",
             Self::Note | Self::Cc => "an integer from 0 to 127",
@@ -84,6 +88,7 @@ impl Kind {
         match self {
             Self::Unipolar => unit(value).is_some(),
             Self::Bipolar => signed_unit(value).is_some(),
+            Self::OnOff => value.as_bool().is_some(),
             Self::Number => number(value).is_some(),
             Self::Channel => integer(value, 1, 16),
             Self::Note | Self::Cc => integer(value, 0, 127),
@@ -105,7 +110,8 @@ impl Kind {
             Slot::Channel | Slot::Channels(_) | Slot::ExceptChannels(_) => Self::Channel,
             Slot::Note | Slot::First | Slot::Below | Slot::Root => Self::Note,
             Slot::Cc | Slot::Ccs(_) | Slot::ExceptCcs(_) => Self::Cc,
-            Slot::Velocity | Slot::Gate => Self::Unipolar,
+            Slot::Velocity | Slot::Gate | Slot::Swing => Self::Unipolar,
+            Slot::Hold => Self::OnOff,
             Slot::Out(_) | Slot::With(_) => Self::Number,
             Slot::Semitones => Self::Semitones,
             Slot::Intervals => Self::Intervals,
@@ -125,6 +131,7 @@ impl Kind {
         match self {
             Self::Unipolar => unit(value).map(Setting::Number),
             Self::Bipolar => signed_unit(value).map(Setting::Number),
+            Self::OnOff => value.as_bool().map(Setting::OnOff),
             Self::Number => number(value).map(Setting::Number),
             Self::Channel | Self::Note | Self::Cc | Self::Octaves => {
                 let id = value.as_integer()?.try_into().ok()?;
@@ -274,7 +281,7 @@ impl Param {
             Type::Plain(kind)
         } else {
             let reason = format!(
-                "unknown type `{name}` (expected unipolar, bipolar, selector, channel, note, cc, semitones, intervals, bank or duration)"
+                "unknown type `{name}` (expected unipolar, bipolar, on_off, selector, channel, note, cc, semitones, intervals, bank or duration)"
             );
             fields.error(name_span, reason);
             return None;
@@ -306,6 +313,7 @@ impl Param {
         match self.kind {
             Type::Plain(Kind::Unipolar) => Some(PortType::Unipolar),
             Type::Plain(Kind::Bipolar) => Some(PortType::Bipolar),
+            Type::Plain(Kind::OnOff) => Some(PortType::OnOff),
             Type::Selector(_) => Some(PortType::Selector),
             Type::Plain(_) => None,
         }
@@ -324,6 +332,7 @@ impl Param {
         match self.kind {
             Type::Plain(Kind::Unipolar) => number(value).map(value::Value::Number),
             Type::Plain(Kind::Bipolar) => number(value).map(value::Value::Bipolar),
+            Type::Plain(Kind::OnOff) => value.as_bool().map(value::Value::OnOff),
             Type::Plain(Kind::Duration) => duration(value).ok().map(value::Value::Duration),
             Type::Selector(_) => {
                 let position = value.as_integer()?.try_into().ok()?;
@@ -378,6 +387,7 @@ impl Param {
             (Some(value), _) => value.clone(),
             (None, Type::Plain(Kind::Channel)) => Value::Integer(1),
             (None, Type::Plain(Kind::Intervals)) => Value::Array(vec![Value::Integer(0)]),
+            (None, Type::Plain(Kind::OnOff)) => Value::Boolean(false),
             (None, Type::Plain(Kind::Duration)) => Value::String("100ms".into()),
             (None, _) => Value::Integer(0),
         }

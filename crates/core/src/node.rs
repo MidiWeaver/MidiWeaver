@@ -29,6 +29,7 @@ impl From<Value> for Signal<'_> {
         match value {
             Value::Number(value) => Self::Number(value),
             Value::Bipolar(value) => Self::Bipolar(value),
+            Value::OnOff(on) => Self::OnOff(on),
             Value::Position(position) => Self::Position(position),
             Value::Duration(duration) => Self::Duration(duration),
         }

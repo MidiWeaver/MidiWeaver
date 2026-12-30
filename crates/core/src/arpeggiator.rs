@@ -2,7 +2,8 @@
 //! sounds, and when the next one comes.
 //!
 //! While the clock plays, a step that is a note value falls on a multiple of its
-//! length since Start. Otherwise, the steps are counted from the first key.
+//! length since Start. Otherwise, the steps are counted from the first key. With
+//! swing, every second step comes later than its place.
 
 use std::ops::Range;
 use std::time::Duration;
@@ -30,6 +31,8 @@ struct Key {
     velocity: u8,
     /// In which order the keys were pressed.
     press: u32,
+    /// `false` when only `hold` keeps the note.
+    down: bool,
     /// `false` when it was down before the scene changed: it plays nothing more,
     /// but its release belongs here.
     awake: bool,
@@ -72,9 +75,75 @@ impl Note {
 enum Next {
     /// To be calculated: a first key was pressed.
     Soon,
-    At(Duration),
-    /// At this position of the clock, in ticks since Start.
-    Tick(f64),
+    At(Step<Duration>),
+    /// At a position of the clock, in ticks since Start.
+    Tick(Step<f64>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Step<T> {
+    /// Its place without swing.
+    place: T,
+    /// How much later it comes.
+    late: T,
+    /// Whether it is the second one of a pair.
+    second: bool,
+}
+
+impl Step<Duration> {
+    fn new(place: Duration, second: bool, settings: &Arpeggio, tempo: &Tempo) -> Self {
+        let length = settings.length(tempo.beat);
+        Self {
+            place,
+            late: length.mul_f64(settings.lateness(second)),
+            second,
+        }
+    }
+
+    const fn now(place: Duration, second: bool) -> Self {
+        Self {
+            place,
+            late: Duration::ZERO,
+            second,
+        }
+    }
+
+    /// The step that follows one whose place is `last`.
+    fn after(last: (Duration, bool), settings: &Arpeggio, tempo: &Tempo) -> Self {
+        let place = last.0.saturating_add(settings.length(tempo.beat));
+        Self::new(place, !last.1, settings, tempo)
+    }
+
+    const fn due(self) -> Duration {
+        self.place.saturating_add(self.late)
+    }
+}
+
+impl Step<f64> {
+    /// The step after `count` others, each of which lasts `length` ticks.
+    fn new(count: f64, length: f64, settings: &Arpeggio) -> Self {
+        let second = count.rem_euclid(2.0) > 0.5;
+        Self {
+            place: count * length,
+            late: length * settings.lateness(second),
+            second,
+        }
+    }
+
+    /// The first one from `now` on, if the steps follow the clock.
+    fn first(settings: &Arpeggio, tempo: &Tempo, now: Duration) -> Option<Self> {
+        let (length, position) = grid(settings.step, tempo, now)?;
+        let count = ((position - SAME) / length).ceil();
+        let next = Self::new(count, length, settings);
+        // Swing may leave the one before still to come.
+        let before = Self::new(count - 1.0, length, settings);
+        let is_left = count > 0.0 && before.due() >= position - SAME;
+        Some(if is_left { before } else { next })
+    }
+
+    fn due(self) -> f64 {
+        self.place + self.late
+    }
 }
 
 #[derive(Debug)]
@@ -90,8 +159,9 @@ pub(crate) struct Arpeggiator {
     presses: u32,
     /// `None` when no key is down.
     next: Option<Next>,
-    /// When the last step came, since the first key.
-    last_step: Option<Duration>,
+    /// The place of the last step without swing, since the first key, and
+    /// whether it was the second one of a pair.
+    last_step: Option<(Duration, bool)>,
     /// What sounds, and until when.
     sounding: Option<(Source, Duration)>,
     /// The last note played, since the first key.
@@ -99,6 +169,8 @@ pub(crate) struct Arpeggiator {
     /// Which way `up_down` goes.
     rising: bool,
     random: u64,
+    /// The keys that go up leave their notes.
+    hold: bool,
 }
 
 impl Arpeggiator {
@@ -116,6 +188,7 @@ impl Arpeggiator {
             last: None,
             rising: true,
             random: seed as u64,
+            hold: false,
         }
     }
 
@@ -130,9 +203,15 @@ impl Arpeggiator {
         else {
             return;
         };
+        // A new chord takes the place of the one that `hold` kept. The steps go on.
+        if !self.keys.iter().any(|key| key.awake && key.down) {
+            self.keys.retain(|key| !key.awake);
+            self.restart();
+        }
         let same = |key: &Key| (key.source, key.channel, key.note) == (source, channel, note);
         if let Some(key) = self.keys.iter_mut().find(|key| key.awake && same(key)) {
             key.velocity = velocity;
+            key.down = true;
             return;
         }
         self.keys.retain(|key| !same(key));
@@ -146,6 +225,7 @@ impl Arpeggiator {
             note,
             velocity,
             press: self.presses,
+            down: true,
             awake: true,
         });
         self.next.get_or_insert(Next::Soon);
@@ -153,7 +233,23 @@ impl Arpeggiator {
 
     /// A key goes up. `false` if it holds nothing here.
     pub fn release(&mut self, source: Source) -> bool {
-        self.remove(|key| key.source == source)
+        let hold = self.hold;
+        let mut kept = false;
+        for key in &mut self.keys {
+            if hold && key.awake && key.source == source {
+                key.down = false;
+                kept = true;
+            }
+        }
+        self.remove(|key| key.source == source && !(hold && key.awake)) || kept
+    }
+
+    /// Follows the setting `hold`. Once it is off, only the keys that are down
+    /// play.
+    pub fn set_hold(&mut self, hold: bool) {
+        if std::mem::replace(&mut self.hold, hold) && !hold {
+            self.remove(|key| !key.down);
+        }
     }
 
     /// The device of `input` is unplugged. Returns what must stop at once, if no
@@ -171,6 +267,7 @@ impl Arpeggiator {
 
     /// The scene has changed: the keys that are down play nothing more.
     pub fn sleep(&mut self) {
+        self.keys.retain(|key| key.down);
         for key in &mut self.keys {
             key.awake = false;
         }
@@ -212,11 +309,19 @@ impl Arpeggiator {
         if started {
             self.restart();
         }
-        self.next = Some(match first_tick(settings.step, tempo, now) {
+        self.next = Some(match Step::first(settings, tempo, now) {
             Some(tick) => Next::Tick(tick),
-            None => Next::At(self.last_step.map_or(now, |last| {
-                now.max(last.saturating_add(settings.length(tempo.beat)))
-            })),
+            None => Next::At(match self.last_step {
+                Some(last) => {
+                    let next = Step::after(last, settings, tempo);
+                    if next.due() < now {
+                        Step::now(now, next.second)
+                    } else {
+                        next
+                    }
+                }
+                None => Step::now(now, false),
+            }),
         });
     }
 
@@ -229,8 +334,8 @@ impl Arpeggiator {
     fn next_step(&self, tempo: &Tempo) -> Option<Duration> {
         match self.next? {
             Next::Soon => Some(Duration::ZERO),
-            Next::At(time) => Some(time),
-            Next::Tick(position) => tempo.when(position),
+            Next::At(step) => Some(step.due()),
+            Next::Tick(step) => tempo.when(step.due()),
         }
     }
 
@@ -247,8 +352,8 @@ impl Arpeggiator {
     /// When the step that is due at `now` was to come, if there is one.
     pub fn due(&mut self, settings: &Arpeggio, tempo: &Tempo, now: Duration) -> Option<Duration> {
         if self.next == Some(Next::Soon) {
-            self.next =
-                Some(first_tick(settings.step, tempo, now).map_or(Next::At(now), Next::Tick));
+            let first = Step::first(settings, tempo, now);
+            self.next = Some(first.map_or(Next::At(Step::now(now, false)), Next::Tick));
         }
         self.next_step(tempo).filter(|time| *time <= now)
     }
@@ -263,18 +368,29 @@ impl Arpeggiator {
         source: Source,
         notes: &mut Vec<Note>,
     ) -> Range<usize> {
-        let length = settings.length(tempo.beat);
-        self.next = Some(match grid(settings.step, tempo, at) {
-            Some((step, position)) => {
-                let position = match self.next {
-                    Some(Next::Tick(position)) => position,
-                    _ => position,
+        let ticks = |count: f64| tempo.beat.mul_f64(count.max(0.0) / f64::from(TICKS));
+        let last = match self.next {
+            Some(Next::At(step)) => (step.place, step.second),
+            Some(Next::Tick(step)) => (at.saturating_sub(ticks(step.late)), step.second),
+            _ => (at, false),
+        };
+        let (next, length) = match grid(settings.step, tempo, at) {
+            Some((length, position)) => {
+                let (place, due) = match self.next {
+                    Some(Next::Tick(step)) => (step.place, step.due()),
+                    _ => (position, position),
                 };
-                Next::Tick((((position + SAME) / step).floor() + 1.0) * step)
+                let count = ((place + SAME) / length).floor() + 1.0;
+                let next = Step::<f64>::new(count, length, settings);
+                (Next::Tick(next), ticks(next.due() - due))
             }
-            None => Next::At(at.saturating_add(length)),
-        });
-        self.last_step = Some(at);
+            None => {
+                let next = Step::after(last, settings, tempo);
+                (Next::At(next), next.due().saturating_sub(at))
+            }
+        };
+        self.next = Some(next);
+        self.last_step = Some(last);
         self.sounding = Some((source, at.saturating_add(settings.sound(length))));
         self.arrange(settings, notes);
         self.choose(settings.order, notes)
@@ -282,10 +398,10 @@ impl Arpeggiator {
 
     /// After a long interruption, the arpeggio goes on from `now`.
     pub fn catch_up(&mut self, now: Duration) {
-        if let (Some(Next::At(next)), Some(last)) = (&mut self.next, self.last_step)
-            && now.saturating_sub(*next) > next.saturating_sub(last)
+        if let (Some(Next::At(next)), Some((last, _))) = (&mut self.next, self.last_step)
+            && now.saturating_sub(next.due()) > next.place.saturating_sub(last)
         {
-            *next = now;
+            *next = Step::now(now, next.second);
         }
     }
 
@@ -375,12 +491,6 @@ fn grid(step: Time, tempo: &Tempo, now: Duration) -> Option<(f64, f64)> {
         ticks
     };
     Some((ticks, tempo.position(now)?))
-}
-
-/// The first step from `now` on, if the steps follow the clock.
-fn first_tick(step: Time, tempo: &Tempo, now: Duration) -> Option<f64> {
-    let (step, position) = grid(step, tempo, now)?;
-    Some(((position - SAME) / step).ceil() * step)
 }
 
 /// A linear congruential generator: the same events always give the same notes.

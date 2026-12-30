@@ -52,10 +52,15 @@ pub enum Input {
         pickup: bool,
         /// Only for an encoder that sends its movements.
         relative: Option<Relative>,
+        /// Read as on/off, each press changes the state, and releases do
+        /// nothing.
+        toggle: bool,
     },
     Switch {
         pins: Pins<1>,
         debounce_ms: u16,
+        /// The same as for a control message.
+        toggle: bool,
     },
     /// An encoder wired to the Pi.
     Encoder {
@@ -580,6 +585,7 @@ fn message(
         reads,
         pickup: false,
         relative: None,
+        toggle: false,
     })
 }
 
@@ -606,6 +612,7 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
         },
     };
     let relative = relative(fields, reads);
+    let toggle = toggle(fields, reads);
     let pickup = pickup(fields, Some(reads));
     if let (Some(Some(_)), Some(true)) = (relative, pickup) {
         let reason = "`pickup` is not for an encoder: it has no position to reach a value with";
@@ -620,6 +627,7 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
         reads,
         pickup: pickup?,
         relative: relative?,
+        toggle: toggle?,
     })
 }
 
@@ -633,6 +641,7 @@ fn note(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Op
     };
     let release = fields.optional("release");
     let reads = reads(fields, message.allowed())?.unwrap_or(Reads::OnOff);
+    let toggle = toggle(fields, reads);
     if let Some(release) = release {
         let text = fields.string("release", Some(release))?;
         let zero = match text.get_ref().as_str() {
@@ -660,6 +669,7 @@ fn note(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Op
         reads,
         pickup: false,
         relative: None,
+        toggle: toggle?,
     })
 }
 
@@ -729,6 +739,26 @@ fn pickup(fields: &mut Fields, reads: Option<Reads>) -> Option<bool> {
     Some(pickup)
 }
 
+/// The optional key `toggle`, for an input read as `reads`.
+fn toggle(fields: &mut Fields, reads: Reads) -> Option<bool> {
+    let Some(value) = fields.optional("toggle") else {
+        return Some(false);
+    };
+    let Some(toggle) = value.get_ref().as_bool() else {
+        fields.error(value.span(), "`toggle` must be true or false");
+        return None;
+    };
+    if toggle && reads != Reads::OnOff {
+        let reason = format!(
+            "`toggle` is for on_off controls, but this one is {}",
+            reads.name()
+        );
+        fields.error(value.span(), reason);
+        return None;
+    }
+    Some(toggle)
+}
+
 fn names(allowed: &[Reads]) -> String {
     let names: Vec<_> = allowed.iter().map(|reads| reads.name()).collect();
     names.join(" or ")
@@ -755,9 +785,11 @@ fn switch(fields: &mut Fields, wires: &mut Wires) -> Option<Input> {
     let debounce = fields.optional("debounce_ms");
     let has_debounce = debounce.is_some();
     let debounce = fields.integer("debounce_ms", debounce, 0..=1000);
+    let toggle = toggle(fields, Reads::OnOff);
     Some(Input::Switch {
         pins: pins?,
         debounce_ms: or_default(has_debounce, debounce, 10)?,
+        toggle: toggle?,
     })
 }
 
