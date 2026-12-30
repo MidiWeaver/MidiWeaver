@@ -140,6 +140,9 @@ Every setting that takes `"$name"` can follow a knob, and counts at the next val
 
 For `unipolar`, 0 is the lowest point; for `bipolar`, the centre. Outside scenes, a movement without `from` runs from startup.
 
+## Add it to other movements
+With `to` a [signal](../reference/patch-toml.md#signals-signals), the movement goes to other flows, which can add it to a knob or to an [`envelope`](envelope.md): see [Add movements with signals](../guides/combine-controls.md#add-movements-with-signals).
+
 ## Move a setting
 With `to = "$name"`, it moves a [parameter](../reference/patch-toml.md#flows-that-set-a-parameter), so any setting of another node. Nothing is sent. Here, the notes are louder, then softer:
 

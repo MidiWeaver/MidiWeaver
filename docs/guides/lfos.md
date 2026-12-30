@@ -57,6 +57,8 @@ through = [
 to = "out"
 ```
 
+To add an envelope as well, so that each key opens the filter further, see [Add movements with signals](combine-controls.md#add-movements-with-signals).
+
 ## Add a vibrato to long notes
 A singer begins a note straight, then lets it move. This is the example `25-vibrato`:
 

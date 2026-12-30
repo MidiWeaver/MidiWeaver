@@ -71,4 +71,4 @@ If the new scene selects another sound on the same channel, the end of the echo 
 - Several `delay` in the same flow add up.
 - 1024 events can wait, all patches together. A note counts as two, for its start and its end. Beyond that, new notes are ignored with a message, never their releases, and a new CC or pitch bend takes the place of the last one that waits.
 - Nodes that read other inputs, such as [`mul`](mul.md) or a [`to_program`](to_program.md#banks) with a `bank` chosen live, must come before `delay`.
-- A flow that [sets a parameter](../reference/patch-toml.md#flows-that-set-a-parameter) cannot contain a `delay`.
+- A flow that [sets a parameter](../reference/patch-toml.md#flows-that-set-a-parameter) cannot contain a `delay`, nor can one that goes to a [signal](../reference/patch-toml.md#signals-signals). It can come after a signal.

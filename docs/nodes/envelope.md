@@ -62,6 +62,9 @@ A CC acts on a whole channel, so all the keys share one envelope:
 - **It never jumps.** A new attack starts from the level of the moment, wherever it is.
 - **Each phase lasts the time that you wrote**, whatever level it starts from. With `release = "1/4"`, the movement is over exactly one beat after the key.
 
+## Add it to other movements
+With `to` a [signal](../reference/patch-toml.md#signals-signals), the movement goes to other flows, which can add it to a knob or to an [`lfo`](lfo.md): see [Add movements with signals](../guides/combine-controls.md#add-movements-with-signals).
+
 ## Move a setting
 With `to = "$name"`, the movement sets a [parameter](../reference/patch-toml.md#flows-that-set-a-parameter) instead of making a message. Any setting of a node can then move with the keys. Here, an arpeggio fades away while the chord is held:
 

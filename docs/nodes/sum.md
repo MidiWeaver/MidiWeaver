@@ -8,7 +8,7 @@ Adds other inputs to the value received.
 
 | Key | Values | Default | `"$name"` |
 |---|---|---|---|
-| `with` | an input of the patch, or a list of inputs | required | no |
+| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), or a list of them | required | no |
 
 Each input of `with` is added. [Combine several controls](../guides/combine-controls.md) explains when a message is sent and what happens at startup.
 
