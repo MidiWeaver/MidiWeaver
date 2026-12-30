@@ -158,7 +158,11 @@ fn midi_value(cc: u8, value: &Value) -> Result<u8, String> {
 }
 
 /// One name or a list of names.
-fn outputs(to: &Spanned<Value>, names: Option<&Names>, fields: &mut Fields) -> Vec<String> {
+pub(super) fn outputs(
+    to: &Spanned<Value>,
+    names: Option<&Names>,
+    fields: &mut Fields,
+) -> Vec<String> {
     let list: Option<Vec<&str>> = match to.get_ref() {
         Value::String(name) => Some(vec![name]),
         Value::Array(items) if !items.is_empty() => items.iter().map(Value::as_str).collect(),

@@ -294,7 +294,7 @@ fn interpolate(points: &[f64], out: &[f64], value: f64) -> f64 {
 
 /// Equal movements multiply the duration by the same amount: half way from 10 ms
 /// to 1 s is 100 ms.
-fn between([first, last]: [Duration; 2], value: f64) -> Duration {
+pub(crate) fn between([first, last]: [Duration; 2], value: f64) -> Duration {
     let first = first.as_secs_f64();
     let ratio = last.as_secs_f64() / first;
     Duration::from_secs_f64(first * ratio.powf(value.clamp(0.0, 1.0)))
@@ -397,7 +397,7 @@ fn chord<'a>(intervals: &[i8], message: Cow<'a, Message>, next: &mut dyn FnMut(C
 }
 
 /// `None` for what a filter cannot name.
-const fn type_of(message: &Message) -> Option<MessageType> {
+pub(crate) const fn type_of(message: &Message) -> Option<MessageType> {
     Some(match message {
         Message::NoteOn { .. } | Message::NoteOff { .. } => MessageType::Note,
         Message::ControlChange { .. } => MessageType::Cc,

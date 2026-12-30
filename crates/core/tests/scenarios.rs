@@ -29,6 +29,7 @@ enum Action {
     Unplug(String),
     Connect(String),
     Panic,
+    Stop,
 }
 
 fn time(table: &mut Table) -> u64 {
@@ -50,6 +51,12 @@ fn input_event(mut table: Table) -> (u64, Action) {
         assert_eq!(table.remove("panic"), Some(Value::Boolean(true)));
         assert!(table.is_empty(), "panic takes nothing else: {table:?}");
         return (at, Action::Panic);
+    }
+    if table.contains_key("stop") {
+        let at = time(&mut table);
+        assert_eq!(table.remove("stop"), Some(Value::Boolean(true)));
+        assert!(table.is_empty(), "stop takes nothing else: {table:?}");
+        return (at, Action::Stop);
     }
     if table.contains_key("unplug") {
         let at = time(&mut table);
@@ -196,6 +203,8 @@ fn run(name: &str) {
                 router.connected(router.output(&to).expect("unknown output"), send);
             }
             Action::Panic => router.panic(send),
+            // The clock never ends by itself.
+            Action::Stop => router.stop(send),
         }
     }
     poll_until(&mut router, Duration::MAX, &mut sent);
@@ -304,4 +313,9 @@ fn echo() {
 #[test]
 fn synced_echo() {
     run("synced_echo.toml");
+}
+
+#[test]
+fn clock() {
+    run("clock.toml");
 }

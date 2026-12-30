@@ -61,6 +61,7 @@ assets = [
     ["../../examples/17-echo/patches/*.toml", "usr/share/doc/midiweaver/examples/17-echo/patches/", "644"],
     ["../../examples/18-synced-echo/*.toml", "usr/share/doc/midiweaver/examples/18-synced-echo/", "644"],
     ["../../examples/18-synced-echo/patches/*.toml", "usr/share/doc/midiweaver/examples/18-synced-echo/patches/", "644"],
+    ["../../examples/19-clock/*.toml", "usr/share/doc/midiweaver/examples/19-clock/", "644"],
     ["../../examples/latency/*.toml", "usr/share/doc/midiweaver/examples/latency/", "644"],
 ]
 
