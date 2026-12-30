@@ -47,5 +47,6 @@ You describe this in a few text files, without programming.
 
 ## For developers
 - [Design](design.md) and long-term direction
+- [From a key to a sound](pipeline.md): the path of each event through the engine
 - [v0 specification](spec-v0.md)
 - [Trying MidiWeaver on a Pi](pi-test.md)
