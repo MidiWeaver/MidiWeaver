@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use midiweaver_core::config::{Config, ControlMessage, Input};
 use midiweaver_core::midi::{Message, RealTime};
 use midiweaver_core::router::PortId;
-use midiweaver_io::midi::{Alsa, Backend};
+use midiweaver_io::midi::{Alsa, Backend, Received};
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 
@@ -145,7 +145,7 @@ impl Monitor {
         };
         let watched = inputs.iter().map(|(name, input)| {
             let watched = match input {
-                Input::Midi { .. } => Watched::Midi {
+                Input::Midi { .. } | Input::Din { .. } => Watched::Midi {
                     named: named(name),
                     clock: Clock::default(),
                 },
@@ -186,7 +186,8 @@ impl Monitor {
             Event::Midi(input, _)
             | Event::Adc(input, _)
             | Event::Switch(input, _)
-            | Event::Turn(input, _) => (input.index(), self.width),
+            | Event::Turn(input, _)
+            | Event::Silent(input) => (input.index(), self.width),
             _ => return None,
         };
         let (name, watched) = &mut self.inputs[input];
@@ -212,6 +213,7 @@ impl Monitor {
                 counts[usize::from(*clicks < 0)] += 1;
                 direction(*clicks).into()
             }
+            (_, Event::Silent(_)) => "the device is off or unplugged".into(),
             _ => return None,
         };
         Some(format!("{name:width$}  {text}"))
@@ -503,8 +505,10 @@ impl<B: Backend> Listener<B> {
             let (heard, name) = (self.heard.clone(), port.name.clone());
             let opened = self.backend.open_input(
                 &port,
-                Box::new(move |bytes| {
-                    if let Some(message) = Message::parse(bytes) {
+                Box::new(move |received| {
+                    if let Received::Message(bytes) = received
+                        && let Some(message) = Message::parse(bytes)
+                    {
                         let _ = heard.send(Heard {
                             port: name.clone(),
                             message,
@@ -618,6 +622,18 @@ mod tests {
         assert!(clock.shows(&message(&[0xFA]), ms(21)));
         assert!(!clock.shows(&tick, ms(40)));
         assert!(clock.shows(&tick, ms(2000)));
+    }
+
+    #[test]
+    fn a_device_that_goes_silent_is_reported() {
+        let config = config("15-midi-din");
+        let keyboard = Router::new(&config).input("keyboard").unwrap();
+        assert_eq!(
+            Monitor::new(&config)
+                .handle(&Event::Silent(keyboard), ms(0))
+                .unwrap(),
+            "keyboard  the device is off or unplugged"
+        );
     }
 
     #[test]

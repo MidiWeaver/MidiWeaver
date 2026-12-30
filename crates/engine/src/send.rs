@@ -34,13 +34,8 @@ fn start(to: &str, message: &[String]) -> Result<(), String> {
 
 /// A port of `midiweaver ports`, or a serial port such as `ttyAMA0`.
 fn open(backend: &mut impl Backend, to: &str) -> Result<(String, Box<dyn Sink>), String> {
-    if to.starts_with("tty") {
-        let port = backend.serial(to).ok_or_else(|| {
-            format!("/dev/{to} does not exist: check that the serial port is enabled")
-        })?;
-        return Ok((port.name.clone(), backend.open_serial(&port)?));
-    }
-    let port = find(&backend.outputs(), to)?;
+    let outputs = backend.outputs();
+    let port = find(backend, &outputs, to)?;
     Ok((port.name.clone(), backend.open_output(&port)?))
 }
 

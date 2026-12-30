@@ -263,6 +263,10 @@ impl Names {
                 format!("    {name}: waiting for {target} (now {value})")
             }
             Log::Scene(scene) => format!("scene {}", self.scenes[scene]),
+            Log::Silent(id) => {
+                let name = &self.inputs[id.index()].0;
+                format!("input {name}: the device is off or unplugged")
+            }
             Log::SendFailed(id, error) => {
                 let name = &self.outputs[id.index()].0;
                 return Some(Err(format!("output {name}: cannot send: {error}")));
@@ -311,6 +315,10 @@ mod tests {
         assert_eq!(line(Log::Read(pot, 514)), None);
         assert_eq!(line(Log::Switched(button, true)), ok("in  button: on"));
         assert_eq!(line(Log::Turned(button, 1)), ok("in  button: right"));
+        assert_eq!(
+            line(Log::Silent(button)),
+            ok("input button: the device is off or unplugged")
+        );
         let cc = Message::parse(&[0xB0, 91, 64]).unwrap();
         assert_eq!(
             line(Log::Sent(synth, cc)),

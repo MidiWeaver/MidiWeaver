@@ -481,6 +481,8 @@ dependencies = [
  "gpiocdev",
  "i2cdev",
  "midir",
+ "midiweaver-core",
+ "proptest",
  "rustix",
  "spidev",
 ]

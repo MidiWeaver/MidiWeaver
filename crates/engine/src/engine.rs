@@ -21,6 +21,8 @@ pub enum Event {
     /// right.
     Turn(PortId, i16),
     Unplugged(PortId),
+    /// Its port is still there, but the device no longer says that it is.
+    Silent(PortId),
     OutputConnected(PortId, Box<dyn Sink>),
     OutputDisconnected(PortId),
     Panic,
@@ -41,6 +43,8 @@ pub enum Log {
     /// A control with `pickup` does not send anything yet.
     Waiting(Waiting),
     SendFailed(PortId, String),
+    /// See [`Event::Silent`].
+    Silent(PortId),
     /// The active scene changed.
     Scene(usize),
 }
@@ -168,6 +172,7 @@ impl Engine {
             _ => {}
         }
         let entry = match &event {
+            Event::Silent(input) => Some(Log::Silent(*input)),
             _ if !self.log_events => None,
             Event::Midi(input, message) => Some(Log::Received(*input, message.clone())),
             Event::Adc(input, raw) => Some(Log::Read(*input, *raw)),
@@ -196,7 +201,7 @@ impl Engine {
             Event::Adc(input, raw) => router.adc(input, raw, send),
             Event::Switch(input, closed) => router.switch(input, closed, now, send),
             Event::Turn(input, clicks) => router.turn(input, clicks, send),
-            Event::Unplugged(input) => router.unplug(input, send),
+            Event::Unplugged(input) | Event::Silent(input) => router.unplug(input, send),
             Event::Panic => router.panic(send),
             Event::Stop => {
                 router.panic(send);

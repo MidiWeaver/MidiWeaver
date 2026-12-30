@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use midiweaver_core::config::{self, Config};
-use midiweaver_io::midi::{Backend, Port, Receiver, Sink};
+use midiweaver_io::midi::{Backend, Port, Received, Receiver, Sink};
 
 pub fn config(example: &str) -> Config {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
@@ -106,7 +106,11 @@ impl FakeBackend {
     }
 
     pub fn receive(&self, id: &str, bytes: &[u8]) {
-        self.open.borrow_mut().get_mut(id).expect("not open")(bytes);
+        self.open.borrow_mut().get_mut(id).expect("not open")(Received::Message(bytes));
+    }
+
+    pub fn silence(&self, id: &str) {
+        self.open.borrow_mut().get_mut(id).expect("not open")(Received::Silence);
     }
 }
 
@@ -139,16 +143,13 @@ impl Backend for FakeBackend {
     }
 
     fn open_output(&mut self, port: &Port) -> Result<Box<dyn Sink>, String> {
-        open(&self.plugged.borrow().outputs, port)
+        let plugged = self.plugged.borrow();
+        open(&plugged.outputs, port).or_else(|_| open(&plugged.serial, port))
     }
 
     fn serial(&mut self, name: &str) -> Option<Port> {
         let plugged = self.plugged.borrow();
         let mut ports = plugged.serial.iter().map(|(port, _)| port);
         ports.find(|port| port.id == name).cloned()
-    }
-
-    fn open_serial(&mut self, port: &Port) -> Result<Box<dyn Sink>, String> {
-        open(&self.plugged.borrow().serial, port)
     }
 }

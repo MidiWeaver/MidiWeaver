@@ -8,7 +8,7 @@ use std::sync::mpsc::Sender;
 use midiweaver_core::config::{Config, Input, Output, UsbKeys};
 use midiweaver_core::midi::Message;
 use midiweaver_core::router::{PortId, Router};
-use midiweaver_io::midi::{Backend, Port};
+use midiweaver_io::midi::{Backend, Port, Received};
 
 use crate::engine::Event;
 
@@ -61,7 +61,7 @@ enum Wanted {
         device: String,
         usb: UsbKeys,
     },
-    /// The name of a serial port, always an output.
+    /// The name of a serial port.
     Din(String),
 }
 
@@ -117,6 +117,12 @@ impl<B: Backend> Devices<B> {
                     router.input(name),
                     false,
                     midi(wanted, usb),
+                )),
+                Input::Din { port } => Some(device(
+                    format!("input {name}"),
+                    router.input(name),
+                    false,
+                    Wanted::Din(port.clone()),
                 )),
                 Input::Control { .. }
                 | Input::Adc { .. }
@@ -236,8 +242,14 @@ fn matching<'a>(ports: &'a [Port], device: &str, usb: &UsbKeys) -> Vec<&'a Port>
         .collect()
 }
 
-/// The only port that `name` designates.
-pub fn find(ports: &[Port], name: &str) -> Result<Port, String> {
+/// The serial port `name`, such as `ttyAMA0`, or else the only one of `ports`
+/// that it designates.
+pub fn find(backend: &mut impl Backend, ports: &[Port], name: &str) -> Result<Port, String> {
+    if name.starts_with("tty") {
+        return backend.serial(name).ok_or_else(|| {
+            format!("/dev/{name} does not exist: check that the serial port is enabled")
+        });
+    }
     match matching(ports, name, &UsbKeys::default()).as_slice() {
         [port] => Ok((*port).clone()),
         [] => Err(format!("no port matches `{name}`: see `midiweaver ports`")),
@@ -252,10 +264,7 @@ fn connect(
     events: &Sender<Event>,
 ) -> Result<Link, String> {
     if device.output {
-        let sink = match device.wanted {
-            Wanted::Midi { .. } => backend.open_output(port)?,
-            Wanted::Din(_) => backend.open_serial(port)?,
-        };
+        let sink = backend.open_output(port)?;
         let _ = events.send(Event::OutputConnected(device.id, sink));
         return Ok(Link::Connected {
             port: port.id.clone(),
@@ -265,9 +274,13 @@ fn connect(
     let (input, events) = (device.id, events.clone());
     let handle = backend.open_input(
         port,
-        Box::new(move |bytes| {
-            if let Some(message) = Message::parse(bytes) {
-                let _ = events.send(Event::Midi(input, message));
+        Box::new(move |received| {
+            let event = match received {
+                Received::Message(bytes) => Message::parse(bytes).map(|m| Event::Midi(input, m)),
+                Received::Silence => Some(Event::Silent(input)),
+            };
+            if let Some(event) = event {
+                let _ = events.send(event);
             }
         }),
     )?;
@@ -434,6 +447,36 @@ mod tests {
 
         fake.unplug("ttyAMA0");
         assert_eq!(text(&devices.scan())[0], "output synth: disconnected");
+    }
+
+    #[test]
+    fn a_din_input_and_output_share_a_port() {
+        let config = config("15-midi-din");
+        let router = Router::new(&config);
+        let (sender, events) = channel();
+        let fake = FakeBackend::default();
+        let mut devices = Devices::new(fake.clone(), &config, &router, sender);
+        let mut engine = Engine::new(router, 1, sync_channel(1).0, false);
+        let socket = fake.plug_serial("ttyAMA0");
+        assert_eq!(
+            text(&devices.scan()),
+            [
+                "output synth: connected to `ttyAMA0`",
+                "input keyboard: connected to `ttyAMA0`",
+            ]
+        );
+        fake.receive("ttyAMA0", &[0x90, 60, 100]);
+        pump(&mut engine, &events);
+        assert_eq!(socket.take(), [[0x90, 60, 100]]);
+
+        // The keyboard is unplugged, then plugged again.
+        fake.silence("ttyAMA0");
+        pump(&mut engine, &events);
+        assert_eq!(socket.take(), [[0x80, 60, 0]]);
+        fake.receive("ttyAMA0", &[0x90, 62, 100]);
+        pump(&mut engine, &events);
+        assert_eq!(socket.take(), [[0x90, 62, 100]]);
+        assert!(devices.scan().is_empty());
     }
 
     #[test]

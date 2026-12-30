@@ -1,0 +1,7 @@
+# The two DIN sockets wired to the Pi: MIDI IN and MIDI OUT share one serial
+# port.
+[inputs.keyboard]
+type = "midi_din"
+
+[outputs.synth]
+type = "midi_din"
