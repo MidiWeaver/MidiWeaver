@@ -6,7 +6,7 @@ A round 5-pin MIDI IN socket wired to the Pi, for a keyboard, a drum machine or 
 
 ## Parts
 - 1 female DIN socket, 5 pins at 180° (sold for MIDI)
-- 1 H11L1 optocoupler, DIP package
+- 1 H11L1M optocoupler, the [DIP version](README.md#choosing-the-parts) of the H11L1
 - 1 diode, 1N4148
 - 1 resistor, 220 Ω, 0.25 W
 - 1 resistor, 470 Ω, 0.25 W

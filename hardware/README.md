@@ -16,6 +16,8 @@ One schematic per hardware component, each with a PDF of the same drawing to rea
 
 Build those you need. Several drawings use the same 3.3 V and ground pins: pins 17 and 14 are the same supply. Of the identical parts, the first and the last are drawn, such as CH0 and CH7; the others are wired the same way. `examples/02-gpio` and `examples/14-wired-encoder` use the first ones. The switches and the encoders share the pins of the Pi or of the chip: to mix them, change the pins of some.
 
+The chips are in DIP packages and the other parts are through-hole, to [suit a breadboard](../docs/hardware/README.md#choosing-the-parts). Their footprints are in the schematics, except those of the connectors, potentiometers, switches and encoders, which depend on the model.
+
 Export a PDF again after changing its schematic:
 
 ```sh
