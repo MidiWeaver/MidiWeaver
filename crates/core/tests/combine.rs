@@ -183,6 +183,24 @@ fn a_bipolar_input_makes_a_bipolar_result() {
 }
 
 #[test]
+fn abs_makes_a_value_positive() {
+    let mut wheel = router("abs", &["x"], r#"{ node = "abs" }"#);
+    let results: Vec<_> = [0, 32, 64, 96, 127]
+        .into_iter()
+        .map(|value| turn(&mut wheel, 10, value).unwrap())
+        .collect();
+    // There is one step less above the centre than below.
+    assert_eq!(results, [127, 64, 0, 65, 127]);
+
+    // The distance between two knobs.
+    let through = r#"{ node = "diff", with = "b" }, { node = "abs" }"#;
+    let mut distance = router("distance", &["a", "b"], through);
+    turn(&mut distance, 1, 30);
+    assert_eq!(turn(&mut distance, 2, 100), Some(70));
+    assert_eq!(turn(&mut distance, 1, 127), Some(27));
+}
+
+#[test]
 fn operations_follow_one_another() {
     // A tenth of `b` is added, then `c` takes a part of the whole.
     let through = r#"{ node = "range", out = [0, 0.1] }, { node = "sum", with = "a" }, { node = "mul", with = "c" }"#;
