@@ -589,13 +589,21 @@
 <path d="M140 520 H240" stroke="#8b9096" stroke-width="3"/>
 <circle cx="140" cy="520" r="3.5" fill="#8b9096"/>
 <circle cx="240" cy="520" r="3.5" fill="#8b9096"/>
-<rect x="152.0" y="513" width="76" height="14" rx="5" fill="#d9b98a" stroke="#7a5a33"/>
-<text x="190" y="523.5" font-size="9" text-anchor="middle" fill="#222" font-weight="bold">R1</text>
+<rect x="152.0" y="513" width="76" height="14" rx="5" fill="#ead7b0" stroke="#7a5a33"/>
+<rect x="161.66" y="513.5" width="5" height="13" fill="#f07f13"/>
+<rect x="175.34" y="513.5" width="5" height="13" fill="#f07f13"/>
+<rect x="189.02" y="513.5" width="5" height="13" fill="#111111"/>
+<rect x="211.82" y="513.5" width="5" height="13" fill="#b8901c"/>
+<text x="190" y="509" font-size="9" text-anchor="middle" fill="#222" font-weight="bold">R1</text>
 <path d="M360 520 H440" stroke="#8b9096" stroke-width="3"/>
 <circle cx="360" cy="520" r="3.5" fill="#8b9096"/>
 <circle cx="440" cy="520" r="3.5" fill="#8b9096"/>
-<rect x="372.0" y="513" width="56" height="14" rx="5" fill="#d9b98a" stroke="#7a5a33"/>
-<text x="400" y="523.5" font-size="9" text-anchor="middle" fill="#222" font-weight="bold">R2</text>
+<rect x="372.0" y="513" width="56" height="14" rx="5" fill="#ead7b0" stroke="#7a5a33"/>
+<rect x="378.46" y="513.5" width="5" height="13" fill="#7b4a21"/>
+<rect x="388.54" y="513.5" width="5" height="13" fill="#111111"/>
+<rect x="398.62" y="513.5" width="5" height="13" fill="#111111"/>
+<rect x="415.42" y="513.5" width="5" height="13" fill="#b8901c"/>
+<text x="400" y="509" font-size="9" text-anchor="middle" fill="#222" font-weight="bold">R2</text>
 <text x="212" y="740" font-size="11" text-anchor="middle" fill="#222" font-weight="normal">1</text>
 <text x="256" y="740" font-size="11" text-anchor="middle" fill="#222" font-weight="normal">4</text>
 <text x="300" y="740" font-size="11" text-anchor="middle" fill="#222" font-weight="normal">2</text>
@@ -604,25 +612,27 @@
 <text x="300" y="760" font-size="11" text-anchor="middle" fill="#222" font-weight="bold">J2  MIDI OUT socket</text>
 <text x="690" y="52" font-size="13" text-anchor="start" fill="#222" font-weight="bold">Parts</text>
 <text x="690" y="70" font-size="11" text-anchor="start" fill="#222" font-weight="normal">R1: 33 Ω, 0.5 W, c5 to c10</text>
-<text x="690" y="88" font-size="11" text-anchor="start" fill="#222" font-weight="normal">R2: 10 Ω, 0.25 W, c16 to c20</text>
-<text x="690" y="106" font-size="11" text-anchor="start" fill="#222" font-weight="normal">J2: MIDI OUT socket, next to the breadboard</text>
-<text x="690" y="138" font-size="13" text-anchor="start" fill="#222" font-weight="bold">Wires</text>
-<path d="M690 152 h22" stroke="#d62828" stroke-width="4"/>
-<text x="722" y="156" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Pi 1 (3.3 V) → e5</text>
-<path d="M690 170 h22" stroke="#222222" stroke-width="4"/>
-<text x="722" y="174" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Pi 6 (GND) → e13</text>
-<path d="M690 188 h22" stroke="#1f6fd6" stroke-width="4"/>
-<text x="722" y="192" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Pi 8 → e20</text>
-<path d="M690 206 h22" stroke="#0d9aa5" stroke-width="4"/>
-<text x="722" y="210" font-size="11" text-anchor="start" fill="#222" font-weight="normal">a10 → J2 4</text>
-<path d="M690 224 h22" stroke="#222222" stroke-width="4"/>
-<text x="722" y="228" font-size="11" text-anchor="start" fill="#222" font-weight="normal">a13 → J2 2</text>
-<path d="M690 242 h22" stroke="#8d5a2b" stroke-width="4"/>
-<text x="722" y="246" font-size="11" text-anchor="start" fill="#222" font-weight="normal">a16 → J2 5</text>
-<text x="690" y="278" font-size="13" text-anchor="start" fill="#222" font-weight="bold">Notes</text>
-<text x="690" y="296" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Untested on hardware. Power off before wiring.</text>
-<text x="690" y="314" font-size="11" text-anchor="start" fill="#222" font-weight="normal">3.3 V only, never 5 V.</text>
-<text x="690" y="332" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Wires that cross are not connected.</text>
-<text x="690" y="350" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Socket: pins in the order of the arc. Check the numbers</text>
-<text x="690" y="368" font-size="11" text-anchor="start" fill="#222" font-weight="normal">moulded next to them, and solder wires to them.</text>
+<text x="706" y="88" font-size="11" text-anchor="start" fill="#222" font-weight="normal">orange, orange, black, gold</text>
+<text x="690" y="106" font-size="11" text-anchor="start" fill="#222" font-weight="normal">R2: 10 Ω, 0.25 W, c16 to c20</text>
+<text x="706" y="124" font-size="11" text-anchor="start" fill="#222" font-weight="normal">brown, black, black, gold</text>
+<text x="690" y="142" font-size="11" text-anchor="start" fill="#222" font-weight="normal">J2: MIDI OUT socket, next to the breadboard</text>
+<text x="690" y="174" font-size="13" text-anchor="start" fill="#222" font-weight="bold">Wires</text>
+<path d="M690 188 h22" stroke="#d62828" stroke-width="4"/>
+<text x="722" y="192" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Pi 1 (3.3 V) → e5</text>
+<path d="M690 206 h22" stroke="#222222" stroke-width="4"/>
+<text x="722" y="210" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Pi 6 (GND) → e13</text>
+<path d="M690 224 h22" stroke="#1f6fd6" stroke-width="4"/>
+<text x="722" y="228" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Pi 8 → e20</text>
+<path d="M690 242 h22" stroke="#0d9aa5" stroke-width="4"/>
+<text x="722" y="246" font-size="11" text-anchor="start" fill="#222" font-weight="normal">a10 → J2 4</text>
+<path d="M690 260 h22" stroke="#222222" stroke-width="4"/>
+<text x="722" y="264" font-size="11" text-anchor="start" fill="#222" font-weight="normal">a13 → J2 2</text>
+<path d="M690 278 h22" stroke="#8d5a2b" stroke-width="4"/>
+<text x="722" y="282" font-size="11" text-anchor="start" fill="#222" font-weight="normal">a16 → J2 5</text>
+<text x="690" y="314" font-size="13" text-anchor="start" fill="#222" font-weight="bold">Notes</text>
+<text x="690" y="332" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Untested on hardware. Power off before wiring.</text>
+<text x="690" y="350" font-size="11" text-anchor="start" fill="#222" font-weight="normal">3.3 V only, never 5 V.</text>
+<text x="690" y="368" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Wires that cross are not connected.</text>
+<text x="690" y="386" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Socket: pins in the order of the arc. Check the numbers</text>
+<text x="690" y="404" font-size="11" text-anchor="start" fill="#222" font-weight="normal">moulded next to them, and solder wires to them.</text>
 </svg>

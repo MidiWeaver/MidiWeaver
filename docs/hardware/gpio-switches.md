@@ -5,7 +5,7 @@
 For a few switches or buttons, no chip is needed. For more, or to keep the pins of the Pi for something else, use an [MCP23017](mcp23017.md).
 
 ## Parts
-- 1 to 17 switches or buttons; no resistor is needed for wires under about 20 cm. For longer ones, add 10 kΩ from the pin to 3.3 V.
+- 1 to 17 switches or buttons; no resistor is needed for wires under about 20 cm. For longer ones, add 10 kΩ ([brown, black, orange, gold](README.md#resistor-colours)) from the pin to 3.3 V.
 
 ## Wiring
 Read [Before wiring](README.md#before-wiring) first. Schematic: [PDF](../../hardware/gpio-switches.pdf). On a [breadboard](README.md#breadboard-layouts):

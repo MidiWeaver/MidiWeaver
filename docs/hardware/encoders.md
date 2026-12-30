@@ -15,7 +15,7 @@ There are two ways to wire them:
 
 ## Parts
 - Mechanical encoders with 2 contacts, bare (such as the EC11) or on a module (such as the KY-040). Optical encoders are not covered.
-- No resistor for short wires. For wires over about 20 cm, or if the clicks are wrong, add 10 kΩ from A and from B to 3.3 V.
+- No resistor for short wires. For wires over about 20 cm, or if the clicks are wrong, add 10 kΩ ([brown, black, orange, gold](README.md#resistor-colours)) from A and from B to 3.3 V.
 
 **The + of a module goes to 3.3 V, never to 5 V:** its resistors would put 5 V on the pins of the Pi. A module without the + wire can miss clicks.
 

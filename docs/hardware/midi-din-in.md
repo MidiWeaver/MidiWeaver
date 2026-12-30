@@ -8,8 +8,8 @@ A round 5-pin MIDI IN socket wired to the Pi, for a keyboard, a drum machine or 
 - 1 female DIN socket, 5 pins at 180° (sold for MIDI)
 - 1 H11L1M optocoupler, the [DIP version](README.md#choosing-the-parts) of the H11L1
 - 1 diode, 1N4148
-- 1 resistor, 220 Ω, 0.25 W
-- 1 resistor, 470 Ω, 0.25 W
+- 1 resistor, 220 Ω, 0.25 W ([red, red, brown, gold](README.md#resistor-colours))
+- 1 resistor, 470 Ω, 0.25 W ([yellow, violet, brown, gold](README.md#resistor-colours))
 - 1 capacitor, 100 nF
 
 The optocoupler passes the signal as light: no current flows between the device and the Pi, which avoids hum and protects both. Many drawings on the web use a 6N138, which is made for 5 V. The H11L1 works at 3.3 V.

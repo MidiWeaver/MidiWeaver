@@ -30,6 +30,19 @@ Everything can be tried on a breadboard, without a printed circuit board. The sa
 - Female-to-male jumper wires connect the header of the Pi to the breadboard.
 - The pins of a DIN socket do not line up with the holes of a breadboard: solder wires to them.
 
+## Resistor colours
+The bands give the value. The last one stands a little apart: read from the other end. Resistors of 5 % have four bands, those of 1 % have five:
+
+| Value | 5 %, four bands | 1 %, five bands |
+|---|---|---|
+| 10 Ω | brown, black, black, gold | brown, black, black, gold, brown |
+| 33 Ω | orange, orange, black, gold | orange, orange, black, gold, brown |
+| 220 Ω | red, red, brown, gold | red, red, black, black, brown |
+| 470 Ω | yellow, violet, brown, gold | yellow, violet, black, black, brown |
+| 10 kΩ | brown, black, orange, gold | brown, black, black, red, brown |
+
+Some colours look alike, such as red and orange: check with a multimeter. A resistor works in either direction.
+
 ## Breadboard layouts
 Each guide shows a layout for a breadboard of 400 holes, with every part and wire. It is a proposal: other places work, as long as the connections are the same. In the drawings:
 
