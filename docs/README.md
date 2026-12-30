@@ -16,6 +16,7 @@ You describe this in a few text files, without programming.
 ## Start here
 1. [Getting started](getting-started.md): install MidiWeaver and run a first example.
 2. [Concepts](concepts.md): scenes, routes, patches, flows and nodes.
+3. [Vocabulary](vocabulary.md): every word in a few lines, to come back to.
 
 ## Guides
 - [Change a setting while playing](guides/live-control.md)

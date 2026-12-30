@@ -8,6 +8,8 @@ MidiWeaver takes what your devices send, transforms it, and sends the result to 
 - A **route** connects your devices through a patch.
 - A **scene** is a set of routes that are active together. Scenes are optional.
 
+[Vocabulary](vocabulary.md) lists the other words.
+
 ## Three files
 
 | File | Answers | Can be shared |
