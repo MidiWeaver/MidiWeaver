@@ -136,6 +136,7 @@ fn reads_values_and_defaults() {
     let Input::Switch {
         pins: Pins::Expander(chip, [pin]),
         debounce_ms,
+        ..
     } = &config.hardware.inputs["button"]
     else {
         panic!("button should be a switch");
@@ -564,6 +565,7 @@ fn wired_encoders_and_switches() {
         Input::Switch {
             pins: Pins::Pi([13]),
             debounce_ms: 5,
+            toggle: false,
         }
     );
 }

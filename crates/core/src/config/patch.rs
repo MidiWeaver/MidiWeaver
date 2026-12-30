@@ -416,7 +416,7 @@ impl Patch {
             .ok_or_else(|| format!("unknown parameter `${name}`"))?;
         let receives = param.receives().ok_or_else(|| {
             format!(
-                "a flow cannot set parameter `{name}`: its type must be unipolar, bipolar, selector or duration"
+                "a flow cannot set parameter `{name}`: its type must be unipolar, bipolar, on_off, selector or duration"
             )
         })?;
         let from = flow.from.get_ref();

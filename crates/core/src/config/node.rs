@@ -133,18 +133,31 @@ pub struct Arpeggio {
     pub octaves: u8,
     /// The part of the step during which a note sounds, 0 to 1.
     pub gate: f64,
+    /// How late every second step is, 0 to 1. At 1, by half a step.
+    pub swing: f64,
+    /// The notes go on once their keys are up, until the next chord.
+    pub hold: bool,
 }
 
 impl Arpeggio {
     /// What `to_duration` or a tempo gives may be shorter.
     pub(crate) const SHORTEST: Duration = Duration::from_millis(5);
 
+    /// How late a step is, as a part of its length.
+    pub(crate) fn lateness(&self, second: bool) -> f64 {
+        if second {
+            self.swing.clamp(0.0, 1.0) / 2.0
+        } else {
+            0.0
+        }
+    }
+
     /// The length of a step when a beat lasts `beat`.
     pub(crate) fn length(&self, beat: Duration) -> Duration {
         self.step.at(beat).max(Self::SHORTEST)
     }
 
-    /// How long a note sounds, when a step lasts `length`.
+    /// How long a note sounds, when the next one comes `length` later.
     pub(crate) fn sound(&self, length: Duration) -> Duration {
         length
             .mul_f64(self.gate.clamp(0.0, 1.0))
@@ -302,6 +315,8 @@ pub enum Slot {
     Order,
     Octaves,
     Gate,
+    Swing,
+    Hold,
     Out(usize),
     Channels(usize),
     Ccs(usize),
@@ -330,6 +345,8 @@ impl Slot {
             ("order", None) => Self::Order,
             ("octaves", None) => Self::Octaves,
             ("gate", None) => Self::Gate,
+            ("swing", None) => Self::Swing,
+            ("hold", None) => Self::Hold,
             ("out", Some(i)) => Self::Out(i),
             ("channels", Some(i)) => Self::Channels(i),
             ("cc", Some(i)) => Self::Ccs(i),
@@ -352,6 +369,7 @@ pub enum Setting {
     Bank(u16),
     Duration(Time),
     Order(Order),
+    OnOff(bool),
 }
 
 impl Node {
@@ -452,6 +470,12 @@ impl Node {
             }
             (Setting::Number(new), Slot::Gate, Self::Arpeggiator(settings)) => {
                 settings.gate = *new;
+            }
+            (Setting::Number(new), Slot::Swing, Self::Arpeggiator(settings)) => {
+                settings.swing = *new;
+            }
+            (Setting::OnOff(new), Slot::Hold, Self::Arpeggiator(settings)) => {
+                settings.hold = *new;
             }
             _ => debug_assert!(false, "{slot:?} does not fit"),
         }
@@ -827,14 +851,29 @@ fn arpeggiator(fields: &mut Fields) -> Option<Node> {
         None => Some(1),
         Some(value) => fields.integer("octaves", Some(value), OCTAVES),
     };
-    let gate = match fields.optional("gate") {
-        None => Some(0.5),
+    let mut share = |key: &str, default| {
+        let Some(value) = fields.optional(key) else {
+            return Some(default);
+        };
+        let share = unit(value.get_ref());
+        if share.is_none() {
+            fields.error(
+                value.span(),
+                format!("`{key}` must be a number from 0 to 1"),
+            );
+        }
+        share
+    };
+    let gate = share("gate", 0.5);
+    let swing = share("swing", 0.0);
+    let hold = match fields.optional("hold") {
+        None => Some(false),
         Some(value) => {
-            let gate = unit(value.get_ref());
-            if gate.is_none() {
-                fields.error(value.span(), "`gate` must be a number from 0 to 1");
+            let hold = value.get_ref().as_bool();
+            if hold.is_none() {
+                fields.error(value.span(), "`hold` must be true or false");
             }
-            gate
+            hold
         }
     };
     Some(Node::Arpeggiator(Arpeggio {
@@ -843,6 +882,8 @@ fn arpeggiator(fields: &mut Fields) -> Option<Node> {
         order: order?,
         octaves: octaves?,
         gate: gate?,
+        swing: swing?,
+        hold: hold?,
     }))
 }
 

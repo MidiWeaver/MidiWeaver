@@ -60,6 +60,7 @@ pub enum Value {
     Number(f64),
     /// Usually -1 to 1.
     Bipolar(f64),
+    OnOff(bool),
     /// Of a selector, from 0.
     Position(u8),
     Duration(Time),

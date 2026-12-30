@@ -20,6 +20,9 @@ choice = { type = "program", source = "desk", channel = 1 }
 play = { type = "cc", source = "desk", channel = 1, cc = 2, as = "on_off" }
 go = { type = "cc", source = "desk", channel = 1, cc = 3, as = "on_off" }
 back = { type = "cc", source = "desk", channel = 1, cc = 4, as = "on_off" }
+latch = { type = "cc", source = "desk", channel = 1, cc = 5, as = "on_off", toggle = true }
+pedal = { type = "cc", source = "keys", channel = 1, cc = 64 }
+wheel = { type = "cc", source = "desk", channel = 1, cc = 6, right = 65, left = 63, as = "selector" }
 [outputs]
 synth = { type = "midi", device = "e" }
 other = { type = "midi", device = "f" }
@@ -813,6 +816,198 @@ fn it_goes_on_after_an_interruption() {
 }
 
 #[test]
+fn swing_delays_every_second_step() {
+    for (swing, expected) in [
+        ("0", [0, 100, 200, 300, 400]),
+        ("0.5", [0, 125, 200, 325, 400]),
+        ("1", [0, 150, 200, 350, 400]),
+    ] {
+        let nodes =
+            format!(r#"{{ node = "arpeggiator", step = "100ms", gate = 1, swing = {swing} }}"#);
+        let mut rig = Rig::new(&format!("swing_{swing}"), ROUTE, &patch(&nodes));
+        rig.on(60).at(410).off(60).at(1000);
+        let notes = rig.notes();
+        let times = |on: bool| {
+            let notes = notes.iter().filter(move |(.., v)| v.is_some() == on);
+            notes.map(|(at, ..)| *at).collect::<Vec<_>>()
+        };
+        assert_eq!(times(true), expected, "{swing}");
+        // Each note lasts until the next one, wherever it is.
+        assert_eq!(times(false)[..4], expected[1..], "{swing}");
+    }
+}
+
+/// The second step of a pair is found from Start, whenever the key is pressed.
+#[test]
+fn swing_follows_the_clock() {
+    let nodes = r#"{ node = "arpeggiator", step = "1/16", swing = 1 }"#;
+    let setup = format!("{FOLLOWED}{ROUTE}");
+    let mut rig = Rig::new("swing_clock", &setup, &patch(nodes));
+    rig.real_time(RealTime::Start).ticks(8);
+    // The step at 150 ms comes at 225 ms: it is still to come.
+    rig.on(60).ticks(18);
+    assert_eq!(rig.starts(), [(225, 60), (300, 60), (525, 60), (600, 60)]);
+    // It stays when the clock stops.
+    rig.real_time(RealTime::Stop).at(1300);
+    assert_eq!(rig.starts(), [(825, 60), (900, 60), (1125, 60), (1200, 60)]);
+}
+
+const HOLD: &str = r#"{ node = "arpeggiator", step = "100ms", hold = true }"#;
+
+#[test]
+fn hold_goes_on_without_the_keys() {
+    let mut rig = Rig::new("hold", ROUTE, &patch(HOLD));
+    rig.on(60).on(64).at(20).off(60).off(64).at(350);
+    assert_eq!(rig.starts(), [(0, 60), (100, 64), (200, 60), (300, 64)]);
+    // The next key starts a new chord. The steps go on.
+    rig.on(67).on(72).off(67).at(650);
+    assert_eq!(rig.starts(), [(400, 67), (500, 72), (600, 67)]);
+    // A key is still down: this note is added.
+    rig.on(69).off(69).off(72).at(950);
+    assert_eq!(rig.starts(), [(700, 69), (800, 72), (900, 67)]);
+    // A key of the chord that is held also starts a new one.
+    rig.on(69).off(69).at(1150);
+    assert_eq!(rig.starts(), [(1000, 69), (1100, 69)]);
+}
+
+/// A new chord begins with its first note, even if it is lower than the last one.
+#[test]
+fn a_new_chord_begins_again() {
+    let mut rig = Rig::new("hold_again", ROUTE, &patch(HOLD));
+    rig.on(60).at(50).off(60).on(55).on(62).on(65).at(150);
+    assert_eq!(rig.starts(), [(0, 60), (100, 55)]);
+}
+
+/// The button changes `hold` at each press.
+#[test]
+fn hold_follows_a_toggle() {
+    let (setup, patch) = live(
+        r#"{ type = "on_off", default = false }"#,
+        "latch",
+        r#"{ node = "arpeggiator", step = "100ms", hold = "$x" }"#,
+    );
+    let mut rig = Rig::new("hold_toggle", &setup, &patch);
+    rig.on(60).press(5).on(64).off(60).off(64).at(250);
+    assert_eq!(rig.played(), [60, 64, 60]);
+    // Without a key, it stops. The note keeps its length.
+    rig.at(320).press(5).at(1000);
+    assert_eq!(rig.notes(), [(300, 64, Some(100)), (350, 64, None)]);
+    // With one, only the others stop.
+    rig.press(5).on(60).on(64).off(64).press(5).at(1250);
+    assert_eq!(rig.starts(), [(1000, 60), (1100, 60), (1200, 60)]);
+    rig.off(60).at(2000);
+    assert_eq!(rig.starts(), []);
+}
+
+/// Each click of a wheel takes the next name in the list, up to its ends.
+#[test]
+fn a_wheel_chooses_the_order() {
+    let (setup, patch) = live(
+        r#"{ type = "selector", options = ["up", "down", "chord"], default = 0 }"#,
+        "wheel",
+        r#"{ node = "arpeggiator", step = "100ms", order = "$x" }"#,
+    );
+    let mut rig = Rig::new("wheel", &setup, &patch);
+    let chord = |rig: &mut Rig| {
+        let start = rig.now / 1000;
+        rig.on(60).on(64).on(67).at(start + 110);
+        rig.off(60).off(64).off(67).at(start + 1000);
+        rig.played()
+    };
+    rig.message("desk", &cc(6, 63));
+    assert_eq!(chord(&mut rig), [60, 64]);
+    rig.message("desk", &cc(6, 65));
+    assert_eq!(chord(&mut rig), [60, 67]);
+    for _ in 0..3 {
+        rig.message("desk", &cc(6, 65));
+    }
+    assert_eq!(chord(&mut rig), [60, 60, 64, 67]);
+    rig.message("desk", &cc(6, 63));
+    assert_eq!(chord(&mut rig), [60, 67]);
+}
+
+#[test]
+fn hold_can_follow_a_selector() {
+    let (setup, patch) = live(
+        r#"{ type = "selector", options = [false, true], default = 0 }"#,
+        "choice",
+        r#"{ node = "arpeggiator", step = "100ms", hold = "$x" }"#,
+    );
+    let mut rig = Rig::new("hold_selector", &setup, &patch);
+    rig.on(60).off(60).at(250);
+    assert_eq!(rig.played(), [60]);
+    let program = |number| Message::ProgramChange { channel: 1, number };
+    rig.message("desk", &program(1));
+    rig.on(60).off(60).at(500);
+    assert_eq!(rig.played().len(), 3);
+    rig.message("desk", &program(0)).at(1000);
+    assert!(rig.played().is_empty());
+}
+
+#[test]
+fn hold_follows_the_pedal() {
+    let (setup, patch) = live(
+        r#"{ type = "on_off", default = false }"#,
+        "pedal",
+        r#"{ node = "filter", except_cc = [64] }, { node = "arpeggiator", step = "100ms", hold = "$x" }"#,
+    );
+    let mut rig = Rig::new("hold_pedal", &setup, &patch);
+    rig.on(60).message("keys", &cc(64, 127)).off(60).at(110);
+    rig.message("keys", &cc(64, 0)).at(1000);
+    assert_eq!(rig.starts(), [(0, 60), (100, 60)]);
+    assert!(!rig.sent.iter().any(|(.., m)| *m == cc(64, 127)));
+}
+
+#[test]
+fn hold_can_be_a_parameter_of_the_route() {
+    let (setup, patch) = live(
+        r#"{ type = "on_off", default = false }"#,
+        "",
+        r#"{ node = "arpeggiator", step = "100ms", hold = "$x" }"#,
+    );
+    let setup = setup.replace("x = \"\"", "x = true");
+    let mut rig = Rig::new("hold_route", &setup, &patch);
+    rig.on(60).off(60).at(110);
+    assert_eq!(rig.played(), [60, 60]);
+}
+
+#[test]
+fn what_stops_an_arpeggio_that_is_held() {
+    let hold = |name: &str, setup: &str| {
+        let mut rig = Rig::new(name, setup, &patch(HOLD));
+        rig.on(60).off(60).at(10);
+        rig.notes();
+        rig
+    };
+    let mut rig = hold("hold_panic", ROUTE);
+    rig.router.panic(|_, _| {});
+    assert_eq!(rig.router.next_deadline(), None);
+
+    let mut rig = hold("hold_unplug", ROUTE);
+    rig.unplug("keys");
+    assert_eq!(rig.notes(), [(10, 60, None)]);
+    assert_eq!(rig.router.next_deadline(), None);
+
+    let mut rig = hold("hold_scene", &scenes("thru"));
+    rig.press(3).at(500);
+    assert_eq!(rig.notes(), [(50, 60, None)]);
+    rig.press(4).at(1000);
+    assert!(rig.notes().is_empty());
+}
+
+#[test]
+fn hold_works_with_other_nodes() {
+    let nodes = format!(
+        "{{ node = \"delay\", time = \"1s\" }}, {{ node = \"chord\", intervals = [0, 7] }}, {HOLD}"
+    );
+    let mut rig = Rig::new("hold_nodes", ROUTE, &patch(&nodes));
+    rig.on(60).at(50).off(60).at(1250);
+    assert_eq!(rig.played(), [60, 67, 60]);
+    rig.on(62).off(62).at(2450);
+    assert_eq!(rig.played()[8..], [67, 60, 62, 69]);
+}
+
+#[test]
 fn mistakes() {
     let order = "`order` must be up, down, up_down, up_down_twice, played, random or chord";
     for (i, (node, expected)) in [
@@ -828,6 +1023,14 @@ fn mistakes() {
         (
             r#"node = "arpeggiator", step = "1s", gate = 2"#,
             "`gate` must be a number from 0 to 1",
+        ),
+        (
+            r#"node = "arpeggiator", step = "1s", swing = -1"#,
+            "`swing` must be a number from 0 to 1",
+        ),
+        (
+            r#"node = "arpeggiator", step = "1s", hold = 1"#,
+            "`hold` must be true or false",
         ),
         (r#"node = "arpeggiator", step = "1/8""#, "they need a tempo, in `[clock]`"),
         (
@@ -881,7 +1084,7 @@ fn op() -> impl Strategy<Value = Op> {
             Just(RealTime::Stop),
             Just(RealTime::Continue)
         ].prop_map(Op::Clock),
-        1 => (3..=4u8).prop_map(Op::Button),
+        2 => (3..=5u8).prop_map(Op::Button),
         1 => Just(Op::Unplug),
     ]
 }
@@ -899,19 +1102,20 @@ step = { type = "selector", options = ["1/16", "30ms", "1/64", "1/8t", "1/1", "7
 order = { type = "selector", options = ["up", "down", "up_down", "up_down_twice", "played", "random", "chord"], default = 0 }
 octaves = { type = "selector", options = [1, 2, 3, 4, 1, 2, 3], default = 0 }
 gate = { type = "unipolar", default = 0.5 }
+hold = { type = "on_off", default = false }
 [[flows]]
 from = "in"
 through = [
-  { node = "arpeggiator", step = "$step", order = "$order", octaves = "$octaves", gate = "$gate" },
+  { node = "arpeggiator", step = "$step", order = "$order", octaves = "$octaves", gate = "$gate", swing = "$gate", hold = "$hold" },
   { node = "delay", time = "20ms" },
 ]
 to = "out"
 [[flows]]
 from = "in"
-through = [{ node = "arpeggiator", step = "$step", order = "$order", gate = "$gate" }]
+through = [{ node = "arpeggiator", step = "$step", order = "$order", gate = "$gate", swing = "$gate", hold = "$hold" }]
 to = "out"
 "#;
-    let params = "params = { step = \"choice\", order = \"choice\", octaves = \"choice\", gate = \"knob\" }\nto =";
+    let params = "params = { step = \"choice\", order = \"choice\", octaves = \"choice\", gate = \"knob\", hold = \"latch\" }\nto =";
     let setup = format!("{FOLLOWED}{}", scenes("test"))
         .replace("\"keys\"", "[\"keys\", \"pads\"]")
         .replace("to =", params);
@@ -919,7 +1123,11 @@ to = "out"
     let setup = setup.replacen("start = \"one\"\n", "", 1);
     let mut rig = Rig::new(name, &format!("start = \"one\"\n{setup}"), patch);
     let mut ms = 0;
+    // Without this, `hold` may go on for ever.
+    let presses = ops.iter().filter(|op| matches!(op, Op::Button(5))).count();
+    let unlatch = (presses % 2 == 1).then_some(Op::Button(5));
     let ends = (60..64).flat_map(|note| [Op::Release(note), Op::Pad(note, false)]);
+    let ends = ends.chain(unlatch);
     for op in ops.into_iter().chain(ends) {
         match op {
             Op::Press(note) => _ = rig.on(note),
@@ -939,8 +1147,8 @@ to = "out"
             Op::Unplug => _ = rig.unplug("keys"),
         }
     }
-    // The longest step at the slowest tempo.
-    rig.at(ms + 13_000);
+    // The longest step at the slowest tempo, half as long again with swing.
+    rig.at(ms + 19_000);
     assert_eq!(rig.router.next_deadline(), None);
     rig
 }
@@ -963,7 +1171,7 @@ fn all_stop(rig: &Rig) -> bool {
 }
 
 /// The note of the first scene is still held while the fast ones of the second
-/// one repeat it, 17 times in all.
+/// one repeat it, 20 times in all.
 #[test]
 fn a_note_repeated_very_often_stops() {
     let ops = [
@@ -972,11 +1180,11 @@ fn a_note_repeated_very_often_stops() {
         Op::Button(4),
         Op::Choice(5),
         Op::Press(61),
-        Op::Wait(63),
+        Op::Wait(80),
     ];
     let rig = play("very_often", ops.to_vec());
     let count = |wanted: Message| rig.sent.iter().filter(|(.., m)| *m == wanted).count();
-    assert_eq!([count(on(61, 100)), count(off(61))], [17, 16]);
+    assert_eq!([count(on(61, 100)), count(off(61))], [20, 16]);
     assert!(all_stop(&rig));
 }
 

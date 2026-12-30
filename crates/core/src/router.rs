@@ -265,6 +265,9 @@ struct Origin {
     /// Last reading of a potentiometer that is combined with other inputs.
     raw: Option<u16>,
     encoder: Option<Encoder>,
+    /// For a control that changes its state at each press: this state. Like the
+    /// position of an encoder, it belongs to what the control changes.
+    toggle: Option<bool>,
 }
 
 /// An encoder has no position of its own: this one belongs to what it moves.
@@ -301,6 +304,8 @@ enum Event<'a> {
         deadband: u16,
     },
     Switch(bool),
+    /// The state of a switch at startup.
+    Initial(bool),
     /// The clicks of an encoder wired to the Pi.
     Turn(i16),
     /// A button of a [`Selector`] was pressed, or a flow set a parameter.
@@ -343,9 +348,15 @@ impl Router {
                     state: None,
                     raw: None,
                     encoder: None,
+                    toggle: None,
                 });
             }
             let mut encoder = None;
+            let toggle = match config.hardware.inputs.get(name) {
+                Some(Input::Control { toggle, .. } | Input::Switch { toggle, .. }) => *toggle,
+                _ => false,
+            };
+            let toggle = toggle.then_some(false);
             let (device, control) = match config.hardware.inputs.get(name) {
                 Some(Input::Control {
                     source,
@@ -381,6 +392,16 @@ impl Router {
                 state: None,
                 raw: None,
                 encoder,
+                toggle,
+            })
+        };
+
+        // Where only the presses count, all of them do.
+        let find_button = |name: &str| {
+            let origin = find_origin(name, None)?;
+            Some(Origin {
+                toggle: None,
+                ..origin
             })
         };
 
@@ -400,6 +421,7 @@ impl Router {
                         state: None,
                         raw: None,
                         encoder: None,
+                        toggle: None,
                     },
                 };
                 origin.start(live.start);
@@ -460,8 +482,12 @@ impl Router {
         let setters: Vec<Flow> = setters.collect();
         let triggers = config.setup.triggers.iter().filter_map(|trigger| {
             let positions = trigger.scenes.len().try_into().ok();
+            let origin = find_origin(&trigger.control, positions)?;
             Some(Trigger {
-                origin: find_origin(&trigger.control, positions)?,
+                origin: Origin {
+                    toggle: None,
+                    ..origin
+                },
                 scenes: trigger.scenes.clone(),
             })
         });
@@ -471,7 +497,7 @@ impl Router {
             Selector {
                 id: PortId(inputs.len() + i),
                 buttons: buttons
-                    .filter_map(|(name, position)| Some((find_origin(name, None)?, *position)))
+                    .filter_map(|(name, position)| Some((find_button(name)?, *position)))
                     .collect(),
                 pressed: None,
             }
@@ -492,7 +518,7 @@ impl Router {
             to.contains(name).then_some(PortId(i))
         });
         let tempo = Tempo::new(clock, source, clocked.collect());
-        let play = clock.and_then(|clock| find_origin(clock.play.as_deref()?, None));
+        let play = clock.and_then(|clock| find_button(clock.play.as_deref()?));
         let tempo_control = clock.and_then(|clock| {
             let config::TempoControl { from, out } = clock.control.as_ref()?;
             let mut origin = find_origin(from, None)?;
@@ -656,14 +682,15 @@ impl Router {
     pub fn init_switch(&mut self, input: PortId, closed: bool) {
         if let Some((_, Kind::Switch(switch))) = self.inputs.get_mut(input.0) {
             switch.reset(closed);
-            self.flows.read_selectors(input, Event::Switch(closed));
-            self.flows.set_params(input, Event::Switch(closed));
+            let state = Event::Initial(closed);
+            self.flows.read_selectors(input, state);
+            self.flows.set_params(input, state);
             for flow in &mut self.flows.list {
-                flow.follow(input, Event::Switch(closed), true);
+                flow.follow(input, state, true);
                 for (id, event) in &self.flows.changed {
                     flow.follow(*id, *event, true);
                 }
-                flow.receive(input, Event::Switch(closed), true);
+                flow.receive(input, state, true);
             }
         }
     }
@@ -780,7 +807,10 @@ impl Router {
         }
         // Its buttons may be in another state when it comes back.
         let flows = self.flows.list.iter_mut().chain(&mut self.flows.setters);
-        let flows = flows.map(|flow| &mut flow.origin);
+        let flows = flows.flat_map(|flow| {
+            let live = flow.live.iter_mut().map(|live| &mut live.origin);
+            live.chain([&mut flow.origin])
+        });
         let triggers = self.flows.triggers.iter_mut();
         let selectors = self.flows.selectors.iter_mut();
         let buttons = selectors.flat_map(|selector| &mut selector.buttons);
@@ -877,6 +907,8 @@ impl Flow {
             let node = &mut self.through[live.node];
             if let (Signal::Position(position), Some(options)) = (&signal, &live.options) {
                 node.set(live.slot, &options[usize::from(*position)]);
+            } else if let (Signal::OnOff(on), Slot::Hold) = (&signal, live.slot) {
+                node.set(live.slot, &Setting::OnOff(*on));
             } else if let Signal::Bipolar(number) = signal {
                 node.set(live.slot, &Setting::Number(number));
             } else if let Signal::Duration(duration) = signal {
@@ -906,6 +938,7 @@ impl Flow {
         combined.first = match self.origin.signal(event) {
             Some(Signal::Bipolar(value)) => Some(Value::Bipolar(value)),
             Some(Signal::Position(position)) => Some(Value::Position(position)),
+            Some(Signal::OnOff(on)) => Some(Value::OnOff(on)),
             Some(signal) => signal.number().map(Value::Number),
             None => return false,
         };
@@ -1230,8 +1263,11 @@ impl Origin {
         }
     }
 
-    /// The value that an encoder starts from.
+    /// The value that an encoder starts from, or the state of a toggle.
     fn start(&mut self, value: f64) {
+        if let Some(on) = &mut self.toggle {
+            *on = value >= 0.5;
+        }
         if let Some(encoder) = &mut self.encoder {
             encoder.value = value;
             if self.positions.is_some() {
@@ -1318,7 +1354,7 @@ impl Origin {
                         ControlMessage::Note { note: n, .. },
                         Message::NoteOn { note, velocity, .. },
                     ) if n == *note => match reads {
-                        Reads::OnOff => self.changed(1).then_some(Signal::OnOff(true)),
+                        Reads::OnOff => self.press(true),
                         _ => Some(Signal::Number(node::from_midi(*velocity))),
                     },
                     (
@@ -1328,7 +1364,7 @@ impl Origin {
                         },
                         Message::NoteOff { note, .. },
                     ) if n == *note => match reads {
-                        Reads::OnOff => self.changed(0).then_some(Signal::OnOff(false)),
+                        Reads::OnOff => self.press(false),
                         _ => release_to_zero.then_some(Signal::Number(0.0)),
                     },
                     // Already the number of a position. Those the patch does
@@ -1347,7 +1383,8 @@ impl Origin {
                     self.changed(position).then_some(Signal::Position(position))
                 }
             },
-            (Event::Switch(closed), _) => Some(Signal::OnOff(closed)),
+            (Event::Switch(closed), _) => self.flip(closed),
+            (Event::Initial(closed), _) => self.toggle.is_none().then_some(Signal::OnOff(closed)),
             (Event::Turn(clicks), _) => self.turn(clicks),
             (Event::Set(value), _) => match value {
                 Value::Position(position) => (position < self.positions? && self.changed(position))
@@ -1362,10 +1399,7 @@ impl Origin {
         match reads {
             Reads::Unipolar => Some(Signal::Number(node::from_midi(value))),
             Reads::Bipolar => Some(Signal::Bipolar(node::bipolar_from_midi(value))),
-            Reads::OnOff => {
-                let on = value >= 64;
-                self.changed(on.into()).then_some(Signal::OnOff(on))
-            }
+            Reads::OnOff => self.press(value >= 64),
             Reads::Selector => {
                 let position = zone(value.into(), self.positions?, 128);
                 self.changed(position).then_some(Signal::Position(position))
@@ -1385,6 +1419,23 @@ impl Origin {
             }
             // Refused in the configuration.
             Reads::OnOff => None,
+        }
+    }
+
+    /// A button goes down or up, if it was not there already.
+    fn press(&mut self, down: bool) -> Option<Signal<'static>> {
+        self.changed(down.into()).then(|| self.flip(down))?
+    }
+
+    /// The state that a button gives when it goes down or up.
+    const fn flip(&mut self, down: bool) -> Option<Signal<'static>> {
+        match &mut self.toggle {
+            None => Some(Signal::OnOff(down)),
+            Some(on) if down => {
+                *on = !*on;
+                Some(Signal::OnOff(*on))
+            }
+            Some(_) => None,
         }
     }
 
@@ -1438,6 +1489,10 @@ impl Flows {
             let mover = &mut self.params.movers[param];
             if setter.origin.device == input && setter.origin.is_from(event) {
                 setter.align_param(*value, self.tempo.beat);
+            }
+            // The same for a toggle: the parameter may have changed since.
+            if let (Some(state), Value::OnOff(on)) = (&mut setter.origin.toggle, *value) {
+                *state = on;
             }
             let mut change = Change::Nothing;
             for (id, event) in self.changed.iter().chain([&(input, event)]) {
@@ -1595,6 +1650,13 @@ impl Flows {
             let mut moved = flow.follow(input, event, active) == Change::Input;
             for (id, event) in changed {
                 moved |= flow.follow(*id, *event, active) == Change::Input;
+            }
+            if let Some(arpeggiator) = flow.arpeggiator
+                && let arpeggiator = &mut arpeggiators[arpeggiator]
+                && arpeggiator.flow == index
+                && let Node::Arpeggiator(settings) = &flow.through[arpeggiator.node]
+            {
+                arpeggiator.set_hold(settings.hold);
             }
             if flow.combined.is_some() {
                 moved |= flow.receive(input, event, active);
@@ -2224,6 +2286,7 @@ fn pass_others<'a>(
 fn limited(signal: &Signal<'_>, last: Value) -> Value {
     match (last, signal) {
         (Value::Bipolar(_), Signal::Bipolar(value)) => Value::Bipolar(value.clamp(-1.0, 1.0)),
+        (Value::OnOff(_), Signal::OnOff(on)) => Value::OnOff(*on),
         (Value::Position(_), Signal::Position(position)) => Value::Position(*position),
         (Value::Duration(_), Signal::Duration(duration)) => Value::Duration(*duration),
         (Value::Number(_), signal) => signal
