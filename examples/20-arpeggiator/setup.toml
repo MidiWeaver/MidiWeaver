@@ -1,0 +1,15 @@
+# The steps follow the drum machine. Without `from`, the tempo is always `tempo`.
+[clock]
+from = "drums"
+tempo = "100bpm"
+
+# One button for each order of the patch.
+[selectors]
+order_choice = { button_a = 0, button_b = 1, button_c = 2 }
+
+# Hold a chord.
+[[routes]]
+use = "arpeggio"
+inputs = { keys = "keyboard" }
+outputs = { out = "synth" }
+params = { order = "order_choice", gate = "gate_knob" }

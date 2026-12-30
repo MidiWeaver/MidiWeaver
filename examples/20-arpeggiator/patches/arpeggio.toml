@@ -1,0 +1,15 @@
+# Plays the notes that are held one after the other, on each sixteenth note.
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+[params]
+order = { type = "selector", options = ["up", "down", "random"], default = 0 }
+gate = { type = "unipolar", default = 0.5 }
+
+[[flows]]
+from = "keys"
+through = [{ node = "arpeggiator", step = "1/16", order = "$order", gate = "$gate" }]
+to = "out"
