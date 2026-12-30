@@ -630,8 +630,30 @@ fn mistakes() {
         ),
         (
             "a = \"midi\"",
-            vec![to_a.clone(), to_out.clone()],
-            "patches/test.toml:12: signal `a`: unknown type `midi` (expected unipolar, bipolar, on_off, selector)",
+            vec![to_a.clone(), flow("a", "", "out")],
+            "patches/test.toml:16: signal `a` expects MIDI but receives unipolar 0..1: add a node such as `to_cc` or `to_note`",
+        ),
+        (
+            "a = \"midi\"",
+            vec![
+                flow("keys", "", "a"),
+                flow(
+                    "one",
+                    &format!(r#"{{ node = "sum", with = "a" }}, {TO_CC}"#),
+                    "out",
+                ),
+            ],
+            "patches/test.toml:19: node `sum`: `with`: signal `a` is midi (expected unipolar, bipolar or on_off)",
+        ),
+        (
+            "a = \"midi\"\nb = \"midi\"",
+            vec![
+                flow("keys", "", "a"),
+                flow("a", "", "b"),
+                flow("b", "", "a"),
+                flow("a", "", "out"),
+            ],
+            "patches/test.toml:17: signal `a` depends on itself",
         ),
         (
             "a = { type = \"unipolar\", optional = true }",
@@ -672,7 +694,7 @@ fn mistakes() {
                 flow("one", r#"{ node = "delay", time = "1ms" }"#, "a"),
                 to_out,
             ],
-            "patches/test.toml:15: node `delay` cannot be used in a flow that goes to a signal",
+            "patches/test.toml:15: node `delay` cannot be used in a flow that goes to a signal, unless this is `midi`",
         ),
     ];
     for (i, (signals, flows, expected)) in cases.into_iter().enumerate() {

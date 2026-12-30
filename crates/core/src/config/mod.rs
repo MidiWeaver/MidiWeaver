@@ -82,7 +82,7 @@ pub fn load(dir: &Path) -> Result<Config, Vec<ConfigError>> {
     } = report;
     if let (Some(names), Some(setup)) = (&names, &setup) {
         for (name, line) in &names.pickups {
-            if !setup.flows.iter().any(|flow| flow.picks_up(name)) {
+            if !setup.with_messages().any(|flow| flow.picks_up(name)) {
                 warnings.push(ConfigError {
                     file: dir.join("hardware.toml"),
                     line: Some(*line),
