@@ -18,6 +18,13 @@ Build those you need. Several drawings use the same 3.3 V and ground pins: pins 
 
 The chips are in DIP packages and the other parts are through-hole, to [suit a breadboard](../docs/hardware/README.md#choosing-the-parts). Their footprints are in the schematics, except those of the connectors, potentiometers, switches and encoders, which depend on the model.
 
+These are designs for [after v1](../docs/design.md#cv-and-gate), which MidiWeaver does not support yet:
+
+| Component | Schematic | PDF | Breadboard |
+|---|---|---|---|
+| CV input, 0 to 5 V (MCP6002 and MCP3008, SPI) | `cv-input.kicad_sch` | [PDF](cv-input.pdf) | [SVG](cv-input-breadboard.svg) |
+| Gate input (GPIO) | `gate-input.kicad_sch` | [PDF](gate-input.pdf) | [SVG](gate-input-breadboard.svg) |
+
 Export a PDF again after changing its schematic:
 
 ```sh
