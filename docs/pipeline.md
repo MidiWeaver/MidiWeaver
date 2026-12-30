@@ -13,13 +13,15 @@ flowchart LR
   queue[/Queue/] --> prepare[Prepare]
   flows -- delay --> agenda[/Agenda/]
   agenda -- when due --> flows
+  flows -- held notes --> arp[/Arpeggios/]
+  arp -- at each step --> flows
   prepare --> scene[Choose the scene]
   scene --> flows[Run the flows]
   flows --> check[Check what comes out]
   check --> out[Send]
 ```
 
-Everything after the queue is done by a single thread, the *engine*. It takes one event, finishes with it, then takes the next. Before each event, it finishes what the [agenda](#time) holds for an earlier time. Two events never mix, and the same events at the same times always give the same result.
+Everything after the queue is done by a single thread, the *engine*. It takes one event, finishes with it, then takes the next. Before each event, it finishes what the [agenda and the arpeggios](#time) have for an earlier time. Two events never mix, and the same events at the same times always give the same result.
 
 ## 1. Receive
 Each source waits for its device on its own, and adds what it receives to the same queue:
@@ -48,8 +50,8 @@ Routes disappear when the files are read: each becomes a list of flows, one per 
 
 1. **Settings.** If the event moves a control that a parameter follows, or changes a parameter that [another flow sets](#flows-that-set-a-parameter), the nodes take the new value. Nothing is sent.
 2. **Entry.** If the flow does not read this device or this control, it is finished. Otherwise it gets its own copy of the event, converted into the [type](concepts.md#types) that it reads: CC 74 = 127 becomes 1.0.
-3. **Release.** When a key goes up, the notes that it started are released directly, as they were played, or after the same delay if the flow has one. They do not go through the nodes, whose settings may have changed since.
-4. **Nodes.** The event goes through the nodes in the order of `through`. Each may let it pass, change it, drop it, or give several. A result goes all the way to the output before the next one starts. A [`delay`](nodes/delay.md) interrupts the way: the event goes to the [agenda](#time).
+3. **Release.** When a key goes up, the notes that it started are released directly, as they were played, or after the same delay if the flow has one. If an `arpeggiator` holds the key, it only forgets it. They do not go through the nodes, whose settings may have changed since.
+4. **Nodes.** The event goes through the nodes in the order of `through`. Each may let it pass, change it, drop it, or give several. A result goes all the way to the output before the next one starts. Two nodes interrupt the way: a [`delay`](nodes/delay.md) puts the event in the [agenda](#time), and an [`arpeggiator`](nodes/arpeggiator.md) keeps the notes [for its steps](#the-arpeggios).
 
 The flows of the other scenes also do steps 1 and 2 for their controls, without sending. They are then up to date when their scene comes back. Encoders are the exception: they only move what is active.
 
@@ -94,10 +96,11 @@ The example `05-live` plays chords, and a knob selects the kind of chord:
 Note 64, the major third of the first chord, is released although the knob now says minor. `midiweaver run <folder> --log-events` shows this for your own configuration: `in` is step 1, `out` is step 6.
 
 ## Time
-The engine sleeps until an event arrives. It wakes up by itself in three cases:
+The engine sleeps until an event arrives. It wakes up by itself in four cases:
 
 - the end of a `debounce_ms`, to check whether the switch has changed meanwhile;
 - the time of an event held by a [`delay`](nodes/delay.md);
+- the next step of an [arpeggio](#the-arpeggios), or the end of its note;
 - the next tick of the [clock that it sends](#sending-the-clock).
 
 Everything else is the immediate result of an event.
@@ -130,6 +133,42 @@ sequenceDiagram
 - **Panic and unplugged devices** remove what they concern.
 - **Size.** The agenda has room for 1024 events, reserved at startup. The room for the release of a note is taken when the note comes in, so a release always fits.
 
+### The arpeggios
+An [`arpeggiator`](nodes/arpeggiator.md) has a memory: the notes that are held, the last one that it played, and the time of its next step. A note that reaches it goes no further. Playing starts from the arpeggiator itself. With steps of 100 ms:
+
+```mermaid
+sequenceDiagram
+  participant K as Keyboard
+  participant E as Engine
+  participant P as Arpeggio
+  participant S as Synthesizer
+  K->>E: key 60 down, at 0 ms
+  E->>P: holds 60
+  P->>S: note 60 on
+  K->>E: key 64 down, at 20 ms
+  E->>P: holds 64
+  P->>S: 50 ms: note 60 off
+  P->>S: 100 ms: note 64 on
+  K->>E: both keys up, at 120 ms
+  E->>P: holds nothing
+  P->>S: 150 ms: note 64 off
+```
+
+At each step, the engine:
+
+1. makes the sequence again from the notes held at that moment, with their octaves, sorted according to `order`;
+2. looks for the note that follows the last one played. It compares the notes, not their place in the sequence: this is why a change of chord does not disturb the arpeggio;
+3. plans the end of the note, from `gate`, and the next step, from `step`;
+4. sends the note through the nodes that are left, with their settings of the moment, then through [step 5](#5-check-what-comes-out). If a `delay` follows, it goes to the agenda like any other.
+
+**The time of a step.** Without a clock that plays, it is that of the last step plus `step`: like the ticks, the steps do not drift, and those missing after an interruption are not caught up. With a clock that plays and a note value, the engine counts the ticks since Start instead, and a step is a position in ticks: every 6 ticks for `"1/16"`. It is played when this tick arrives, never before, so it stays with the drum machine even if the ticks are not regular. A step between two ticks, as with `"1/64"`, is placed from the tick before it, with the tempo of the moment.
+
+**At the same time**, the note that ends goes out first, then what leaves the agenda, then the new step. A key that arrives exactly on time is therefore heard.
+
+**Who holds the notes.** The notes of a step belong to the arpeggio, not to a key: releasing a key never cuts them. When a device is unplugged, its keys are removed; if none is left, the notes of the arpeggio are released too. When the scene changes, the keys stay known, so that their release is recognised, but they play nothing more.
+
+Flows made from the same list of devices and going to the same output share one arpeggio. The memory of each has a fixed size, reserved at startup.
+
 ### The tempo
 A tempo is kept as the duration of a beat. When an event reaches a `delay` whose time is a note value, the engine calculates how long this is at that moment, then writes the result in the agenda. What waits there is therefore a time, which a new tempo does not change.
 
@@ -155,7 +194,7 @@ flowchart LR
   routes[Clock of the routes] -- dropped --x to
 ```
 
-- **Its own clock** ticks as soon as MidiWeaver runs. When several things are due at the same time, the tick goes out first, then what leaves the agenda.
+- **Its own clock** ticks as soon as MidiWeaver runs. When several things are due at the same time, the tick goes out first, then what leaves the agenda, then the steps of the arpeggios.
 - **No drift.** The time of a tick is that planned for the last one, plus 1/24 of a beat. A tick sent late does not delay the next ones. After an interruption of more than one beat, the clock goes on from the present, without the missing ticks.
 - **The clock of a device** is passed on at once, before the flows of its device run.
 - **At the end**, Stop goes out before the notes are released, if the devices were playing.
@@ -175,5 +214,5 @@ The engine does nothing that could make a note wait: it does not read or write f
 |---|---|
 | Receive | `crates/io`, then `devices.rs`, `pots.rs` and `contacts.rs` in `crates/engine` |
 | The queue and its loop | `crates/engine/src/run.rs` |
-| Prepare to check | `crates/core/src/router.rs`; nodes in `node.rs`, held notes in `notes.rs`, agenda in `agenda.rs`, tempo in `tempo.rs` |
+| Prepare to check | `crates/core/src/router.rs`; nodes in `node.rs`, held notes in `notes.rs`, agenda in `agenda.rs`, arpeggios in `arpeggiator.rs`, tempo in `tempo.rs` |
 | Send | `crates/engine/src/engine.rs` |
