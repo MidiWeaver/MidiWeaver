@@ -24,7 +24,7 @@ They are the same on the Pi 3, 3+, 4 and 5. Numbers in parentheses are the physi
 
 Ground is on pins 6, 9, 14, 20, 25, 30, 34 and 39.
 
-GPIO2 and 3 (I2C), 7 to 11 (SPI), 14 and 15 (DIN output) also work if their function is off in the settings of the Pi. GPIO0 and 1 are refused: they identify the boards plugged on the header.
+GPIO2 and 3 (I2C), 7 to 11 (SPI), 14 and 15 (DIN input and output) also work if their function is off in the settings of the Pi. GPIO0 and 1 are refused: they identify the boards plugged on the header.
 
 A pin used twice in `hardware.toml`, or by the SPI, I2C or serial port that it declares, is an error. MidiWeaver does not know what other software or a sound card uses.
 

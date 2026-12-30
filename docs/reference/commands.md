@@ -13,7 +13,7 @@
 A folder holds [`hardware.toml`](hardware-toml.md), [`setup.toml`](setup-toml.md) and, if needed, a `patches` folder.
 
 ## ports
-*Inputs* are devices that send MIDI, *outputs* those that receive it. A device can be in both lists and have several ports. `Midi Through` is a virtual port of Linux. A [DIN output](../hardware/midi-din-out.md) is not listed. The `usb_` lines are explained in [Devices with the same name](../hardware/usb-midi.md#devices-with-the-same-name).
+*Inputs* are devices that send MIDI, *outputs* those that receive it. A device can be in both lists and have several ports. `Midi Through` is a virtual port of Linux. The DIN sockets wired to the Pi are not listed. The `usb_` lines are explained in [Devices with the same name](../hardware/usb-midi.md#devices-with-the-same-name).
 
 ## check
 Prints each problem with its file, line and reason:
@@ -49,7 +49,7 @@ pot         raw 512, 0.50
 ```
 
 - The `source` is already in what it prints between braces. A control that has a name is shown by it.
-- Stop `run` first: they cannot both use the switches and the encoders.
+- Stop `run` first: they cannot both use the switches, the encoders and the DIN sockets.
 - When it stops, it gives advice on two settings:
 
 ```text
@@ -90,7 +90,7 @@ midiweaver send "USB MIDI" note 1 60 100
 - Ctrl-C releases the notes, then stops.
 
 ## latency
-Sends 1000 messages to one port and times their return on another. [Trying MidiWeaver on a Pi](../pi-test.md#4-latency) explains how to use it.
+Sends 1000 messages to one port and times their return on another. For [DIN sockets](../hardware/midi-din-in.md#check), give the serial port, such as `ttyAMA0`. [Trying MidiWeaver on a Pi](../pi-test.md#4-latency) explains how to use it.
 
 ## mcp
 Talks to an assistant through the Model Context Protocol, on the standard input and output. [Get help from an assistant](../guides/assistant.md) explains how to connect one. It is not meant to be used by hand.

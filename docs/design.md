@@ -49,7 +49,7 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
    - Starting by itself when the Pi starts, with a system service. Done.
    - Pot "pickup" mode, so that a value does not jump. Done.
    - Encoders, of MIDI controllers or wired to the Pi, on its own pins or on an MCP23017; switches on its own pins. Done.
-2. **DIN input**, with its schematic and guide. The output is already in v0.
+2. **DIN input**, with its schematic and guide. Done.
 3. **Time.**
    - Durations and tempo, which have no natural maximum and so do not fit in 0..1. To be settled with the first node that needs one.
    - Clock (internal and external), then the nodes delay, arpeggiator, envelope and lfo.

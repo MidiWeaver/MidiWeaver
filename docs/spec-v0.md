@@ -1,7 +1,7 @@
 # v0 specification
 
 ## Scope
-A command-line engine reading `hardware.toml`, `setup.toml` and the patches it uses. No web UI, Lua, clock or DIN input.
+A command-line engine reading `hardware.toml`, `setup.toml` and the patches it uses. No web UI, Lua or clock.
 
 Nine use cases (see `examples/`):
 
@@ -33,14 +33,15 @@ An unknown key, node or input name is an error.
 ## hardware.toml
 `[inputs.<name>]` with `type`:
 - `midi`: `device`, a case-insensitive part of the ALSA port name (without its `client:port` numbers). Optional `usb_id` ("vendor:product"), `usb_serial` and `usb_path`, which `midiweaver ports` prints; every key given must match. A port whose whole name equals `device` wins over partial matches. If several ports still match, it is an error that lists them.
+- `midi_din`: a DIN socket wired to a serial port at 31250 baud. Optional `port`, the name of the port in `/dev` (default `ttyAMA0`). Two inputs cannot use the same one; an input and an output can. A device that sends Active Sensing, then nothing for 330 ms, is treated as unplugged. A SysEx longer than 1 MiB is dropped.
 - `adc`: `chip = "mcp3008"`, `bus = "spi0.0"`, `channel` 0..7, optional `deadband` (raw units, default 4), optional `as`: `unipolar` (default) or `selector`, optional `pickup` (default `false`), refused for a `selector`.
-- `cc`: one CC of a MIDI input. `source` (the name of a `midi` input), `channel`, `cc`, optional `as`: `unipolar`, `bipolar`, `on_off` or `selector`. Its default depends on the CC ([midi-messages.md](reference/midi-messages.md#control-changes)); a few CCs have none and need `as`. Optional `pickup` (default `false`), refused for `on_off` and `selector`. An encoder that sends movements has `right` and `left`, the values received for one click each way (1 and 127, 65 and 63, or 1 and 65, in either order), and optional `steps` 1..1000 (default 64), refused for a `selector`; it cannot be `on_off` nor have `pickup`. The CC also remains in the messages of its source.
+- `cc`: one CC of a MIDI input. `source` (the name of a `midi` or `midi_din` input), `channel`, `cc`, optional `as`: `unipolar`, `bipolar`, `on_off` or `selector`. Its default depends on the CC ([midi-messages.md](reference/midi-messages.md#control-changes)); a few CCs have none and need `as`. Optional `pickup` (default `false`), refused for `on_off` and `selector`. An encoder that sends movements has `right` and `left`, the values received for one click each way (1 and 127, 65 and 63, or 1 and 65, in either order), and optional `steps` 1..1000 (default 64), refused for a `selector`; it cannot be `on_off` nor have `pickup`. The CC also remains in the messages of its source.
 - `note`: one note of a MIDI input, such as a pad. `source`, `channel`, `note`, optional `as`: `on_off` (default) or `unipolar`, which is the velocity. With `unipolar`, optional `release`: `keep` (default), the release gives nothing, or `zero`, it gives 0. The note also remains in the messages of its source.
 - `pitchbend`, `aftertouch` (channel pressure) and `program`: another message of a MIDI input, with the same `source`, `channel` and `as` ([hardware.toml](reference/hardware-toml.md#type--pitchbend-aftertouch-or-program)). A program is the position itself.
 - `switch`: `pin`, optional `debounce_ms` (default 10).
 - `encoder`: `pins`, the contact that closes first to the right, then the other; optional `clicks_per_pulse` 1 (default), 2 or 4; optional `as`: `unipolar` (default), `bipolar` or `selector`; optional `steps`, as for a `cc`.
 
-The pins of a `switch` or an `encoder` are GPIO2..GPIO27 of the Pi, or, with `chip = "mcp23017"`, GPA0..GPA6 or GPB0..GPB6. The chip also needs `bus = "i2c-1"`, optional `address` (default 0x20) and `interrupt` GPIO0..GPIO27 (the Pi GPIO wired to INTA, which also signals port B). All inputs of a chip share the same `interrupt`; two chips cannot. Active low with internal pull-up. A pin used twice is an error, and so is a GPIO that the SPI bus, the I2C bus or the DIN output of the same file takes, when its place does not depend on the Pi.
+The pins of a `switch` or an `encoder` are GPIO2..GPIO27 of the Pi, or, with `chip = "mcp23017"`, GPA0..GPA6 or GPB0..GPB6. The chip also needs `bus = "i2c-1"`, optional `address` (default 0x20) and `interrupt` GPIO0..GPIO27 (the Pi GPIO wired to INTA, which also signals port B). All inputs of a chip share the same `interrupt`; two chips cannot. Active low with internal pull-up. A pin used twice is an error, and so is a GPIO that the SPI bus, the I2C bus or the serial port of the same file takes, when its place does not depend on the Pi.
 
 `[outputs.<name>]` with `type`:
 - `midi`: `device` and the same optional keys as `midi` inputs.

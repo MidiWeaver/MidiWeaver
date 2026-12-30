@@ -39,6 +39,7 @@ You describe this in a few text files, without programming.
 - [Overview](hardware/README.md): what is supported, on which Pi
 - [USB MIDI devices](hardware/usb-midi.md)
 - [MIDI DIN output](hardware/midi-din-out.md)
+- [MIDI DIN input](hardware/midi-din-in.md)
 - [Potentiometers, with an MCP3008](hardware/mcp3008.md)
 - [Switches, with an MCP23017](hardware/mcp23017.md)
 - [Switches, directly on the Pi](hardware/gpio-switches.md)

@@ -9,7 +9,7 @@ Keyboards, controllers and synthesizers with a USB port. Class-compliant devices
 - The official power supply for your Pi, which also powers the devices.
 - With several devices, or if the Pi reports low voltage, a powered USB hub.
 
-A device with only round 5-pin DIN sockets, such as many older instruments, needs a USB-to-MIDI interface. To send to it, you can also [wire a socket to the Pi](midi-din-out.md).
+A device with only round 5-pin DIN sockets, such as many older instruments, needs a USB-to-MIDI interface. You can also wire sockets to the Pi, to [send](midi-din-out.md) and to [receive](midi-din-in.md).
 
 ## Connect
 Plug the device into any USB-A port of the Pi 3, 3+, 4 or 5. On Pi 4 and 5, the USB 2 (black) and USB 3 (blue) ports both work. The power connector of the Pi is not a port for MIDI devices.

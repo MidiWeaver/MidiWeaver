@@ -2,7 +2,7 @@
 
 **Not yet tried on a real Pi.**
 
-You need a Raspberry Pi 3, 3+, 4 or 5 with Raspberry Pi OS 64-bit (Bookworm or later), a MIDI keyboard and a synthesizer, both on USB. Devices with only round DIN sockets need a USB-to-MIDI interface; to send to one, you can also [wire a socket to the Pi](hardware/midi-din-out.md).
+You need a Raspberry Pi 3, 3+, 4 or 5 with Raspberry Pi OS 64-bit (Bookworm or later), a MIDI keyboard and a synthesizer, both on USB. Devices with only round DIN sockets need a USB-to-MIDI interface, or [sockets wired to the Pi](hardware/README.md).
 
 ## 1. Install
 Download `midiweaver-arm64-deb` from the latest run of the [CI workflow](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/ci.yml?query=branch%3Amain) (GitHub login needed), unzip it, copy it to the Pi, then:
@@ -93,3 +93,4 @@ to = "synth"
 | `12-pickup` | a knob with two uses, without jumps |
 | `13-encoders` | endless encoders, for a setting and for the scene |
 | `14-wired-encoder` | an encoder and its button wired to the Pi |
+| `15-midi-din` | the DIN sockets wired to the Pi |
