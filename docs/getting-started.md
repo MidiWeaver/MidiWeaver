@@ -96,3 +96,4 @@ to = "synth"
 | `15-midi-din` | the DIN sockets wired to the Pi |
 | `16-dynamics` | a knob that sets two parameters through nodes |
 | `17-echo` | an echo, and a knob for its time |
+| `18-synced-echo` | an echo that follows the tempo of a drum machine |

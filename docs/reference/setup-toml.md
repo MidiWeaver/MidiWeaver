@@ -92,6 +92,26 @@ Each CC takes a value of its [default type](midi-messages.md#control-changes):
 
 See [Prepare the synthesizer](../guides/scenes.md#prepare-the-synthesizer).
 
+## Tempo: `[clock]`
+The tempo that [note values](patch-toml.md#durations) follow:
+
+```toml
+[clock]
+from = "drums"
+tempo = "120bpm"
+```
+
+| Key | Value | Default |
+|---|---|---|
+| `tempo` | from `"20bpm"` to `"300bpm"`; with `from`, the tempo until the clock is received | required |
+| `from` | a MIDI input, whose clock gives the tempo | none: the tempo does not change |
+
+- There is one tempo for the whole setup, whatever the scene.
+- A tempo is the duration of a beat, a quarter note. It can therefore be written like any duration, except a note value: `"500ms"` is `"120bpm"`.
+- A route that uses note values without `[clock]` is an error. A `[clock]` without note values gives a warning.
+
+See [Follow a tempo](../guides/tempo.md).
+
 ## Changing scenes: `[controls]`
 `scene` has two forms:
 

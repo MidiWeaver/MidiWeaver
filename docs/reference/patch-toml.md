@@ -65,15 +65,21 @@ The flows of an optional input or output that is not connected are ignored. At l
 Without a `default`, the route must give the value. `on_off` parameters do not exist yet: no node has such a setting.
 
 ### Durations
-A duration is a text: a number and a unit, without a space.
+A duration is a text, without a space: a number and a unit, or a note value.
 
 | Written | Means |
 |---|---|
 | `"250ms"` | 250 milliseconds |
 | `"1.5s"` | 1.5 seconds |
 | `"4Hz"` | the time between two beats when there are 4 per second: 250 ms |
+| `"120bpm"` | a beat at this tempo: 500 ms |
+| `"1/8"` | an eighth note: half a beat |
+| `"1/8t"` | an eighth note of a triplet: a third of a beat |
+| `"1/8."` | a dotted eighth note: three quarters of a beat |
 
-It goes from 0 to 60 s. Values of notes, such as an eighth note, do not exist yet: they need a tempo.
+- With a unit, it goes from 0 to 60 s.
+- A note value is a fraction of a whole note, whose second number is 1, 2, 4, 8, 16, 32 or 64. The first one may be larger than 1: `"3/16"` is the same as `"1/8."`. The longest is four whole notes, `"4/1"`.
+- A note value needs a tempo, in [`[clock]`](setup-toml.md#tempo-clock). See [Follow a tempo](../guides/tempo.md).
 
 ### In the nodes
 Write `"$name"` in place of a value. The page of each [node](../nodes/README.md) says which keys accept it.
