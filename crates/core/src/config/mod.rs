@@ -19,8 +19,8 @@ use serde::de::DeserializeOwned;
 
 use fields::{Problem, Problems};
 pub use hardware::{
-    Bank, ControlMessage, Hardware, Input, Output, Reads, Relative, SpiBus, SwitchChip, SwitchPin,
-    UsbKeys,
+    Bank, ControlMessage, Expander, ExpanderPin, Hardware, Input, Output, Pins, Reads, Relative,
+    SpiBus, UsbKeys,
 };
 pub use node::{
     BankChoice, CurveType, Degrees, MessageType, Node, Operand, Operation, Outside, Selection,

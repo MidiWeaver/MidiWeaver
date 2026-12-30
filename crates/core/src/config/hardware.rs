@@ -1,10 +1,11 @@
 //! `hardware.toml`: inputs, outputs and the panic switch.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::ops::Range;
 
 use serde::Deserialize;
-use toml::Spanned;
+use toml::{Spanned, Value};
 
 use super::controllers::default_reads;
 use super::fields::{Fields, Problems, RawTable};
@@ -48,10 +49,29 @@ pub enum Input {
         relative: Option<Relative>,
     },
     Switch {
-        chip: SwitchChip,
-        pin: SwitchPin,
+        pins: Pins<1>,
         debounce_ms: u16,
     },
+    /// An encoder wired to the Pi.
+    Encoder {
+        /// The one that closes first when it turns to the right, then the
+        /// other.
+        pins: Pins<2>,
+        /// How many clicks there are while both contacts close and open once.
+        clicks_per_pulse: u8,
+        reads: Reads,
+        /// As for [`Relative::steps`].
+        steps: u16,
+    },
+}
+
+/// Where the contacts of a switch or an encoder are wired. They connect to
+/// ground when they close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pins<const N: usize> {
+    /// Directly to these GPIOs of the Pi.
+    Pi([u8; N]),
+    Expander(Expander, [ExpanderPin; N]),
 }
 
 /// How an encoder without a position sends its movements in a CC.
@@ -196,7 +216,7 @@ impl Input {
                 selector: false, ..
             } => Reads::Unipolar.produces(),
             Self::Adc { selector: true, .. } => Reads::Selector.produces(),
-            Self::Control { reads, .. } => reads.produces(),
+            Self::Control { reads, .. } | Self::Encoder { reads, .. } => reads.produces(),
             Self::Switch { .. } => Reads::OnOff.produces(),
         }
     }
@@ -234,9 +254,9 @@ pub struct SpiBus {
     pub chip_select: u8,
 }
 
-/// The MCP23017 a switch is wired to.
+/// An MCP23017.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SwitchChip {
+pub struct Expander {
     /// 1 for `i2c-1`.
     pub i2c_bus: u8,
     pub address: u8,
@@ -245,7 +265,7 @@ pub struct SwitchChip {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SwitchPin {
+pub struct ExpanderPin {
     pub bank: Bank,
     /// 0 to 6.
     pub number: u8,
@@ -296,7 +316,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
     let raw: RawHardware = super::deserialize(text, problems)?;
 
     let mut inputs = BTreeMap::new();
-    let mut chips = Vec::new();
+    let mut wires = Wires::default();
     let mut sources = Vec::new();
     let mut pickups = Vec::new();
     // File order, so that the second of two conflicting definitions is reported.
@@ -310,7 +330,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
             problems,
         );
         let pickup = fields.span_of("pickup");
-        let input = input(fields, &mut chips, &mut sources);
+        let input = input(fields, &mut wires, &mut sources);
         if let Some(Input::Adc { pickup: true, .. } | Input::Control { pickup: true, .. }) = &input
             && let Some(span) = pickup
         {
@@ -342,6 +362,13 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
         );
         outputs.insert(name.into_inner(), output(fields, &mut serial_ports));
     }
+    if serial_ports
+        .iter()
+        .any(|port| HEADER_PORTS.contains(&port.as_str()))
+    {
+        wires.buses.push((vec![14, 15], "the MIDI DIN output"));
+    }
+    wires.check(problems);
 
     if let Some(name) = &raw.panic {
         match inputs.get(name.get_ref()) {
@@ -368,15 +395,16 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
 /// `sources` receives what a control message names, with the owner of that name.
 fn input(
     mut fields: Fields,
-    chips: &mut Vec<SwitchChip>,
+    wires: &mut Wires,
     sources: &mut Vec<(String, Spanned<String>)>,
 ) -> Option<Input> {
     let value = fields.required("type");
     let kind = fields.string("type", value)?;
     let input = match kind.get_ref().as_str() {
         "midi" => port(&mut fields).map(|(device, usb)| Input::Midi { device, usb }),
-        "adc" => adc(&mut fields),
-        "switch" => switch(&mut fields, chips),
+        "adc" => adc(&mut fields, wires),
+        "switch" => switch(&mut fields, wires),
+        "encoder" => encoder(&mut fields, wires),
         "cc" => cc(&mut fields, sources),
         "note" => note(&mut fields, sources),
         "pitchbend" => message(
@@ -399,7 +427,7 @@ fn input(
         ),
         other => {
             let reason = format!(
-                "unknown type `{other}` (expected midi, adc, switch, cc, note, pitchbend, aftertouch or program)"
+                "unknown type `{other}` (expected midi, adc, switch, encoder, cc, note, pitchbend, aftertouch or program)"
             );
             fields.error(kind.span(), reason);
             return None;
@@ -482,7 +510,7 @@ fn optional(
     parsed(fields, key, expected, parse).map(Some)
 }
 
-fn adc(fields: &mut Fields) -> Option<Input> {
+fn adc(fields: &mut Fields, wires: &mut Wires) -> Option<Input> {
     let chip = chip(fields, "mcp3008");
     let bus = parsed(fields, "bus", "like \"spi0.0\"", |text| {
         let (bus, chip_select) = text.strip_prefix("spi")?.split_once('.')?;
@@ -491,6 +519,9 @@ fn adc(fields: &mut Fields) -> Option<Input> {
             chip_select: digits(chip_select)?,
         })
     });
+    if let Some(bus) = bus {
+        wires.buses.push((spi_pins(bus), "the SPI bus"));
+    }
     let channel = fields.required("channel");
     let channel = fields.integer("channel", channel, 0..=7);
     let deadband = fields.optional("deadband");
@@ -634,9 +665,7 @@ fn relative(fields: &mut Fields, reads: Reads) -> Option<Option<Relative>> {
     let right = fields.integer("right", right, 0..=127);
     let left = fields.required("left");
     let left = fields.integer("left", left, 0..=127);
-    let steps_span = fields.span_of("steps");
-    let steps = fields.optional("steps");
-    let steps = fields.integer("steps", steps, 1..=1000);
+    let steps = steps(fields, reads);
     if !ENCODER.contains(&reads) {
         let reason = format!(
             "an encoder cannot be {}: add `as`, which must be {}",
@@ -646,23 +675,28 @@ fn relative(fields: &mut Fields, reads: Reads) -> Option<Option<Relative>> {
         fields.error(span, reason);
         return None;
     }
-    let steps = match (reads, steps_span) {
-        (Reads::Selector, Some(span)) => {
-            fields.error(
-                span,
-                "`steps` is not for a selector: one click is one position",
-            );
-            return None;
-        }
-        (Reads::Selector, None) => 1,
-        (_, steps_span) => or_default(steps_span.is_some(), steps, 64)?,
-    };
-    let relative = Relative::new(right?, left?, steps);
+    let relative = Relative::new(right?, left?, steps?);
     if relative.is_none() {
         let reason = "`right` and `left` must be 1 and 127, 65 and 63, or 1 and 65, in either order: turn by one click at a time to see them";
         fields.error(span, reason);
     }
     relative.map(Some)
+}
+
+/// The optional key `steps` of an encoder read as `reads`.
+fn steps(fields: &mut Fields, reads: Reads) -> Option<u16> {
+    let span = fields.span_of("steps");
+    let steps = fields.optional("steps");
+    let steps = fields.integer("steps", steps, 1..=1000);
+    match (reads, span) {
+        (Reads::Selector, Some(span)) => {
+            let reason = "`steps` is not for a selector: one click is one position";
+            fields.error(span, reason);
+            None
+        }
+        (Reads::Selector, None) => Some(1),
+        (_, span) => or_default(span.is_some(), steps, 64),
+    }
 }
 
 /// The optional key `pickup`, for an input read as `reads`.
@@ -706,7 +740,56 @@ fn reads(fields: &mut Fields, allowed: &[Reads]) -> Option<Option<Reads>> {
     found.map(Some)
 }
 
-fn switch(fields: &mut Fields, chips: &mut Vec<SwitchChip>) -> Option<Input> {
+fn switch(fields: &mut Fields, wires: &mut Wires) -> Option<Input> {
+    let pins = pins(fields, "pin", wires);
+    let debounce = fields.optional("debounce_ms");
+    let has_debounce = debounce.is_some();
+    let debounce = fields.integer("debounce_ms", debounce, 0..=1000);
+    Some(Input::Switch {
+        pins: pins?,
+        debounce_ms: or_default(has_debounce, debounce, 10)?,
+    })
+}
+
+fn encoder(fields: &mut Fields, wires: &mut Wires) -> Option<Input> {
+    let pins = pins(fields, "pins", wires);
+    let span = fields.span_of("clicks_per_pulse");
+    let clicks = fields.optional("clicks_per_pulse");
+    let clicks = fields.integer("clicks_per_pulse", clicks, 1..=4);
+    if clicks == Some(3)
+        && let Some(span) = &span
+    {
+        fields.error(span.clone(), "`clicks_per_pulse` must be 1, 2 or 4");
+        return None;
+    }
+    let reads = reads(fields, ENCODER)?.unwrap_or(Reads::Unipolar);
+    let steps = steps(fields, reads);
+    Some(Input::Encoder {
+        pins: pins?,
+        clicks_per_pulse: or_default(span.is_some(), clicks, 1)?,
+        reads,
+        steps: steps?,
+    })
+}
+
+/// The `N` pins in `key`, and the chip that has them if it is not the Pi.
+fn pins<const N: usize>(
+    fields: &mut Fields,
+    key: &'static str,
+    wires: &mut Wires,
+) -> Option<Pins<N>> {
+    let of_a_chip = ["chip", "bus", "address", "interrupt"];
+    if of_a_chip.iter().all(|key| fields.span_of(key).is_none()) {
+        let expected = "GPIO2 to GPIO27, or for an MCP23017 add `chip = \"mcp23017\"`";
+        let (span, pins) = pin_names(fields, key, expected, |text| {
+            gpio(text).filter(|number| *number >= 2)
+        })?;
+        for pin in pins {
+            wires.connect(fields, Place::Gpio(pin), key, &span);
+        }
+        return Some(Pins::Pi(pins));
+    }
+
     let chip = chip(fields, "mcp23017");
     let i2c_bus = parsed(fields, "bus", "like \"i2c-1\"", |text| {
         digits(text.strip_prefix("i2c-")?)
@@ -714,50 +797,188 @@ fn switch(fields: &mut Fields, chips: &mut Vec<SwitchChip>) -> Option<Input> {
     let address = fields.optional("address");
     let has_address = address.is_some();
     let address = fields.integer("address", address, 0x20..=0x27);
-    let pin = parsed(fields, "pin", "GPA0 to GPA6 or GPB0 to GPB6", |text| {
+    let pins = pin_names(fields, key, "GPA0 to GPA6 or GPB0 to GPB6", |text| {
         let (bank, number) = if let Some(number) = text.strip_prefix("GPA") {
             (Bank::A, number)
         } else {
             (Bank::B, text.strip_prefix("GPB")?)
         };
         let number = digits(number).filter(|n| *n <= 6)?;
-        Some(SwitchPin { bank, number })
+        Some(ExpanderPin { bank, number })
     });
     let interrupt_span = fields.span_of("interrupt");
-    let interrupt = parsed(fields, "interrupt", "GPIO0 to GPIO27", |text| {
-        digits(text.strip_prefix("GPIO")?).filter(|n| *n <= 27)
-    });
-    let debounce = fields.optional("debounce_ms");
-    let has_debounce = debounce.is_some();
-    let debounce = fields.integer("debounce_ms", debounce, 0..=1000);
+    let interrupt = parsed(fields, "interrupt", "GPIO0 to GPIO27", gpio);
 
     chip?;
-    let chip = SwitchChip {
+    let chip = Expander {
         i2c_bus: i2c_bus?,
         address: or_default(has_address, address, 0x20)?,
         interrupt: interrupt?,
     };
-    check_interrupt(fields, chip, interrupt_span?, chips);
-    Some(Input::Switch {
-        chip,
-        pin: pin?,
-        debounce_ms: or_default(has_debounce, debounce, 10)?,
-    })
+    match chip.i2c_bus {
+        0 => wires.buses.push((vec![0, 1], "the I2C bus")),
+        1 => wires.buses.push((vec![2, 3], "the I2C bus")),
+        // Its pins depend on the Pi and on its settings.
+        _ => {}
+    }
+    check_interrupt(fields, chip, interrupt_span?, wires);
+    let (span, pins) = pins?;
+    for pin in pins {
+        wires.connect(fields, Place::on(chip, pin), key, &span);
+    }
+    Some(Pins::Expander(chip, pins))
+}
+
+/// A string, or a list of `N` strings if there are several, with its place in
+/// the file.
+fn pin_names<T: Copy, const N: usize>(
+    fields: &mut Fields,
+    key: &str,
+    expected: &str,
+    parse: impl Fn(&str) -> Option<T>,
+) -> Option<(Range<usize>, [T; N])> {
+    let value = fields.required(key)?;
+    let span = value.span();
+    let names = match value.into_inner() {
+        Value::Array(names) if N > 1 => names,
+        Value::String(name) if N == 1 => vec![Value::String(name)],
+        _ => Vec::new(),
+    };
+    let names: Option<Vec<&str>> = names.iter().map(Value::as_str).collect();
+    let Some(names) = names.filter(|names| names.len() == N) else {
+        let reason = if N == 1 {
+            format!("`{key}` must be {expected}")
+        } else {
+            format!("`{key}` must be a list of {N} pins, from {expected}")
+        };
+        fields.error(span, reason);
+        return None;
+    };
+    let pins: Option<Vec<T>> = names.into_iter().map(parse).collect();
+    let Some(pins) = pins else {
+        fields.error(span, format!("`{key}` must be {expected}"));
+        return None;
+    };
+    Some((span, pins.try_into().ok()?))
+}
+
+fn gpio(text: &str) -> Option<u8> {
+    digits(text.strip_prefix("GPIO")?).filter(|number| *number <= 27)
+}
+
+/// Serial ports on GPIO14 and GPIO15. The place of the others depends on the
+/// Pi.
+const HEADER_PORTS: [&str; 2] = ["ttyAMA0", "ttyS0"];
+
+/// The GPIOs of an SPI bus. None for those whose place depends on the Pi.
+fn spi_pins(bus: SpiBus) -> Vec<u8> {
+    match bus.bus {
+        // The driver takes both chip selects.
+        0 => (7..=11).collect(),
+        1 => {
+            // The chip selects 0, 1 and 2, up to this one.
+            let selects = [18, 17, 16].into_iter();
+            let selects = selects.take(usize::from(bus.chip_select) + 1);
+            selects.chain([19, 20, 21]).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// What is wired, to find what is used twice.
+#[derive(Default)]
+struct Wires {
+    expanders: Vec<Expander>,
+    pins: Vec<Wire>,
+    /// The GPIOs that the buses and the serial port take.
+    buses: Vec<(Vec<u8>, &'static str)>,
+}
+
+struct Wire {
+    place: Place,
+    /// Such as "input `button`".
+    owner: String,
+    key: &'static str,
+    span: Range<usize>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Gpio(u8),
+    Expander {
+        i2c_bus: u8,
+        address: u8,
+        pin: ExpanderPin,
+    },
+}
+
+impl Place {
+    const fn on(chip: Expander, pin: ExpanderPin) -> Self {
+        Self::Expander {
+            i2c_bus: chip.i2c_bus,
+            address: chip.address,
+            pin,
+        }
+    }
+}
+
+impl fmt::Display for Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Gpio(number) => write!(f, "GPIO{number}"),
+            Self::Expander { pin, .. } => {
+                let bank = match pin.bank {
+                    Bank::A => 'A',
+                    Bank::B => 'B',
+                };
+                write!(f, "GP{bank}{}", pin.number)
+            }
+        }
+    }
+}
+
+impl Wires {
+    fn connect(&mut self, fields: &Fields, place: Place, key: &'static str, span: &Range<usize>) {
+        self.pins.push(Wire {
+            place,
+            owner: fields.owner().into(),
+            key,
+            span: span.clone(),
+        });
+    }
+
+    /// Once everything is known, since a bus may come later in the file.
+    fn check(&self, problems: &mut Problems) {
+        for (i, wire) in self.pins.iter().enumerate() {
+            let same = self.pins[..i]
+                .iter()
+                .find(|other| other.place == wire.place);
+            let bus = self
+                .buses
+                .iter()
+                .find(|(pins, _)| matches!(wire.place, Place::Gpio(n) if pins.contains(&n)));
+            let user = match (same, bus) {
+                (Some(other), _) => other.owner.as_str(),
+                (None, Some((_, bus))) => bus,
+                (None, None) => continue,
+            };
+            let Wire {
+                place, owner, key, ..
+            } = wire;
+            let reason = format!("{owner}: `{key}`: {place} is already used by {user}");
+            problems.add(wire.span.clone(), reason);
+        }
+    }
 }
 
 /// A chip has one INTA wire, and that wire belongs to one chip.
-fn check_interrupt(
-    fields: &mut Fields,
-    chip: SwitchChip,
-    span: Range<usize>,
-    chips: &mut Vec<SwitchChip>,
-) {
-    for known in chips.iter() {
+fn check_interrupt(fields: &mut Fields, chip: Expander, span: Range<usize>, wires: &mut Wires) {
+    for known in &wires.expanders {
         let same_chip = (known.i2c_bus, known.address) == (chip.i2c_bus, chip.address);
         let same_interrupt = known.interrupt == chip.interrupt;
         if same_chip && !same_interrupt {
             let reason = format!(
-                "`interrupt` must be GPIO{}, as for the other switches of this chip",
+                "`interrupt` must be GPIO{}, as for the other inputs of this chip",
                 known.interrupt
             );
             return fields.error(span, reason);
@@ -767,7 +988,10 @@ fn check_interrupt(
             return fields.error(span, reason);
         }
     }
-    chips.push(chip);
+    if !wires.expanders.contains(&chip) {
+        wires.expanders.push(chip);
+        wires.connect(fields, Place::Gpio(chip.interrupt), "interrupt", &span);
+    }
 }
 
 fn chip(fields: &mut Fields, expected: &str) -> Option<()> {

@@ -17,6 +17,9 @@ pub enum Event {
     Adc(PortId, u16),
     /// A switch changed: whether it is closed.
     Switch(PortId, bool),
+    /// An encoder wired to the Pi turned by this many clicks, positive to the
+    /// right.
+    Turn(PortId, i16),
     Unplugged(PortId),
     OutputConnected(PortId, Box<dyn Sink>),
     OutputDisconnected(PortId),
@@ -32,6 +35,8 @@ pub enum Log {
     Read(PortId, u16),
     /// A switch closed or opened, bounces included.
     Switched(PortId, bool),
+    /// An encoder wired to the Pi turned.
+    Turned(PortId, i16),
     Sent(PortId, Message),
     /// A control with `pickup` does not send anything yet.
     Waiting(Waiting),
@@ -167,6 +172,7 @@ impl Engine {
             Event::Midi(input, message) => Some(Log::Received(*input, message.clone())),
             Event::Adc(input, raw) => Some(Log::Read(*input, *raw)),
             Event::Switch(input, closed) => Some(Log::Switched(*input, *closed)),
+            Event::Turn(input, clicks) => Some(Log::Turned(*input, *clicks)),
             _ => None,
         };
         if let Some(entry) = entry {
@@ -189,6 +195,7 @@ impl Engine {
             Event::Midi(input, message) => router.handle(input, &message, send),
             Event::Adc(input, raw) => router.adc(input, raw, send),
             Event::Switch(input, closed) => router.switch(input, closed, now, send),
+            Event::Turn(input, clicks) => router.turn(input, clicks, send),
             Event::Unplugged(input) => router.unplug(input, send),
             Event::Panic => router.panic(send),
             Event::Stop => {

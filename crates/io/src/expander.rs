@@ -1,11 +1,7 @@
-//! Switches on an MCP23017: its registers through `i2c-dev`, its INTA wire
-//! through a `gpiochip`.
+//! Switches and encoders on an MCP23017: its registers, through `i2c-dev`.
 
 use std::io;
-use std::time::Duration;
 
-use gpiocdev::Request;
-use gpiocdev::line::{Bias, EdgeDetection, Value};
 use i2cdev::core::I2CDevice;
 use i2cdev::linux::LinuxI2CDevice;
 
@@ -32,21 +28,6 @@ pub trait Registers: Send {
     /// # Errors
     /// Fails if the bus does.
     fn write(&mut self, register: u8, value: u8) -> io::Result<()>;
-}
-
-/// The INTA wire of one chip.
-pub trait Interrupt: Send {
-    /// Waits until the wire falls, or until `timeout`.
-    ///
-    /// # Errors
-    /// Fails if the GPIO does.
-    fn wait(&mut self, timeout: Duration) -> io::Result<()>;
-
-    /// Whether the wire is still low.
-    ///
-    /// # Errors
-    /// Fails if the GPIO does.
-    fn pending(&mut self) -> io::Result<bool>;
 }
 
 /// Makes pins 0 to 6 of both ports inputs with pull-ups, which raise INTA when
@@ -99,55 +80,6 @@ pub fn open(bus: u8, address: u8) -> Result<LinuxI2CDevice, String> {
              your user is in the `i2c` group"
         )
     })
-}
-
-/// A Pi header GPIO.
-pub struct Gpio {
-    request: Request,
-    offset: u32,
-}
-
-/// Watches `GPIO<number>` of the Pi header, whichever chip carries it.
-///
-/// # Errors
-/// Fails, with a message for the user, if the GPIO cannot be used.
-pub fn open_interrupt(number: u8) -> Result<Gpio, String> {
-    let name = format!("GPIO{number}");
-    let line = gpiocdev::find_named_line(&name).ok_or_else(|| {
-        format!("cannot find {name}: check that your user is in the `gpio` group")
-    })?;
-    let offset = line.info.offset;
-    let request = Request::builder()
-        .on_chip(line.chip)
-        .with_consumer("midiweaver")
-        .with_line(offset)
-        .as_input()
-        .with_bias(Bias::PullUp)
-        .with_edge_detection(EdgeDetection::FallingEdge)
-        .request()
-        .map_err(|error| format!("cannot use {name}: {error}"))?;
-    Ok(Gpio { request, offset })
-}
-
-impl Interrupt for Gpio {
-    fn wait(&mut self, timeout: Duration) -> io::Result<()> {
-        let mut timeout = timeout;
-        // Every queued edge is taken: the chip is read once for all of them.
-        while self
-            .request
-            .wait_edge_event(timeout)
-            .map_err(io::Error::other)?
-        {
-            self.request.read_edge_event().map_err(io::Error::other)?;
-            timeout = Duration::ZERO;
-        }
-        Ok(())
-    }
-
-    fn pending(&mut self) -> io::Result<bool> {
-        let level = self.request.value(self.offset).map_err(io::Error::other)?;
-        Ok(level == Value::Inactive)
-    }
 }
 
 #[cfg(test)]

@@ -118,7 +118,10 @@ impl<B: Backend> Devices<B> {
                     false,
                     midi(wanted, usb),
                 )),
-                Input::Control { .. } | Input::Adc { .. } | Input::Switch { .. } => None,
+                Input::Control { .. }
+                | Input::Adc { .. }
+                | Input::Switch { .. }
+                | Input::Encoder { .. } => None,
             });
         Self {
             backend,

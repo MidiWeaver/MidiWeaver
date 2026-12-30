@@ -589,7 +589,7 @@ enum Found {
     Unknown,
     /// `None` when its type is not known, because its definition is wrong.
     Known(Option<PortType>),
-    /// A control message, with the types that `as` accepts.
+    /// A control message or an encoder, with the types that `as` accepts.
     Control(PortType, &'static [Reads]),
     /// A potentiometer declared as a selector.
     AdcSelector,
@@ -626,6 +626,7 @@ fn find_input(sources: Sources, name: &str) -> Found {
                     };
                     Found::Control(kind, allowed)
                 }
+                (Some(Input::Encoder { .. }), Some(kind)) => Found::Control(kind, ENCODER),
                 (_, kind) => Found::Known(kind),
             }
         }

@@ -1,0 +1,12 @@
+# An encoder with its button, wired directly to the Pi.
+[inputs.encoder]
+type = "encoder"
+pins = ["GPIO5", "GPIO6"]           # A (CLK), B (DT); exchange them to reverse it
+
+[inputs.push]
+type = "switch"
+pin = "GPIO13"
+
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"

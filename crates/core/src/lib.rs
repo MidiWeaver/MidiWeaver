@@ -6,6 +6,7 @@ pub mod config;
 pub mod midi;
 mod node;
 mod notes;
+pub mod quadrature;
 pub mod router;
 mod switch;
 pub mod value;

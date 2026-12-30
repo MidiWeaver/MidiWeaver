@@ -4,7 +4,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use midiweaver_core::config::{self, Bank, Input, Output, Reads, SpiBus, SwitchChip};
+use midiweaver_core::config::{
+    self, Bank, Expander, ExpanderPin, Input, Output, Pins, Reads, SpiBus,
+};
 
 const HARDWARE: &str = r#"[inputs.keys]
 type = "midi"
@@ -132,14 +134,13 @@ fn reads_values_and_defaults() {
         }
     );
     let Input::Switch {
-        chip,
-        pin,
+        pins: Pins::Expander(chip, [pin]),
         debounce_ms,
     } = &config.hardware.inputs["button"]
     else {
         panic!("button should be a switch");
     };
-    let expected = SwitchChip {
+    let expected = Expander {
         i2c_bus: 1,
         address: 0x20,
         interrupt: 17,
@@ -172,7 +173,7 @@ fn hardware_mistakes() {
         (
             "\"adc\"",
             "\"pot\"",
-            "5: input `pot`: unknown type `pot` (expected midi, adc, switch, cc, note, pitchbend, aftertouch or program)",
+            "5: input `pot`: unknown type `pot` (expected midi, adc, switch, encoder, cc, note, pitchbend, aftertouch or program)",
         ),
         (
             "channel = 7",
@@ -477,7 +478,7 @@ fn interrupt_belongs_to_one_chip() {
         (
             "0x20",
             "GPIO27",
-            "hardware.toml:24: input `other`: `interrupt` must be GPIO17, as for the other switches of this chip",
+            "hardware.toml:24: input `other`: `interrupt` must be GPIO17, as for the other inputs of this chip",
         ),
         (
             "0x21",
@@ -491,6 +492,150 @@ fn interrupt_belongs_to_one_chip() {
         let name = format!("chip_{address}_{interrupt}");
         assert_eq!(errors(&name, &hardware, ROUTE, "").join("\n"), expected);
     }
+}
+
+#[test]
+fn wired_encoders_and_switches() {
+    let hardware = format!(
+        "{HARDWARE}[inputs.a]\ntype = \"encoder\"\npins = [\"GPIO5\", \"GPIO6\"]\n\
+         [inputs.b]\ntype = \"encoder\"\nchip = \"mcp23017\"\nbus = \"i2c-1\"\naddress = 0x21\n\
+         pins = [\"GPB1\", \"GPA0\"]\ninterrupt = \"GPIO27\"\nclicks_per_pulse = 2\nas = \"bipolar\"\nsteps = 30\n\
+         [inputs.c]\ntype = \"switch\"\npin = \"GPIO13\"\ndebounce_ms = 5\n"
+    );
+    let config = config::load(&write("wired", &hardware, ROUTE, "")).unwrap();
+    let inputs = &config.hardware.inputs;
+    assert_eq!(
+        inputs["a"],
+        Input::Encoder {
+            pins: Pins::Pi([5, 6]),
+            clicks_per_pulse: 1,
+            reads: Reads::Unipolar,
+            steps: 64,
+        }
+    );
+    let chip = Expander {
+        i2c_bus: 1,
+        address: 0x21,
+        interrupt: 27,
+    };
+    let pin = |bank, number| ExpanderPin { bank, number };
+    assert_eq!(
+        inputs["b"],
+        Input::Encoder {
+            pins: Pins::Expander(chip, [pin(Bank::B, 1), pin(Bank::A, 0)]),
+            clicks_per_pulse: 2,
+            reads: Reads::Bipolar,
+            steps: 30,
+        }
+    );
+    assert_eq!(
+        inputs["c"],
+        Input::Switch {
+            pins: Pins::Pi([13]),
+            debounce_ms: 5,
+        }
+    );
+}
+
+#[test]
+fn wiring_mistakes() {
+    let encoder = |keys: &str| format!("type = \"encoder\"\n{keys}\n");
+    let switch = |keys: &str| format!("type = \"switch\"\n{keys}\n");
+    let expander = "chip = \"mcp23017\"\nbus = \"i2c-1\"\naddress = 0x21\ninterrupt = \"GPIO27\"\n";
+    let on_chip = |keys: &str| format!("{expander}{keys}");
+    let expected = "GPIO2 to GPIO27, or for an MCP23017 add `chip = \"mcp23017\"`";
+    let cases = [
+        (encoder(""), "missing key `pins`".into()),
+        (switch(""), "missing key `pin`".into()),
+        (
+            encoder("pins = \"GPIO5\""),
+            format!("`pins` must be a list of 2 pins, from {expected}"),
+        ),
+        (
+            encoder("pins = [\"GPIO5\"]"),
+            format!("`pins` must be a list of 2 pins, from {expected}"),
+        ),
+        (
+            encoder("pins = [\"GPA0\", \"GPA1\"]"),
+            format!("`pins` must be {expected}"),
+        ),
+        (switch("pin = 5"), format!("`pin` must be {expected}")),
+        // Reserved for the identification of the boards on the header.
+        (
+            switch("pin = \"GPIO1\""),
+            format!("`pin` must be {expected}"),
+        ),
+        (
+            encoder(&on_chip("pins = [\"GPA0\", \"GPA7\"]")),
+            "`pins` must be GPA0 to GPA6 or GPB0 to GPB6".into(),
+        ),
+        (
+            switch("bus = \"i2c-1\"\npin = \"GPA0\"\ninterrupt = \"GPIO17\""),
+            "missing key `chip`".into(),
+        ),
+        (
+            encoder("pins = [\"GPIO5\", \"GPIO6\"]\nclicks_per_pulse = 3"),
+            "`clicks_per_pulse` must be 1, 2 or 4".into(),
+        ),
+        (
+            encoder("pins = [\"GPIO5\", \"GPIO6\"]\nas = \"on_off\""),
+            "`as` must be unipolar or bipolar or selector".into(),
+        ),
+        (
+            encoder("pins = [\"GPIO5\", \"GPIO6\"]\nas = \"selector\"\nsteps = 5"),
+            "`steps` is not for a selector: one click is one position".into(),
+        ),
+        (
+            encoder("pins = [\"GPIO5\", \"GPIO6\"]\npickup = true"),
+            "unknown key `pickup`".into(),
+        ),
+        // Used twice.
+        (
+            encoder("pins = [\"GPIO5\", \"GPIO5\"]"),
+            "`pins`: GPIO5 is already used by input `new`".into(),
+        ),
+        (
+            switch("pin = \"GPIO17\""),
+            "`pin`: GPIO17 is already used by input `button`".into(),
+        ),
+        (
+            switch("pin = \"GPIO9\""),
+            "`pin`: GPIO9 is already used by the SPI bus".into(),
+        ),
+        (
+            encoder("pins = [\"GPIO5\", \"GPIO3\"]"),
+            "`pins`: GPIO3 is already used by the I2C bus".into(),
+        ),
+        (
+            switch("pin = \"GPIO15\""),
+            "`pin`: GPIO15 is already used by the MIDI DIN output".into(),
+        ),
+        (
+            switch("chip = \"mcp23017\"\nbus = \"i2c-1\"\npin = \"GPB6\"\ninterrupt = \"GPIO17\""),
+            "`pin`: GPB6 is already used by input `button`".into(),
+        ),
+    ];
+    for (i, (definition, expected)) in cases.into_iter().enumerate() {
+        let hardware =
+            format!("{HARDWARE}[outputs.din]\ntype = \"midi_din\"\n[inputs.new]\n{definition}");
+        let dir = write(&format!("wiring_{i}"), &hardware, ROUTE, "");
+        let errors = config::load(&dir).unwrap_err();
+        let reasons: Vec<_> = errors.iter().map(|error| error.reason.as_str()).collect();
+        assert_eq!(reasons, [format!("input `new`: {expected}")]);
+    }
+    // The same pin of another chip is free, and the bus may come later.
+    let other = format!(
+        "{HARDWARE}[inputs.new]\n{}",
+        switch(&on_chip("pin = \"GPB6\""))
+    );
+    assert!(config::load(&write("wiring_other", &other, ROUTE, "")).is_ok());
+    let later = "[inputs]\na = { type = \"switch\", pin = \"GPIO18\" }\n\
+        b = { type = \"adc\", chip = \"mcp3008\", bus = \"spi1.0\", channel = 0 }\n";
+    let errors = config::load_hardware(&write("wiring_later", later, "", "")).unwrap_err();
+    assert_eq!(
+        errors[0].reason,
+        "input `a`: `pin`: GPIO18 is already used by the SPI bus"
+    );
 }
 
 #[test]

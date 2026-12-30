@@ -1,0 +1,25 @@
+# `turn` is a number of clicks, positive to the right. 64 clicks go from one
+# end to the other, from the value of the settings.
+config = "examples/14-wired-encoder"
+events = [
+  { at = "0ms", to = "synth", connect = true },
+  { at = "10ms", from = "encoder", turn = 1 },
+  { at = "20ms", from = "encoder", turn = 1 },
+  { at = "30ms", from = "push", switch = 1 },
+  { at = "40ms", from = "encoder", turn = -1 },
+  { at = "50ms", from = "push", switch = 0 },
+  # Beyond the end, then back.
+  { at = "60ms", from = "encoder", turn = 60 },
+  { at = "70ms", from = "encoder", turn = 1 },
+  { at = "80ms", from = "encoder", turn = -1 },
+]
+expect = [
+  { at = "0ms", to = "synth", cc = [1, 74, 38] },
+  { at = "10ms", to = "synth", cc = [1, 74, 40] },
+  { at = "20ms", to = "synth", cc = [1, 74, 42] },
+  { at = "30ms", to = "synth", note_on = [10, 36, 100] },
+  { at = "40ms", to = "synth", cc = [1, 74, 40] },
+  { at = "50ms", to = "synth", note_off = [10, 36, 0] },
+  { at = "60ms", to = "synth", cc = [1, 74, 127] },
+  { at = "80ms", to = "synth", cc = [1, 74, 125] },
+]

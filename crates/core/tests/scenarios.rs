@@ -25,6 +25,7 @@ enum Action {
     Receive(String, Message),
     Adc(String, u16),
     Switch(String, bool),
+    Turn(String, i16),
     Unplug(String),
     Connect(String),
     Panic,
@@ -78,6 +79,12 @@ fn input_event(mut table: Table) -> (u64, Action) {
         };
         let at = time(&mut table);
         return (at, Action::Switch(text(&mut table, "from"), closed));
+    }
+    if let Some(value) = table.remove("turn") {
+        let clicks = value.as_integer().and_then(|n| i16::try_from(n).ok());
+        let at = time(&mut table);
+        let clicks = clicks.expect("turn is a number of clicks");
+        return (at, Action::Turn(text(&mut table, "from"), clicks));
     }
     let (at, port, message) = event(table, "from");
     (at, Action::Receive(port, message))
@@ -182,6 +189,7 @@ fn run(name: &str) {
             Action::Receive(from, message) => router.handle(port(&from), &message, send),
             Action::Adc(from, raw) => router.adc(port(&from), raw, send),
             Action::Switch(from, closed) => router.switch(port(&from), closed, now, send),
+            Action::Turn(from, clicks) => router.turn(port(&from), clicks, send),
             Action::Unplug(from) => router.unplug(port(&from), send),
             Action::Connect(to) => {
                 router.connected(router.output(&to).expect("unknown output"), send);
@@ -275,4 +283,9 @@ fn pickup() {
 #[test]
 fn encoders() {
     run("encoders.toml");
+}
+
+#[test]
+fn wired_encoder() {
+    run("wired_encoder.toml");
 }
