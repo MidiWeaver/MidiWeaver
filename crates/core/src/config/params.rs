@@ -6,7 +6,7 @@ use std::time::Duration;
 use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable, table};
-use super::node::{OCTAVES, ORDERS, Order, Setting, Slot};
+use super::node::{HITS, OCTAVES, OFFSET, ORDERS, Order, STEPS, Setting, Slot};
 use super::patch::PortType;
 use crate::value::{self, Time, TypeSet, ValueType};
 
@@ -28,6 +28,9 @@ pub(super) enum Kind {
     /// Only a node takes them: a parameter gives them with a selector.
     Order,
     Octaves,
+    Hits,
+    Steps,
+    Offset,
 }
 
 impl Kind {
@@ -59,6 +62,9 @@ impl Kind {
             Self::Duration => "duration",
             Self::Order => "a selector of orders",
             Self::Octaves => "a selector of numbers from 1 to 4",
+            Self::Hits => "a selector of numbers from 0 to 32",
+            Self::Steps => "a selector of numbers from 1 to 32",
+            Self::Offset => "a selector of numbers from 0 to 31",
         }
     }
 
@@ -76,6 +82,9 @@ impl Kind {
             Self::Duration => DURATION,
             Self::Order => ORDERS,
             Self::Octaves => "an integer from 1 to 4",
+            Self::Hits => "an integer from 0 to 32",
+            Self::Steps => "an integer from 1 to 32",
+            Self::Offset => "an integer from 0 to 31",
         }
     }
 
@@ -102,6 +111,9 @@ impl Kind {
             Self::Duration => duration(value).is_ok(),
             Self::Order => Order::parse(value).is_some(),
             Self::Octaves => integer(value, *OCTAVES.start(), *OCTAVES.end()),
+            Self::Hits => integer(value, *HITS.start(), *HITS.end()),
+            Self::Steps => integer(value, *STEPS.start(), *STEPS.end()),
+            Self::Offset => integer(value, *OFFSET.start(), *OFFSET.end()),
         }
     }
 
@@ -119,6 +131,9 @@ impl Kind {
             Slot::Time | Slot::Step => Self::Duration,
             Slot::Order => Self::Order,
             Slot::Octaves => Self::Octaves,
+            Slot::Hits => Self::Hits,
+            Slot::Steps => Self::Steps,
+            Slot::Offset => Self::Offset,
         }
     }
 
@@ -133,7 +148,13 @@ impl Kind {
             Self::Bipolar => signed_unit(value).map(Setting::Number),
             Self::OnOff => value.as_bool().map(Setting::OnOff),
             Self::Number => number(value).map(Setting::Number),
-            Self::Channel | Self::Note | Self::Cc | Self::Octaves => {
+            Self::Channel
+            | Self::Note
+            | Self::Cc
+            | Self::Octaves
+            | Self::Hits
+            | Self::Steps
+            | Self::Offset => {
                 let id = value.as_integer()?.try_into().ok()?;
                 Some(Setting::Id(id))
             }

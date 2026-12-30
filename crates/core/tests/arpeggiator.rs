@@ -852,6 +852,109 @@ fn swing_follows_the_clock() {
     assert_eq!(rig.starts(), [(825, 60), (900, 60), (1125, 60), (1200, 60)]);
 }
 
+#[test]
+fn a_rhythm_leaves_steps_silent() {
+    for (keys, expected) in [
+        ("hits = 3, steps = 8", vec![0, 300, 600, 800, 1100]),
+        ("hits = 3, steps = 8, offset = 1", vec![100, 400, 700, 900]),
+        ("hits = 2, steps = 2", (0..12).map(|i| i * 100).collect()),
+        ("hits = 0, steps = 8", vec![]),
+    ] {
+        let nodes = format!("{{ node = \"arpeggiator\", step = \"100ms\", gate = 1, {keys} }}");
+        let mut rig = Rig::new(&format!("rhythm_{}", expected.len()), ROUTE, &patch(&nodes));
+        rig.on(60).on(64).on(67).at(1150).off(60).off(64).off(67);
+        rig.at(3000);
+        let notes = rig.notes();
+        let starts: Vec<_> = notes.iter().filter(|(.., v)| v.is_some()).collect();
+        let times: Vec<_> = starts.iter().map(|(at, ..)| *at).collect();
+        assert_eq!(times, expected, "{keys}");
+        // A silence does not skip a note.
+        let sequence = [60, 64, 67].into_iter().cycle();
+        assert!(
+            starts
+                .iter()
+                .map(|(_, note, _)| *note)
+                .eq(sequence.take(starts.len()))
+        );
+        // `gate` is a part of one step, whatever comes after.
+        let ends = notes
+            .iter()
+            .filter(|(.., v)| v.is_none())
+            .map(|(at, ..)| *at);
+        assert!(ends.eq(times.iter().map(|at| at + 100)), "{keys}");
+        assert_eq!(rig.router.next_deadline(), None);
+    }
+}
+
+/// The cycle is counted from Start, whenever the keys are pressed.
+#[test]
+fn a_rhythm_follows_the_clock() {
+    let nodes = r#"{ node = "arpeggiator", step = "1/16", hits = 3, steps = 8 }"#;
+    let setup = format!("{FOLLOWED}{ROUTE}");
+    let mut rig = Rig::new("rhythm_clock", &setup, &patch(nodes));
+    // A step is 6 ticks of 25 ms.
+    rig.real_time(RealTime::Start).ticks(8);
+    rig.on(60).ticks(42);
+    assert_eq!(rig.starts(), [(450, 60), (900, 60), (1200, 60)]);
+    // It goes on alone from the same place.
+    rig.real_time(RealTime::Stop).at(2500);
+    assert_eq!(rig.starts(), [(1650, 60), (2100, 60), (2400, 60)]);
+}
+
+/// Swing moves the same steps, silent or not.
+#[test]
+fn a_rhythm_can_swing() {
+    let nodes = r#"{ node = "arpeggiator", step = "100ms", swing = 1, hits = 2, steps = 5 }"#;
+    let mut rig = Rig::new("rhythm_swing", ROUTE, &patch(nodes));
+    rig.on(60).at(1550);
+    // Steps 0, 2, 5, 7, 10, 12 and 15.
+    let starts = rig.starts();
+    let times: Vec<_> = starts.iter().map(|(at, _)| *at).collect();
+    assert_eq!(times, [0, 200, 550, 750, 1000, 1200, 1550]);
+}
+
+#[test]
+fn a_rhythm_changes_while_playing() {
+    let (setup, patch) = live(
+        r#"{ type = "selector", options = [1, 2, 4, 32], default = 0 }"#,
+        "choice",
+        r#"{ node = "arpeggiator", step = "100ms", hits = "$x", steps = 4 }"#,
+    );
+    let mut rig = Rig::new("rhythm_live", &setup, &patch);
+    let mut times = |number, end| {
+        let program = Message::ProgramChange { channel: 1, number };
+        rig.message("desk", &program).on(60).at(end);
+        rig.starts().iter().map(|(at, _)| *at).collect::<Vec<_>>()
+    };
+    assert_eq!(times(0, 750), [0, 400]);
+    assert_eq!(times(1, 1150), [800, 1000]);
+    assert_eq!(times(2, 1550), [1200, 1300, 1400, 1500]);
+    // More hits than steps: all of them play.
+    assert_eq!(times(3, 1950), [1600, 1700, 1800, 1900]);
+}
+
+/// The whole chord on a rhythm, and the next chord does not move it.
+#[test]
+fn a_rhythm_goes_with_chords_and_hold() {
+    let nodes = r#"{ node = "chord", intervals = [0, 7] }, { node = "arpeggiator", step = "100ms", order = "chord", hold = true, hits = 3, steps = 8 }"#;
+    let mut rig = Rig::new("rhythm_hold", ROUTE, &patch(nodes));
+    rig.on(60).off(60).at(350).on(62).off(62).at(850);
+    let expected = [
+        (0, 60),
+        (300, 60),
+        (300, 67),
+        (600, 62),
+        (600, 69),
+        (800, 62),
+        (800, 69),
+    ];
+    let mut starts = rig.starts();
+    starts.sort_unstable();
+    // The first step may come before the rest of the chord.
+    starts.retain(|start| *start != (0, 67));
+    assert_eq!(starts, expected);
+}
+
 const HOLD: &str = r#"{ node = "arpeggiator", step = "100ms", hold = true }"#;
 
 #[test]
@@ -1032,6 +1135,34 @@ fn mistakes() {
             r#"node = "arpeggiator", step = "1s", hold = 1"#,
             "`hold` must be true or false",
         ),
+        (
+            r#"node = "arpeggiator", step = "1s", hits = 3"#,
+            "missing key `steps`",
+        ),
+        (
+            r#"node = "arpeggiator", step = "1s", steps = 8"#,
+            "missing key `hits`",
+        ),
+        (
+            r#"node = "arpeggiator", step = "1s", offset = 1"#,
+            "missing key `hits`",
+        ),
+        (
+            r#"node = "arpeggiator", step = "1s", hits = 9, steps = 8"#,
+            "`hits` cannot be more than `steps`",
+        ),
+        (
+            r#"node = "arpeggiator", step = "1s", hits = 3, steps = 33"#,
+            "`steps` must be an integer from 1 to 32",
+        ),
+        (
+            r#"node = "arpeggiator", step = "1s", hits = 3, steps = 8, offset = -1"#,
+            "`offset` must be an integer from 0 to 31",
+        ),
+        (
+            r#"node = "arpeggiator", step = "1s", hits = "$bad", steps = 8"#,
+            "`hits` expects a selector of numbers from 0 to 32, which `$bad` (selector) does not give",
+        ),
         (r#"node = "arpeggiator", step = "1/8""#, "they need a tempo, in `[clock]`"),
         (
             r#"node = "arpeggiator", step = "1s", order = "$bad""#,
@@ -1103,6 +1234,9 @@ order = { type = "selector", options = ["up", "down", "up_down", "up_down_twice"
 octaves = { type = "selector", options = [1, 2, 3, 4, 1, 2, 3], default = 0 }
 gate = { type = "unipolar", default = 0.5 }
 hold = { type = "on_off", default = false }
+hits = { type = "selector", options = [0, 1, 3, 5, 2, 8, 7], default = 5 }
+steps = { type = "selector", options = [8, 1, 4, 8, 5, 8, 3], default = 5 }
+offset = { type = "selector", options = [0, 0, 1, 2, 3, 0, 31], default = 5 }
 [[flows]]
 from = "in"
 through = [
@@ -1112,10 +1246,10 @@ through = [
 to = "out"
 [[flows]]
 from = "in"
-through = [{ node = "arpeggiator", step = "$step", order = "$order", gate = "$gate", swing = "$gate", hold = "$hold" }]
+through = [{ node = "arpeggiator", step = "$step", order = "$order", gate = "$gate", swing = "$gate", hold = "$hold", hits = "$hits", steps = "$steps", offset = "$offset" }]
 to = "out"
 "#;
-    let params = "params = { step = \"choice\", order = \"choice\", octaves = \"choice\", gate = \"knob\", hold = \"latch\" }\nto =";
+    let params = "params = { step = \"choice\", order = \"choice\", octaves = \"choice\", hits = \"choice\", steps = \"choice\", offset = \"choice\", gate = \"knob\", hold = \"latch\" }\nto =";
     let setup = format!("{FOLLOWED}{}", scenes("test"))
         .replace("\"keys\"", "[\"keys\", \"pads\"]")
         .replace("to =", params);
