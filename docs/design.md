@@ -70,7 +70,7 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
 - CV and gate inputs. A gate is an `on_off`, a CV a `unipolar` or a `bipolar`. The voltages of modular systems must be brought within what the Pi accepts.
 - Lua scripts, and a script node.
 - Feedback on LEDs, the Raspberry Pi Sense HAT or an LCD (a "monitor" device). The engine publishes its events outside the real-time path so that such a device can subscribe to them.
-- MPE and NRPN.
+- [MPE](#mpe), and NRPN.
 - Optional Active Sensing per output (`active_sensing = true`, off by default), so that a synthesizer silences itself if the Pi or the cable fails. Deferred until the engine's timing has been measured on a Pi.
 - Patch sharing, for the files of `patches/`: folder, zip import/export, GitHub.
 - A printed circuit board in `hardware/`, once the wiring is validated on a Pi. KiCad schematics, one per component, are there from v0 on. Hardware sources are licensed under CERN-OHL-S-2.0.
@@ -126,6 +126,38 @@ From a comparison with Bitwig, Ableton Live, mididings and Midihub (December 202
 | `release_velocity` | changes the velocity of the note offs. It waits for a real need |
 
 **No new node is needed** to repeat a held note (`arpeggiator` with `order = "chord"`), to fade from one sound to another (`curve`), for a tremolo (`lfo`) or for a fixed velocity (`velocity`). Very particular effects are for Lua scripts.
+
+## MPE
+With MPE, each note has its own channel, and so its own pitch bend, pressure and slide (CC 74). One more channel, the *manager*, carries what all the notes share, such as the pedal. A channel is then a note, and no longer an instrument. This is a direction, not a specification: nothing is written or tested, and the syntax is to be designed.
+
+**What should already work**, from reading the code: messages go through a flow unchanged and in order as long as no node changes the channel, held notes are counted by channel and note, and `transpose`, `scale`, `velocity` and `chord` keep the channel.
+
+**What does not:**
+
+| Case | Problem |
+|---|---|
+| two sources merged, on an output or in a `midi` signal | two notes can get the same channel, and the bend of one moves the other |
+| `set_channel` | every expression ends up on one channel |
+| `split`, `filter` | the note is dropped, but not its bend nor its pressure |
+| controls of `hardware.toml` | they read one channel, so not the slide of any note |
+| `to_cc`, `to_pitchbend` | a value does not know which note it comes from |
+| range of the bend | 48 semitones each way by default for a note, often 2 on an ordinary synthesizer |
+| DIN output | about 1,000 messages per second: a few expressive fingers can fill it |
+
+**How:**
+1. **Devices say that they use MPE** in `hardware.toml`, for inputs and outputs, with the zone, the number of channels and the range of the bend.
+2. **Flows keep today's messages.** The channel identifies the note. `split` and `filter` also drop the expression of the notes that they drop.
+3. **Each MPE output gives the notes their channels.** A new note gets a free one, preferably the one silent for the longest time, and its expression follows it. This expression must leave before the note: the engine keeps the last values of each input channel. A `midi` signal does the same, to merge without collisions.
+4. **An ordinary output** receives everything on one channel, with the bend of the last note, converted to its range.
+5. **When it is plugged in, and when a scene starts**, a synthesizer receives the MPE configuration and the range of the bend.
+
+The engine already records which key started which note, which is what the expression needs to follow. The steps of an `arpeggiator` are the exception: they lose this link, and must keep it.
+
+**What to keep in mind before that:**
+- The value given by a `from_` node should keep the channel of its note, so that `from_aftertouch`, `curve`, `to_cc` works for each note. This holds for the nodes without memory. Calculations with several inputs, `smooth`, parameters and signals that carry a value follow the last note played.
+- `distribute` and the choice of the channels are the same mechanism. It would also serve CV and gate outputs.
+
+**Order:** try a Roli Block straight through, then the inputs, the choice of the channels, and the conversion for ordinary synthesizers.
 
 ## Open questions
 - **14-bit CCs.** MIDI pairs each CC from 0 to 31 with the one 32 numbers higher, which adds 7 bits of precision. Nothing is decided: neither whether to support them, nor how. Many devices use CCs 33 to 63 for other settings, so a pair can never be assumed. In the engine these values are already a single number from 0 to 1, so only the inputs and the outputs would change. The bank, CC 0 and 32, is a separate case that is already handled: it is a number, and needs both parts.
