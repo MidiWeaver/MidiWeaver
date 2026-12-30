@@ -160,7 +160,7 @@ use = "chord"
 to = ["synth", "module"]
 ```
 
-This is not the same as writing two routes. Each route has its own copy of the patch, whereas the devices of a list share one. Nodes without memory give the same result either way, but an arpeggiator would not:
+This is not the same as writing two routes. Each route has its own copy of the patch, whereas the devices of a list share one. Most nodes give the same result either way, but not an [`arpeggiator`](nodes/arpeggiator.md), which remembers the keys that are held:
 
 | | C held on one keyboard, E on the other |
 |---|---|

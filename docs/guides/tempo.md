@@ -1,8 +1,8 @@
 # Follow a tempo
 
-An echo sounds better when it falls on the beat, and a drum machine must play at the same speed as the rest. For this, MidiWeaver has one tempo. It can come from a device or be its own, set durations, and go to other devices.
+An echo sounds better when it falls on the beat, and an [arpeggio](arpeggios.md) too, and a drum machine must play at the same speed as the rest. For this, MidiWeaver has one tempo. It can come from a device or be its own, set durations, and go to other devices.
 
-The example `18-synced-echo` follows a drum machine, and `19-clock` drives one.
+The examples `18-synced-echo` and `20-arpeggiator` follow a drum machine, and `19-clock` drives one.
 
 ## 1. Give the tempo
 In `setup.toml`. There is one tempo for everything:
@@ -74,6 +74,8 @@ Make a list, and let a knob [declared as a selector](live-control.md) choose in 
 [params]
 time = { type = "selector", options = ["1/16", "1/8t", "1/8", "1/8.", "1/4"], default = 2 }
 ```
+
+The `step` of an [`arpeggiator`](../nodes/arpeggiator.md) is written in the same way. While the clock plays, its notes also fall exactly on the steps of the drum machine.
 
 [`to_duration`](../nodes/to_duration.md) does not take note values: between an eighth note and a quarter note, nearly all the positions of the knob would be out of time.
 

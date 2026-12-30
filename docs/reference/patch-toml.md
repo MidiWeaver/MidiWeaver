@@ -62,6 +62,8 @@ The flows of an optional input or output that is not connected are ignored. At l
 | `bank` | 0..16383, or a pair such as `[63, 2]`: see [`to_program`](../nodes/to_program.md#banks) | optional | no, but a `selector` of banks can |
 | `duration` | 0 to 60 s, such as `"300ms"`: see [Durations](#durations) | optional | through a [flow](#flows-that-set-a-parameter) with [`to_duration`](../nodes/to_duration.md); a `selector` of durations can directly |
 
+The `options` of a `selector` are written like the setting that they replace: numbers, lists such as `[0, 4, 7]`, durations such as `"1/8"`, or words such as `"up"` for the `order` of an [`arpeggiator`](../nodes/arpeggiator.md). All of them must be valid there.
+
 Without a `default`, the route must give the value. `on_off` parameters do not exist yet: no node has such a setting.
 
 ### Durations
