@@ -327,6 +327,21 @@ fn each_type_goes_through_a_signal() {
     assert_eq!(rig.cc(7, 0).cc(7, 64).sent(), [bend(-8192), bend(0)]);
 }
 
+#[test]
+fn a_signal_can_choose_a_bank() {
+    let program =
+        r#"{ node = "to_program", channel = 1, bank = { from = "sound", options = [0, 1, 130] } }"#;
+    let flows = [flow("wheel", "", "sound"), flow("wheel", program, "out")];
+    let signals = "sound = { type = \"selector\", positions = 3 }";
+    let mut rig = Rig::new("bank", &route(), &patch(signals, &flows));
+    let program = Message::ProgramChange {
+        channel: 1,
+        number: 2,
+    };
+    // Bank 130 is 1 × 128 + 2.
+    assert_eq!(rig.cc(6, 127).sent(), [cc(0, 1), cc(32, 2), program]);
+}
+
 /// A knob, an envelope and an LFO.
 fn filter() -> String {
     patch(
@@ -538,6 +553,12 @@ fn motions_stop_with_their_scene() {
     rig.sent.clear();
     rig.run(|router, send| router.panic(send));
     assert_eq!(rig.timed(), [(17, 51)]);
+    // The LFO then begins again, unless MidiWeaver stops.
+    assert_eq!(rig.at(18).timed(), [(17, 77)]);
+    rig.press(60).at(19);
+    rig.sent.clear();
+    rig.run(|router, send| router.stop(send));
+    assert_eq!(rig.at(100).timed(), [(19, 51)]);
 }
 
 /// What a button holds through a signal is released with it.
