@@ -22,4 +22,4 @@ The DIN output, the MCP3008 and the MCP23017 are independent: build those you ne
 In the wiring tables, numbers in parentheses are physical pins, of the DIP package or of the Pi header.
 
 ## Not supported yet
-MIDI IN sockets (DIN) wired to the Pi, encoders, screens and LEDs. To receive from a DIN device, use a USB-to-MIDI interface.
+MIDI IN sockets (DIN) and encoders wired to the Pi, screens and LEDs. The encoders of a MIDI controller [work](../guides/encoders.md). To receive from a DIN device, use a USB-to-MIDI interface.

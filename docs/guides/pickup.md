@@ -31,7 +31,7 @@ For instance, the filter is at 38 and the knob at 114. Turn the knob down: nothi
 |---|---|
 | Knob or fader for a volume, a filter, an effect | yes, if you change scenes or send settings |
 | Expression pedal, breath controller, modulation wheel | no: they must act at once |
-| Endless encoder that sends a position, as many controllers have | the same as a knob |
+| Endless encoder that sends a position | the same as a knob; or make it send [movements](encoders.md), which never jump |
 
 It is off by default, because a knob that waits seems broken.
 

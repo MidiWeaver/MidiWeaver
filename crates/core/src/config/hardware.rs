@@ -44,12 +44,75 @@ pub enum Input {
         reads: Reads,
         /// The same as for a potentiometer.
         pickup: bool,
+        /// Only for an encoder that sends its movements.
+        relative: Option<Relative>,
     },
     Switch {
         chip: SwitchChip,
         pin: SwitchPin,
         debounce_ms: u16,
     },
+}
+
+/// How an encoder without a position sends its movements in a CC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Relative {
+    coding: Coding,
+    /// It turns the other way.
+    reversed: bool,
+    /// How many clicks go from one end to the other. 1 for a selector, which
+    /// moves by one position.
+    pub steps: u16,
+}
+
+/// The ways to write a number of clicks and their direction in 7 bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Coding {
+    /// 1 is one click up, 127 one click down.
+    TwosComplement,
+    /// 65 is one click up, 63 one click down.
+    Offset,
+    /// 1 is one click up, 65 one click down.
+    Sign,
+}
+
+impl Coding {
+    fn clicks(self, value: u8) -> i16 {
+        let value = i16::from(value);
+        match self {
+            Self::TwosComplement if value >= 64 => value - 128,
+            Self::TwosComplement => value,
+            Self::Offset => value - 64,
+            Self::Sign if value >= 64 => 64 - value,
+            Self::Sign => value,
+        }
+    }
+}
+
+impl Relative {
+    /// From the values received for one click to the right and one to the left.
+    fn new(right: u8, left: u8, steps: u16) -> Option<Self> {
+        let codings = [Coding::TwosComplement, Coding::Offset, Coding::Sign];
+        codings.into_iter().find_map(|coding| {
+            let reversed = match (coding.clicks(right), coding.clicks(left)) {
+                (1, -1) => false,
+                (-1, 1) => true,
+                _ => return None,
+            };
+            Some(Self {
+                coding,
+                reversed,
+                steps,
+            })
+        })
+    }
+
+    /// The clicks in a value of the CC, positive to the right.
+    #[must_use]
+    pub fn clicks(self, value: u8) -> i16 {
+        let clicks = self.coding.clicks(value);
+        if self.reversed { -clicks } else { clicks }
+    }
 }
 
 /// The messages that can be a control.
@@ -90,6 +153,9 @@ impl ControlMessage {
         }
     }
 }
+
+/// What `as` accepts for an encoder.
+pub(super) const ENCODER: &[Reads] = &[Reads::Unipolar, Reads::Bipolar, Reads::Selector];
 
 /// What the value of a control message means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -472,6 +538,7 @@ fn message(
         message,
         reads,
         pickup: false,
+        relative: None,
     })
 }
 
@@ -479,6 +546,7 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
     let (source, channel) = origin(fields, sources);
     let number = fields.required("cc");
     let number_span = number.as_ref().map(Spanned::span);
+    let pickup_span = fields.span_of("pickup");
     let number = fields.integer("cc", number, 0..=127);
     let message = ControlMessage::Cc(number.unwrap_or(0));
     let reads = reads(fields, message.allowed())?;
@@ -496,7 +564,13 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
             }
         },
     };
+    let relative = relative(fields, reads);
     let pickup = pickup(fields, Some(reads));
+    if let (Some(Some(_)), Some(true)) = (relative, pickup) {
+        let reason = "`pickup` is not for an encoder: it has no position to reach a value with";
+        fields.error(pickup_span?, reason);
+        return None;
+    }
     number?;
     Some(Input::Control {
         source: source?,
@@ -504,6 +578,7 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
         message,
         reads,
         pickup: pickup?,
+        relative: relative?,
     })
 }
 
@@ -543,7 +618,51 @@ fn note(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Op
         message,
         reads,
         pickup: false,
+        relative: None,
     })
+}
+
+/// The keys `right`, `left` and `steps` of an encoder. The outer `None` means
+/// that one is wrong.
+fn relative(fields: &mut Fields, reads: Reads) -> Option<Option<Relative>> {
+    let span = fields.span_of("right").or(fields.span_of("left"));
+    let Some(span) = span else {
+        // `steps` alone is then reported as unknown.
+        return Some(None);
+    };
+    let right = fields.required("right");
+    let right = fields.integer("right", right, 0..=127);
+    let left = fields.required("left");
+    let left = fields.integer("left", left, 0..=127);
+    let steps_span = fields.span_of("steps");
+    let steps = fields.optional("steps");
+    let steps = fields.integer("steps", steps, 1..=1000);
+    if !ENCODER.contains(&reads) {
+        let reason = format!(
+            "an encoder cannot be {}: add `as`, which must be {}",
+            reads.name(),
+            names(ENCODER)
+        );
+        fields.error(span, reason);
+        return None;
+    }
+    let steps = match (reads, steps_span) {
+        (Reads::Selector, Some(span)) => {
+            fields.error(
+                span,
+                "`steps` is not for a selector: one click is one position",
+            );
+            return None;
+        }
+        (Reads::Selector, None) => 1,
+        (_, steps_span) => or_default(steps_span.is_some(), steps, 64)?,
+    };
+    let relative = Relative::new(right?, left?, steps);
+    if relative.is_none() {
+        let reason = "`right` and `left` must be 1 and 127, 65 and 63, or 1 and 65, in either order: turn by one click at a time to see them";
+        fields.error(span, reason);
+    }
+    relative.map(Some)
 }
 
 /// The optional key `pickup`, for an input read as `reads`.
@@ -566,6 +685,11 @@ fn pickup(fields: &mut Fields, reads: Option<Reads>) -> Option<bool> {
     Some(pickup)
 }
 
+fn names(allowed: &[Reads]) -> String {
+    let names: Vec<_> = allowed.iter().map(|reads| reads.name()).collect();
+    names.join(" or ")
+}
+
 /// The optional key `as`. The outer `None` means it is wrong.
 fn reads(fields: &mut Fields, allowed: &[Reads]) -> Option<Option<Reads>> {
     let Some(value) = fields.optional("as") else {
@@ -577,8 +701,7 @@ fn reads(fields: &mut Fields, allowed: &[Reads]) -> Option<Option<Reads>> {
         .copied()
         .find(|reads| reads.name() == text.get_ref());
     if found.is_none() {
-        let names: Vec<_> = allowed.iter().map(|reads| reads.name()).collect();
-        fields.error(text.span(), format!("`as` must be {}", names.join(" or ")));
+        fields.error(text.span(), format!("`as` must be {}", names(allowed)));
     }
     found.map(Some)
 }

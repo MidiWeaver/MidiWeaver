@@ -8,8 +8,9 @@ use toml::{Spanned, Value};
 
 use super::Library;
 use super::fields::{Fields, Problem, Problems, RawTable};
-use super::hardware::{Input, Names, Reads};
+use super::hardware::{ENCODER, Input, Names, Reads};
 use super::node::{Node, Setting, Slot};
+use super::params::number;
 use super::patch::{Instance, Patch, Port, PortType};
 use super::send::{RawSend, Send, send};
 
@@ -87,6 +88,8 @@ pub struct Live {
     pub slot: Slot,
     /// For a selector, what each position gives.
     pub options: Option<Vec<Setting>>,
+    /// The number or position that an encoder starts from.
+    pub start: f64,
 }
 
 /// More positions than this are hard to aim at with a potentiometer, and too
@@ -509,6 +512,7 @@ fn route(
                 node: *node,
                 slot: *slot,
                 options: patch.params[param].options(*slot),
+                start: values.get(param).and_then(number).unwrap_or(0.0),
             })
         });
         let nodes = flow.through.iter().enumerate();
@@ -520,6 +524,7 @@ fn route(
                 node,
                 slot: Slot::With(i),
                 options: n.options(),
+                start: 0.0,
             })
         });
         let live: Vec<Live> = params.chain(operands).collect();
@@ -609,8 +614,17 @@ fn find_input(sources: Sources, name: &str) -> Found {
         Some(input) => {
             let types = input.as_ref().map(Input::produces);
             match (input, types.and_then(PortType::of)) {
-                (Some(Input::Control { message, .. }), Some(kind)) => {
-                    Found::Control(kind, message.allowed())
+                (
+                    Some(Input::Control {
+                        message, relative, ..
+                    }),
+                    Some(kind),
+                ) => {
+                    let allowed = match relative {
+                        Some(_) => ENCODER,
+                        None => message.allowed(),
+                    };
+                    Found::Control(kind, allowed)
                 }
                 (_, kind) => Found::Known(kind),
             }

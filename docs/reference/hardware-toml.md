@@ -68,7 +68,15 @@ One CC of a MIDI device, used as a control.
 - `on_off` and `selector` report changes only.
 - With `pickup`, the control sends a CC only once it has reached the value in use. See [Avoid jumps with a knob](../guides/pickup.md).
 - The CC also stays in the messages of its device: if the whole device is routed too, the CC still passes there. To leave it out, use [`filter`](../nodes/filter.md) with `except_cc`.
-- `relative`, for encoders, will come later: brands encode it in different ways.
+
+**An endless encoder that sends movements** needs two more keys. See [Use endless encoders](../guides/encoders.md).
+
+| Key | Values | Default |
+|---|---|---|
+| `right`, `left` | the values received for one click each way: 1 and 127, 65 and 63, or 1 and 65, in either order | both required |
+| `steps` | 1..1000, the clicks from one end to the other; not for a `selector` | 64 |
+
+`as` can then be `unipolar`, `bipolar` or `selector`, and `pickup` is refused.
 
 ### type = "note"
 One pad or key of a MIDI device, used as a button. See [Which note does my pad send?](../guides/troubleshooting.md#which-cc-does-my-knob-send)

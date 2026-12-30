@@ -91,3 +91,4 @@ to = "synth"
 | `10-settings` | scenes that choose the sound of the synthesizer |
 | `11-sounds` | buttons that each choose a bank and a program |
 | `12-pickup` | a knob with two uses, without jumps |
+| `13-encoders` | endless encoders, for a setting and for the scene |

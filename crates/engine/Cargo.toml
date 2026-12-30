@@ -52,6 +52,7 @@ assets = [
     ["../../examples/11-sounds/*.toml", "usr/share/doc/midiweaver/examples/11-sounds/", "644"],
     ["../../examples/11-sounds/patches/*.toml", "usr/share/doc/midiweaver/examples/11-sounds/patches/", "644"],
     ["../../examples/12-pickup/*.toml", "usr/share/doc/midiweaver/examples/12-pickup/", "644"],
+    ["../../examples/13-encoders/*.toml", "usr/share/doc/midiweaver/examples/13-encoders/", "644"],
     ["../../examples/latency/*.toml", "usr/share/doc/midiweaver/examples/latency/", "644"],
 ]
 

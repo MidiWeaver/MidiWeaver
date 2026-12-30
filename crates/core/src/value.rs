@@ -13,8 +13,6 @@ pub enum ValueType {
     Unipolar,
     /// -1.0 to 1.0 with a neutral position, such as a pitch wheel.
     Bipolar,
-    /// A movement without a position, such as a rotary encoder.
-    Relative,
     /// Something that happens at one instant, with no released state.
     Trigger,
     /// A note with its pitch, velocity, start and end.
@@ -24,12 +22,11 @@ pub enum ValueType {
 }
 
 impl ValueType {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 7] = [
         Self::OnOff,
         Self::Selector,
         Self::Unipolar,
         Self::Bipolar,
-        Self::Relative,
         Self::Trigger,
         Self::Note,
         Self::Midi,
@@ -43,7 +40,6 @@ impl fmt::Display for ValueType {
             Self::Selector => "selector",
             Self::Unipolar => "unipolar 0..1",
             Self::Bipolar => "bipolar -1..1",
-            Self::Relative => "relative",
             Self::Trigger => "trigger",
             Self::Note => "note",
             Self::Midi => "other MIDI",

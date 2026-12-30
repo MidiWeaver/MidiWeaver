@@ -271,3 +271,8 @@ fn sounds() {
 fn pickup() {
     run("pickup.toml");
 }
+
+#[test]
+fn encoders() {
+    run("encoders.toml");
+}

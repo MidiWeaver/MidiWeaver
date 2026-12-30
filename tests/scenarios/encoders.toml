@@ -1,0 +1,31 @@
+# An encoder starts from the value in use: that of the settings, then the one
+# it left in each scene. 64 clicks go from one end to the other.
+config = "examples/13-encoders"
+events = [
+  { at = "0ms", to = "synth", connect = true },
+  { at = "10ms", from = "controller", cc = [1, 20, 65] },
+  { at = "20ms", from = "controller", cc = [1, 20, 65] },
+  { at = "30ms", from = "controller", cc = [1, 20, 63] },
+  # The chorus, then beyond the last scene.
+  { at = "40ms", from = "controller", cc = [1, 21, 65] },
+  { at = "50ms", from = "controller", cc = [1, 21, 65] },
+  { at = "60ms", from = "controller", cc = [1, 20, 65] },
+  # Turned quickly: 40 clicks, stopped by the end, then beyond it.
+  { at = "70ms", from = "controller", cc = [1, 20, 104] },
+  { at = "80ms", from = "controller", cc = [1, 20, 66] },
+  { at = "90ms", from = "controller", cc = [1, 20, 63] },
+  # Back to the verse.
+  { at = "100ms", from = "controller", cc = [1, 21, 63] },
+  { at = "110ms", from = "controller", cc = [1, 20, 63] },
+]
+expect = [
+  { at = "0ms", to = "synth", cc = [1, 74, 38] },
+  { at = "0ms", to = "synth", cc = [1, 91, 64] },
+  { at = "10ms", to = "synth", cc = [1, 74, 40] },
+  { at = "20ms", to = "synth", cc = [1, 74, 42] },
+  { at = "30ms", to = "synth", cc = [1, 74, 40] },
+  { at = "60ms", to = "synth", cc = [1, 91, 66] },
+  { at = "70ms", to = "synth", cc = [1, 91, 127] },
+  { at = "90ms", to = "synth", cc = [1, 91, 125] },
+  { at = "110ms", to = "synth", cc = [1, 74, 38] },
+]
