@@ -11,6 +11,7 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`split`](split.md) | keeps the keys of one zone of the keyboard | `midi` | `midi` |
 | [`scale`](scale.md) | keeps notes in a scale | `midi` | `midi` |
 | [`velocity`](velocity.md) | changes how hard notes are played | notes | notes |
+| [`arpeggiator`](arpeggiator.md) | plays the notes that are held one after the other | notes | notes |
 | [`delay`](delay.md) | holds everything back for a while | all but `duration` | the same |
 | [`range`](range.md) | narrows, stretches or reverses a movement | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` for a `bipolar` |
 | [`curve`](curve.md) | follows points: other response, neutral zone, change of type | `unipolar`, `on_off`, `bipolar` | the type received, or `as` |
@@ -44,5 +45,7 @@ Every setting can be written as a value. Most also accept `"$name"`, the value o
 | a number of semitones | `semitones`, or `selector` of numbers of semitones |
 | intervals | `intervals`, or `selector` of lists of intervals |
 | a duration | `duration`, or `selector` of durations |
+| a choice in a list of words, such as `order` | `selector` of these words |
+| a number of octaves | `selector` of numbers |
 
 Through a `unipolar`, `bipolar` or `selector` parameter, a setting can follow a knob: see [Change a setting while playing](../guides/live-control.md).

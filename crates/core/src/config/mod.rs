@@ -23,8 +23,8 @@ pub use hardware::{
     SpiBus, UsbKeys,
 };
 pub use node::{
-    BankChoice, CurveType, Degrees, MessageType, Node, Operand, Operation, Outside, Selection,
-    Setting, Slot,
+    Arpeggio, BankChoice, CurveType, Degrees, MessageType, Node, Operand, Operation, Order,
+    Outside, Selection, Setting, Slot,
 };
 use patch::{Patch, SYSTEM};
 pub use send::Send;

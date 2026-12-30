@@ -81,6 +81,77 @@ pub struct BankChoice {
     pub options: Vec<u16>,
 }
 
+/// The order in which an arpeggiator plays its notes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    Up,
+    Down,
+    /// The highest and the lowest note are played once.
+    UpDown,
+    /// They are played twice.
+    UpDownTwice,
+    /// The one in which the keys were pressed.
+    Played,
+    Random,
+    /// All the notes at each step.
+    Chord,
+}
+
+impl Order {
+    const NAMES: [(&str, Self); 7] = [
+        ("up", Self::Up),
+        ("down", Self::Down),
+        ("up_down", Self::UpDown),
+        ("up_down_twice", Self::UpDownTwice),
+        ("played", Self::Played),
+        ("random", Self::Random),
+        ("chord", Self::Chord),
+    ];
+
+    pub(super) fn parse(value: &Value) -> Option<Self> {
+        let text = value.as_str()?;
+        let mut names = Self::NAMES.iter();
+        names
+            .find(|(name, _)| *name == text)
+            .map(|(_, order)| *order)
+    }
+}
+
+pub(super) const ORDERS: &str = "up, down, up_down, up_down_twice, played, random or chord";
+/// How many octaves an arpeggio can cover.
+pub(super) const OCTAVES: std::ops::RangeInclusive<i64> = 1..=4;
+
+/// The settings of an arpeggiator.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arpeggio {
+    /// The flows with the same `id` and the same output share its notes. They
+    /// come from the same flow of a patch, for each device of a list.
+    pub id: usize,
+    /// From the start of a note to the next.
+    pub step: Time,
+    pub order: Order,
+    pub octaves: u8,
+    /// The part of the step during which a note sounds, 0 to 1.
+    pub gate: f64,
+}
+
+impl Arpeggio {
+    /// What `to_duration` or a tempo gives may be shorter.
+    pub(crate) const SHORTEST: Duration = Duration::from_millis(5);
+
+    /// The length of a step when a beat lasts `beat`.
+    pub(crate) fn length(&self, beat: Duration) -> Duration {
+        self.step.at(beat).max(Self::SHORTEST)
+    }
+
+    /// How long a note sounds, when a step lasts `length`.
+    pub(crate) fn sound(&self, length: Duration) -> Duration {
+        length
+            .mul_f64(self.gate.clamp(0.0, 1.0))
+            .max(Self::SHORTEST)
+    }
+}
+
 /// Channels are 1 to 16, as in the files.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
@@ -166,6 +237,8 @@ pub enum Node {
     Delay {
         time: Time,
     },
+    /// Plays the notes of the keys that are down one after the other.
+    Arpeggiator(Arpeggio),
     /// The longest and the shortest are at both ends of the travel, in either
     /// order. Neither is zero, because the progression follows their ratio.
     ToDuration {
@@ -225,6 +298,10 @@ pub enum Slot {
     Root,
     Bank,
     Time,
+    Step,
+    Order,
+    Octaves,
+    Gate,
     Out(usize),
     Channels(usize),
     Ccs(usize),
@@ -249,6 +326,10 @@ impl Slot {
             ("root", None) => Self::Root,
             ("bank", None) => Self::Bank,
             ("time", None) => Self::Time,
+            ("step", None) => Self::Step,
+            ("order", None) => Self::Order,
+            ("octaves", None) => Self::Octaves,
+            ("gate", None) => Self::Gate,
             ("out", Some(i)) => Self::Out(i),
             ("channels", Some(i)) => Self::Channels(i),
             ("cc", Some(i)) => Self::Ccs(i),
@@ -262,7 +343,7 @@ impl Slot {
 /// What a slot receives.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Setting {
-    /// A channel, a note or a controller number.
+    /// A channel, a note, a controller number or a number of octaves.
     Id(u8),
     /// Usually 0 to 1, or -1 to 1 if it is bipolar.
     Number(f64),
@@ -270,6 +351,7 @@ pub enum Setting {
     Semitones(i8),
     Bank(u16),
     Duration(Time),
+    Order(Order),
 }
 
 impl Node {
@@ -359,6 +441,18 @@ impl Node {
                 *degrees = Degrees::new(new);
             }
             (Setting::Duration(new), Slot::Time, Self::Delay { time }) => *time = *new,
+            (Setting::Duration(new), Slot::Step, Self::Arpeggiator(settings)) => {
+                settings.step = *new;
+            }
+            (Setting::Order(new), Slot::Order, Self::Arpeggiator(settings)) => {
+                settings.order = *new;
+            }
+            (Setting::Id(new), Slot::Octaves, Self::Arpeggiator(settings)) => {
+                settings.octaves = *new;
+            }
+            (Setting::Number(new), Slot::Gate, Self::Arpeggiator(settings)) => {
+                settings.gate = *new;
+            }
             _ => debug_assert!(false, "{slot:?} does not fit"),
         }
     }
@@ -406,7 +500,9 @@ impl Node {
             }
             Self::ToProgram { .. } => TypeSet::of(&[ValueType::Selector]),
             Self::ToNote { .. } => TypeSet::of(&[ValueType::OnOff]),
-            Self::Chord { .. } | Self::Velocity { .. } => TypeSet::of(&[ValueType::Note]),
+            Self::Chord { .. } | Self::Velocity { .. } | Self::Arpeggiator(_) => {
+                TypeSet::of(&[ValueType::Note])
+            }
             Self::Delay { .. } => NUMERIC
                 .union(TypeSet::MIDI)
                 .union(TypeSet::of(&[ValueType::Selector])),
@@ -438,6 +534,7 @@ impl Node {
             | Self::Split { .. }
             | Self::Velocity { .. }
             | Self::Scale { .. }
+            | Self::Arpeggiator(_)
             | Self::Delay { .. } => accepted,
             Self::ToDuration { .. } => TypeSet::of(&[ValueType::Duration]),
             Self::Curve {
@@ -471,7 +568,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 22] = [
+const NODES: [(&str, Read); 23] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -496,6 +593,7 @@ const NODES: [(&str, Read); 22] = [
         }
         found.ok().map(|time| Node::Delay { time })
     }),
+    ("arpeggiator", |fields, _| arpeggiator(fields)),
     ("range", |fields, _| {
         range(fields).map(|out| Node::Range { out })
     }),
@@ -701,6 +799,51 @@ fn scale(fields: &mut Fields) -> Option<Node> {
         degrees: Degrees::new(&intervals),
         outside,
     })
+}
+
+fn arpeggiator(fields: &mut Fields) -> Option<Node> {
+    let step = fields.required("step").and_then(|value| {
+        let reason = match duration(value.get_ref()) {
+            Ok(Time::Fixed(time)) if time < Arpeggio::SHORTEST => {
+                "`step` must be 5 ms or more".into()
+            }
+            Ok(step) => return Some(step),
+            Err(expected) => format!("`step` must be {expected}"),
+        };
+        fields.error(value.span(), reason);
+        None
+    });
+    let order = match fields.optional("order") {
+        None => Some(Order::Up),
+        Some(value) => {
+            let order = Order::parse(value.get_ref());
+            if order.is_none() {
+                fields.error(value.span(), format!("`order` must be {ORDERS}"));
+            }
+            order
+        }
+    };
+    let octaves = match fields.optional("octaves") {
+        None => Some(1),
+        Some(value) => fields.integer("octaves", Some(value), OCTAVES),
+    };
+    let gate = match fields.optional("gate") {
+        None => Some(0.5),
+        Some(value) => {
+            let gate = unit(value.get_ref());
+            if gate.is_none() {
+                fields.error(value.span(), "`gate` must be a number from 0 to 1");
+            }
+            gate
+        }
+    };
+    Some(Node::Arpeggiator(Arpeggio {
+        id: 0,
+        step: step?,
+        order: order?,
+        octaves: octaves?,
+        gate: gate?,
+    }))
 }
 
 fn split(fields: &mut Fields, span: Range<usize>) -> Option<Node> {

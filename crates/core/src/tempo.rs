@@ -9,10 +9,14 @@ use crate::midi::{Message, RealTime};
 use crate::router::PortId;
 
 /// How many times a MIDI clock ticks in a beat, which is a quarter note.
-const TICKS: u16 = 24;
+pub(crate) const TICKS: u16 = 24;
 /// Enough to begin with: an error of 1 ms on one of them changes the tempo by
 /// less than 1 % at 120 bpm.
 const FEWEST: usize = 6;
+/// How many ticks there are in the unit of Song Position, a sixteenth note.
+const SONG_BEAT: u32 = 6;
+/// The largest part of a tick, before the next one.
+const ALMOST: f64 = 0.999;
 /// A clock that ticks more slowly than this has stopped in between. It is twice
 /// what the slowest tempo needs.
 const PAUSE: Duration = Duration::from_millis(250);
@@ -29,6 +33,10 @@ pub(crate) struct Tempo {
     next: Option<Duration>,
     /// Whether the last of Start and Stop was Start.
     playing: bool,
+    /// The position of the next tick, counted from Start.
+    position: u32,
+    /// When the last tick came, since it plays.
+    last: Option<Duration>,
     /// Whether a control has set the tempo.
     set: bool,
     /// The time of the last ticks, over one beat at most.
@@ -47,6 +55,8 @@ impl Tempo {
             to,
             next: internal.then_some(Duration::ZERO),
             playing: false,
+            position: 0,
+            last: None,
             set: false,
             ticks: VecDeque::with_capacity(usize::from(TICKS) + 1),
             reported: None,
@@ -60,12 +70,62 @@ impl Tempo {
             return false;
         }
         match message {
-            Message::RealTime(RealTime::Clock) => self.measure(now),
-            Message::RealTime(RealTime::Start | RealTime::Continue) => self.playing = true,
-            Message::RealTime(RealTime::Stop) => self.playing = false,
+            Message::RealTime(RealTime::Clock) => {
+                self.measure(now);
+                self.count(now);
+            }
+            Message::RealTime(RealTime::Start) => self.start_at(0),
+            Message::RealTime(RealTime::Continue) => self.start_at(self.position),
+            Message::RealTime(RealTime::Stop) => _ = self.stop(),
+            Message::SongPosition { beats } => {
+                self.position = u32::from(*beats) * SONG_BEAT;
+                self.last = None;
+            }
             _ => {}
         }
         true
+    }
+
+    const fn start_at(&mut self, position: u32) {
+        self.playing = true;
+        self.position = position;
+        self.last = None;
+    }
+
+    const fn count(&mut self, now: Duration) {
+        if self.playing {
+            self.position = self.position.wrapping_add(1);
+            self.last = Some(now);
+        }
+    }
+
+    /// How far the clock is from Start at `now`, in ticks. Before the first
+    /// tick, the position of this one. `None` if the clock does not play.
+    pub fn position(&self, now: Duration) -> Option<f64> {
+        if !self.playing || (self.source.is_none() && self.next.is_none()) {
+            return None;
+        }
+        let next = f64::from(self.position);
+        Some(self.last.map_or(next, |last| {
+            let since = now.saturating_sub(last).as_secs_f64();
+            // Never ahead of a tick that is late.
+            next - 1.0 + (since / self.tick_length().as_secs_f64()).min(ALMOST)
+        }))
+    }
+
+    /// When the clock reaches a position. `None` until the tick that comes just
+    /// before it.
+    pub fn when(&self, position: f64) -> Option<Duration> {
+        let last = self.last?;
+        let since = position - (f64::from(self.position) - 1.0);
+        if since >= 1.0 {
+            return None;
+        }
+        Some(last + self.tick_length().mul_f64(since.max(0.0)))
+    }
+
+    fn tick_length(&self) -> Duration {
+        self.beat / u32::from(TICKS)
     }
 
     fn measure(&mut self, now: Duration) {
@@ -114,7 +174,8 @@ impl Tempo {
         let Some(next) = self.next.filter(|next| *next <= now) else {
             return false;
         };
-        self.next = Some(next + self.beat / u32::from(TICKS));
+        self.next = Some(next + self.tick_length());
+        self.count(next);
         true
     }
 
@@ -130,11 +191,11 @@ impl Tempo {
 
     /// The button was pressed: what to send.
     pub const fn play(&mut self) -> RealTime {
-        self.playing = !self.playing;
-        if self.playing {
-            RealTime::Start
-        } else {
+        if self.stop() {
             RealTime::Stop
+        } else {
+            self.start_at(0);
+            RealTime::Start
         }
     }
 

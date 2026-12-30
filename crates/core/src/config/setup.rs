@@ -10,7 +10,7 @@ use toml::{Spanned, Value};
 use super::Library;
 use super::fields::{Fields, Problem, Problems, RawTable, table};
 use super::hardware::{ENCODER, Input, Names, Reads};
-use super::node::{Node, Setting, Slot};
+use super::node::{Arpeggio, Node, Setting, Slot};
 use super::params::{duration, number};
 use super::patch::{Instance, Patch, Port, PortType, Target};
 use super::send::{RawSend, Send, outputs, send};
@@ -117,7 +117,10 @@ impl Flow {
                     node,
                     Node::Delay {
                         time: Time::Beats(_)
-                    }
+                    } | Node::Arpeggiator(Arpeggio {
+                        step: Time::Beats(_),
+                        ..
+                    })
                 )
             })
     }
@@ -777,12 +780,18 @@ fn route(
         params.chain(operands).collect::<Vec<_>>()
     };
     let mut connected = false;
-    for flow in in_order(instances) {
+    for mut flow in in_order(instances) {
         // An optional port may be left unconnected.
         let Some(sources) = inputs.get(flow.from) else {
             continue;
         };
         let live = live(&flow);
+        // Every device of a list plays the same arpeggio.
+        for node in &mut flow.through {
+            if let Node::Arpeggiator(settings) = node {
+                settings.id = all.flows.len();
+            }
+        }
         let instance = |from: &String, to: &str| Flow {
             scene,
             from: from.clone(),
