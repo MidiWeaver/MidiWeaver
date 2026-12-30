@@ -69,6 +69,8 @@ pub(crate) struct Tracker {
     /// For each output, one bit per channel that received a message.
     used: Vec<u16>,
     controllers: Controllers,
+    /// The last program sent for each output and channel, in this order.
+    programs: Vec<Option<u8>>,
 }
 
 /// The last value sent for each output, channel and CC, in this order.
@@ -104,6 +106,7 @@ impl Tracker {
             bent: vec![None; outputs * 16 * Spring::ALL.len()],
             used: vec![0; outputs],
             controllers: Controllers(vec![None; outputs * Controllers::PER_OUTPUT]),
+            programs: vec![None; outputs * 16],
         }
     }
 
@@ -113,6 +116,14 @@ impl Tracker {
             self.used[output.index()] |= 1 << (channel - 1);
         }
         self.controllers.set(output, message);
+        if let Message::ProgramChange { channel, number } = *message {
+            self.programs[output.index() * 16 + usize::from(channel - 1)] = Some(number);
+        }
+    }
+
+    /// The last program sent on a channel, if there is one.
+    pub fn program(&self, output: PortId, channel: u8) -> Option<u8> {
+        self.programs[output.index() * 16 + usize::from(channel - 1)]
     }
 
     /// The last value sent for a CC, if there is one.
@@ -121,7 +132,8 @@ impl Tracker {
     }
 
     /// The device on this output may have been changed or switched off.
-    pub fn forget_controllers(&mut self, output: PortId) {
+    pub fn forget_values(&mut self, output: PortId) {
+        self.programs[output.index() * 16..][..16].fill(None);
         let start = Controllers::place(output, 1, 0);
         self.controllers.0[start..start + Controllers::PER_OUTPUT].fill(None);
     }

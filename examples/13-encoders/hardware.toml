@@ -1,0 +1,27 @@
+[inputs.controller]
+type = "midi"
+device = "BeatStep Pro"
+
+# Set the encoder to a relative mode in the controller, then turn it by one
+# click at a time to see its values: midiweaver monitor
+[inputs.encoder]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 20
+right = 65                          # one click to the right
+left = 63                           # one click to the left
+
+# One click goes to the next scene.
+[inputs.scene_encoder]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 21
+as = "selector"
+right = 65
+left = 63
+
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"

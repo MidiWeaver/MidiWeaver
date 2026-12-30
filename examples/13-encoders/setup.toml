@@ -1,0 +1,22 @@
+start = "verse"
+
+[controls]
+scene = { from = "scene_encoder", scenes = ["verse", "chorus"] }
+
+# An encoder starts from the last value sent, so these are its first values.
+[[send]]
+to = "synth"
+channel = 1
+cc = { 74 = 0.3, 91 = 0.5 }
+
+[[scenes.verse.routes]]
+from = "encoder"
+use = "to_cc"
+params = { cc = 74, channel = 1 }   # filter cutoff
+to = "synth"
+
+[[scenes.chorus.routes]]
+from = "encoder"
+use = "to_cc"
+params = { cc = 91, channel = 1 }   # reverb
+to = "synth"
