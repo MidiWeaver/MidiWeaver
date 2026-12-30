@@ -42,7 +42,9 @@ through = [
 to = "out"
 ```
 
-Each parameter can stay as it is, be set in the route, or [follow a control](live-control.md). ## 4. Choose the order with a wheel or buttons
+Each parameter can stay as it is, be set in the route, or [follow a control](live-control.md).
+
+## 4. Choose the order with a wheel or buttons
 In `options`, each word has a number: its place in the list, counted from 0. Here, `"up"` is 0, `"down"` is 1, and so on. The control gives the number, and the list says what it means. You decide which orders are there, and which one follows which.
 
 | Control | In `hardware.toml` | It chooses |
