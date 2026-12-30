@@ -21,11 +21,11 @@ use crate::value::{self, Time};
 pub struct Setup {
     /// In the order they run.
     pub flows: Vec<Flow>,
-    /// Those that set a parameter instead of sending. They run before `flows`,
+    /// Those that set a variable instead of sending. They run before `flows`,
     /// each after those that set what it reads.
     pub setters: Vec<Setter>,
-    /// The values at startup of the parameters that `setters` set.
-    pub params: Vec<value::Value>,
+    /// What `setters` set.
+    pub variables: Vec<Variable>,
     /// In the order they are sent: those that do not depend on the scene first.
     pub sends: Vec<Send>,
     /// Names of the scenes, in file order. Elsewhere, a scene is a position in
@@ -96,10 +96,9 @@ pub struct Trigger {
 pub struct Flow {
     /// `None` when it is always active.
     pub scene: Option<usize>,
-    /// Name of an input or of a selector. `None` for a flow that begins with an
-    /// `lfo`.
-    pub from: Option<String>,
-    /// How many positions the input has, if it is a selector.
+    /// `None` for a flow that begins with an `lfo`.
+    pub from: Option<Control>,
+    /// How many positions it has, if it is a selector.
     pub positions: Option<u8>,
     pub through: Vec<Node>,
     /// The settings of `through` that follow a control, and the other inputs
@@ -133,28 +132,38 @@ impl Flow {
     /// Whether `pickup` on the input `name` has an effect here. A calculation
     /// also depends on other controls, which have no reason to wait.
     pub(super) fn picks_up(&self, name: &str) -> bool {
-        self.from.as_deref() == Some(name)
+        matches!(&self.from, Some(Control::Input(from)) if from == name)
             && !self.through.iter().any(Node::is_combined)
             && self.through.iter().any(|n| matches!(n, Node::ToCc { .. }))
     }
 }
 
-/// A flow that sets a parameter.
+/// A flow that sets a variable.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Setter {
-    /// A position in [`Setup::params`].
-    pub param: usize,
-    /// Its `to` is the name of the parameter in the patch.
+    /// A position in [`Setup::variables`].
+    pub variable: usize,
+    /// Its `to` is the name of the variable in the patch.
     pub flow: Flow,
 }
 
-/// What changes a setting.
+/// A value that flows set inside a patch, for one route.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Variable {
+    /// A parameter, with its value at startup.
+    Param(value::Value),
+    /// A signal, which has no value before a flow gives it one. This one only
+    /// says its type.
+    Signal(value::Value),
+}
+
+/// What a flow or a setting follows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Control {
     /// Name of an input or of a selector.
     Input(String),
-    /// A parameter that flows set: a position in [`Setup::params`].
-    Param(usize),
+    /// What flows set: a position in [`Setup::variables`].
+    Variable(usize),
 }
 
 /// A setting that follows a control. Until the control moves, it keeps the
@@ -316,16 +325,19 @@ pub(super) fn parse(
     let mut follows_tempo = false;
     for (scene, raw) in routes {
         let span = raw.span();
-        let known = (all.flows.len(), all.setters.len(), all.params.len());
+        let known = (all.flows.len(), all.setters.len(), all.variables.len());
         route(scene, raw, sources, library, &mut all, problems);
         let setters = all.setters[known.1..].iter().map(|setter| &setter.flow);
         let needs_tempo = all.flows[known.0..]
             .iter()
             .chain(setters)
             .any(Flow::needs_tempo)
-            || all.params[known.2..]
-                .iter()
-                .any(|value| matches!(value, value::Value::Duration(Time::Beats(_))));
+            || all.variables[known.2..].iter().any(|value| {
+                matches!(
+                    value,
+                    Variable::Param(value::Value::Duration(Time::Beats(_)))
+                )
+            });
         follows_tempo |= needs_tempo;
         if needs_tempo && !has_clock {
             let reason =
@@ -343,9 +355,11 @@ pub(super) fn parse(
     }
     for name in selector_names {
         let used = |control: &String| control == name.get_ref();
-        let follows = |live: &Live| matches!(&live.control, Control::Input(name) if used(name));
-        let in_flow =
-            |flow: &Flow| flow.from.as_ref().is_some_and(used) || flow.live.iter().any(follows);
+        let follows = |control: &Control| matches!(control, Control::Input(name) if used(name));
+        let in_flow = |flow: &Flow| {
+            let mut live = flow.live.iter();
+            flow.from.as_ref().is_some_and(follows) || live.any(|live| follows(&live.control))
+        };
         let setters = all.setters.iter().map(|setter| &setter.flow);
         // A route with an error has no flow.
         if problems.errors.is_empty()
@@ -722,33 +736,47 @@ fn route(
         return;
     }
 
-    let instances = patch.instantiate(&values, problems);
+    let instances = in_order(patch.instantiate(&values, problems));
     single_controls(&instances, &inputs, &name, &span, problems);
-    // Where the parameters that a flow sets are in `all`. A flow whose input is
-    // not connected leaves its parameter as it is.
+    // Where the parameters and signals that a flow sets are in `all`. A flow
+    // whose input is not connected leaves them as they are, and so does one that
+    // comes from a signal without a flow.
     let mut set = BTreeMap::new();
     for flow in &instances {
-        if let Target::Param(param) = flow.to
-            && flow.from.is_none_or(|from| inputs.contains_key(from))
-            && !set.contains_key(param)
-            && let Some(start) = patch.params[param].start(&values[param])
+        let has_source = flow.from.is_none_or(|from| {
+            inputs.contains_key(from) || set.contains_key(&Target::Signal(from))
+        });
+        let start = match flow.to {
+            Target::Output(_) => None,
+            Target::Param(param) => patch.params[param]
+                .start(&values[param])
+                .map(Variable::Param),
+            Target::Signal(signal) => patch.signals[signal].kind.rest().map(Variable::Signal),
+        };
+        if has_source
+            && !set.contains_key(&flow.to)
+            && let Some(start) = start
         {
-            set.insert(param, all.params.len());
-            all.params.push(start);
+            set.insert(flow.to, all.variables.len());
+            all.variables.push(start);
         }
     }
-    for param in set.keys().filter(|param| controls.contains_key(**param)) {
-        let reason = format!(
-            "parameter `{param}` of patch `{name}` is set by a flow: it cannot also follow a control"
-        );
-        problems.add(span.clone(), reason);
+    for target in set.keys() {
+        if let Target::Param(param) = target
+            && controls.contains_key(*param)
+        {
+            let reason = format!(
+                "parameter `{param}` of patch `{name}` is set by a flow: it cannot also follow a control"
+            );
+            problems.add(span.clone(), reason);
+        }
     }
+    let is_set = |param: &str| set.contains_key(&Target::Param(param));
     for flow in &instances {
         for (node, zone) in flow.through.iter().enumerate() {
             let mut uses = flow.uses.iter().filter(|(_, place, _)| *place == node);
             // A control may close a zone while playing.
-            if !uses
-                .any(|(param, ..)| controls.contains_key(param) || set.contains_key(param.as_str()))
+            if !uses.any(|(param, ..)| controls.contains_key(param) || is_set(param))
                 && let Err(reason) = zone.check_zone()
             {
                 problems.add(
@@ -760,8 +788,8 @@ fn route(
     }
     let live = |flow: &Instance| {
         let params = flow.uses.iter().filter_map(|(param, node, slot)| {
-            let control = match set.get(param.as_str()) {
-                Some(place) => Control::Param(*place),
+            let control = match set.get(&Target::Param(param)) {
+                Some(place) => Control::Variable(*place),
                 None => Control::Input(controls.get(param)?.clone()),
             };
             Some(Live {
@@ -775,9 +803,13 @@ fn route(
         let nodes = flow.through.iter().enumerate();
         let operands = nodes.flat_map(|(node, n)| n.with().enumerate().map(move |o| (node, n, o)));
         // An optional input that is not connected stays unknown.
-        let operands = operands.filter_map(|(node, n, (i, input))| {
+        let operands = operands.filter_map(|(node, n, (i, name))| {
+            let control = match set.get(&Target::Signal(name)) {
+                Some(place) => Control::Variable(*place),
+                None => Control::Input(inputs.get(name)?.first()?.clone()),
+            };
             Some(Live {
-                control: Control::Input(inputs.get(input)?.first()?.clone()),
+                control,
                 node,
                 slot: Slot::With(i),
                 options: n.options(),
@@ -787,12 +819,16 @@ fn route(
         params.chain(operands).collect::<Vec<_>>()
     };
     let mut connected = false;
-    for mut flow in in_order(instances) {
+    for mut flow in instances {
         // An optional port may be left unconnected.
         let sources: Vec<_> = match flow.from {
-            Some(from) => match inputs.get(from) {
-                Some(names) => names.iter().cloned().map(Some).collect(),
-                None => continue,
+            Some(from) => match (set.get(&Target::Signal(from)), inputs.get(from)) {
+                (Some(place), _) => vec![Some(Control::Variable(*place))],
+                (None, Some(names)) => {
+                    let names = names.iter().cloned();
+                    names.map(|name| Some(Control::Input(name))).collect()
+                }
+                (None, None) => continue,
             },
             None => vec![None],
         };
@@ -810,10 +846,11 @@ fn route(
                 _ => {}
             }
         }
-        let instance = |from: &Option<String>, to: &str| Flow {
+        let source = flow.from.and_then(|from| patch.source(from).ok());
+        let instance = |from: &Option<Control>, to: &str| Flow {
             scene,
             from: from.clone(),
-            positions: flow.from.and_then(|from| patch.inputs[from].positions),
+            positions: source.and_then(|port| port.positions),
             through: flow.through.clone(),
             live: live.clone(),
             to: to.to_owned(),
@@ -826,10 +863,10 @@ fn route(
                         .extend(sources.iter().map(|from| instance(from, to)));
                 }
             }
-            Target::Param(name) => {
-                let param = set[name];
+            Target::Param(name) | Target::Signal(name) => {
+                let variable = set[&flow.to];
                 all.setters.extend(sources.iter().map(|from| Setter {
-                    param,
+                    variable,
                     flow: instance(from, name),
                 }));
             }
@@ -847,21 +884,17 @@ fn start(value: &Value) -> Option<f64> {
     on.or_else(|| number(value))
 }
 
-/// The flows that set a parameter first, each after those that set what it
-/// reads, then the others in the order of the file. No parameter depends on
+/// The flows that set a parameter or a signal first, each after those that set
+/// what it reads, then the others in the order of the file. Nothing depends on
 /// itself.
 fn in_order(instances: Vec<Instance>) -> Vec<Instance> {
-    let (mut setters, others): (Vec<_>, Vec<_>) = instances
-        .into_iter()
-        .partition(|flow| matches!(flow.to, Target::Param(_)));
+    let (mut setters, others): (Vec<_>, Vec<_>) =
+        instances.into_iter().partition(|flow| !flow.to.is_output());
     let mut ordered = Vec::with_capacity(setters.len() + others.len());
     while !setters.is_empty() {
-        let ready = setters.iter().position(|flow| {
-            !setters.iter().any(|other| match other.to {
-                Target::Param(set) => flow.uses.iter().any(|(read, ..)| read == set),
-                Target::Output(_) => false,
-            })
-        });
+        let ready = setters
+            .iter()
+            .position(|flow| !setters.iter().any(|other| flow.reads(other.to)));
         ordered.push(setters.remove(ready.unwrap_or(0)));
     }
     ordered.extend(others);

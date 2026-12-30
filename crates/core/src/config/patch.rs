@@ -1,6 +1,7 @@
 //! `patches/<name>.toml`: a reusable transformation, which names no device.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::ops::Range;
 
 use serde::Deserialize;
@@ -9,7 +10,7 @@ use toml::{Spanned, Value};
 use super::fields::{Fields, Problems, RawTable, table};
 use super::node::{self, Node, Oscillation, Shape, Slot};
 use super::params::{self, Param, Scope};
-use crate::value::{TypeSet, ValueType};
+use crate::value::{self, TypeSet, ValueType};
 
 /// Patches built into MidiWeaver. Their names are reserved.
 pub(super) const SYSTEM: [(&str, &str); 4] = [
@@ -24,11 +25,15 @@ pub(super) struct Patch {
     pub inputs: BTreeMap<String, Port>,
     pub outputs: BTreeMap<String, Port>,
     pub params: BTreeMap<String, Param>,
+    /// Never `midi` nor optional.
+    pub signals: BTreeMap<String, Port>,
     flows: Vec<RawFlow>,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Port {
+    /// What it is called in the messages: input, output or signal.
+    pub what: &'static str,
     pub kind: PortType,
     pub optional: bool,
     /// Only for a selector.
@@ -53,6 +58,9 @@ impl PortType {
         Self::Selector,
     ];
 
+    /// Those of a value, which a calculation can wait for.
+    const VALUES: [Self; 4] = [Self::Unipolar, Self::Bipolar, Self::OnOff, Self::Selector];
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::Midi => "midi",
@@ -63,7 +71,7 @@ impl PortType {
         }
     }
 
-    /// The types that a flow may give to a parameter of this type.
+    /// The types that a flow may give to a parameter or a signal of this type.
     pub fn receives(self) -> TypeSet {
         Self::ALL
             .into_iter()
@@ -80,6 +88,17 @@ impl PortType {
             Self::Bipolar => TypeSet::of(&[ValueType::Bipolar]),
             Self::OnOff => TypeSet::of(&[ValueType::OnOff]),
             Self::Selector => TypeSet::of(&[ValueType::Selector]),
+        }
+    }
+
+    /// The value of this type when nothing moves it. `None` for `midi`.
+    pub const fn rest(self) -> Option<value::Value> {
+        match self {
+            Self::Midi => None,
+            Self::Unipolar => Some(value::Value::Number(0.0)),
+            Self::Bipolar => Some(value::Value::Bipolar(0.0)),
+            Self::OnOff => Some(value::Value::OnOff(false)),
+            Self::Selector => Some(value::Value::Position(0)),
         }
     }
 
@@ -105,12 +124,44 @@ pub(super) struct Instance<'a> {
     pub to: Target<'a>,
 }
 
+impl Instance<'_> {
+    /// Whether it depends on what the flows to `target` set.
+    pub fn reads(&self, target: Target) -> bool {
+        match target {
+            Target::Output(_) => false,
+            Target::Param(name) => self.uses.iter().any(|(read, ..)| read == name),
+            Target::Signal(name) => {
+                let mut with = self.through.iter().flat_map(Node::with);
+                self.from == Some(name) || with.any(|read| read == name)
+            }
+        }
+    }
+}
+
 /// Where a flow ends.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Target<'a> {
     Output(&'a str),
     /// The flow sets this parameter, and sends nothing.
     Param(&'a str),
+    /// The flow moves this signal, which other flows read.
+    Signal(&'a str),
+}
+
+impl Target<'_> {
+    pub const fn is_output(&self) -> bool {
+        matches!(self, Self::Output(_))
+    }
+}
+
+impl fmt::Display for Target<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Output(name) => write!(f, "output `{name}`"),
+            Self::Param(name) => write!(f, "parameter `{name}`"),
+            Self::Signal(name) => write!(f, "signal `{name}`"),
+        }
+    }
 }
 
 type RawPorts = BTreeMap<Spanned<String>, Spanned<Value>>;
@@ -124,6 +175,8 @@ struct RawPatch {
     outputs: RawPorts,
     #[serde(default)]
     params: RawPorts,
+    #[serde(default)]
+    signals: RawPorts,
     flows: Vec<RawFlow>,
 }
 
@@ -140,11 +193,6 @@ impl RawFlow {
     fn from(&self) -> Option<&str> {
         self.from.as_ref().map(|from| from.get_ref().as_str())
     }
-
-    fn target(&self) -> Target<'_> {
-        let to = self.to.get_ref();
-        params::name(to).map_or(Target::Output(to), Target::Param)
-    }
 }
 
 /// `None` if there is any error.
@@ -160,10 +208,20 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Patch> {
         ("input", names(&raw.inputs)),
         ("output", names(&raw.outputs)),
         ("parameter", names(&raw.params)),
+        ("signal", names(&raw.signals)),
     ];
 
     let inputs = ports("input", &PortType::ALL, raw.inputs, problems);
     let outputs = ports("output", &[PortType::Midi], raw.outputs, problems);
+    let signals = ports(SIGNAL, &PortType::VALUES, raw.signals, problems);
+    for (name, span) in &declared[3].1 {
+        for (what, ports) in [("an input", &inputs), ("an output", &outputs)] {
+            if ports.contains_key(name) {
+                let reason = format!("signal `{name}`: {what} already has this name");
+                problems.add(span.clone(), reason);
+            }
+        }
+    }
     let mut params = BTreeMap::new();
     for (name, value) in raw.params {
         let name = name.into_inner();
@@ -180,21 +238,26 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Patch> {
         inputs,
         outputs,
         params,
+        signals,
         flows: raw.flows,
     };
-    let used = patch.check(problems);
+    let used = patch.check(&declared[3].1, problems);
     for ((what, names), used) in declared.into_iter().zip(used) {
+        let verb = if what == SIGNAL { "read" } else { "used" };
         for (name, span) in names {
             if !used.contains(&name) {
-                problems.warn(span, format!("{what} `{name}` is not used by any flow"));
+                problems.warn(span, format!("{what} `{name}` is not {verb} by any flow"));
             }
         }
     }
     problems.errors.is_empty().then_some(patch)
 }
 
+/// What a signal is called in the messages.
+const SIGNAL: &str = "signal";
+
 fn ports(
-    what: &str,
+    what: &'static str,
     kinds: &[PortType],
     raw: RawPorts,
     problems: &mut Problems,
@@ -202,21 +265,23 @@ fn ports(
     raw.into_iter()
         .filter_map(|(name, value)| {
             let name = name.into_inner();
-            let port = port(&format!("{what} `{name}`"), kinds, value, problems)?;
+            let port = port(what, &name, kinds, value, problems)?;
             Some((name, port))
         })
         .collect()
 }
 
 fn port(
-    owner: &str,
+    what: &'static str,
+    name: &str,
     kinds: &[PortType],
     value: Spanned<Value>,
     problems: &mut Problems,
 ) -> Option<Port> {
     let span = value.span();
-    let table = table(value, owner, problems)?;
-    let mut fields = Fields::new(table, span, owner.into(), problems);
+    let owner = format!("{what} `{name}`");
+    let table = table(value, &owner, problems)?;
+    let mut fields = Fields::new(table, span, owner, problems);
     let name = fields.required("type");
     let name = fields.string("type", name)?;
     let kind = kinds.iter().find(|kind| kind.name() == name.get_ref());
@@ -229,7 +294,9 @@ fn port(
         );
         fields.error(name.span(), reason);
     }
-    let optional = match fields.optional("optional") {
+    // A signal is never connected in a route.
+    let optional = (what != SIGNAL).then(|| fields.optional("optional"));
+    let optional = match optional.flatten() {
         None => false,
         Some(value) => value.get_ref().as_bool().unwrap_or_else(|| {
             fields.error(value.span(), "`optional` must be true or false");
@@ -244,10 +311,32 @@ fn port(
     };
     fields.finish();
     Some(Port {
+        what,
         kind: *kind?,
         optional,
         positions,
     })
+}
+
+/// Checks that nothing depends on itself, from where each flow ends and what
+/// it reads.
+fn check_order(ends: &[(Target, Vec<Target>, Range<usize>)], problems: &mut Problems) {
+    for (end, _, span) in ends {
+        let mut found = BTreeSet::from([end]);
+        let mut left = vec![end];
+        while let Some(next) = left.pop() {
+            let read = ends.iter().filter(|(other, ..)| other == next);
+            for other in read.flat_map(|(_, read, _)| read) {
+                if other == end {
+                    problems.add(span.clone(), format!("{end} depends on itself"));
+                    return;
+                }
+                if found.insert(other) {
+                    left.push(other);
+                }
+            }
+        }
+    }
 }
 
 /// Probably a MIDI value written by mistake.
@@ -257,8 +346,13 @@ fn is_large(number: f64) -> bool {
 
 impl Patch {
     /// Checks the flows without any route. Returns the names of the inputs,
-    /// outputs and parameters they use.
-    fn check(&self, problems: &mut Problems) -> [BTreeSet<String>; 3] {
+    /// outputs, parameters and signals they use.
+    /// `signals` says where these are declared.
+    fn check(
+        &self,
+        signals: &[(String, Range<usize>)],
+        problems: &mut Problems,
+    ) -> [BTreeSet<String>; 4] {
         let samples = self
             .params
             .iter()
@@ -269,39 +363,64 @@ impl Patch {
             values: &samples,
         };
         let [mut inputs, mut outputs, mut params] = [const { BTreeSet::new() }; 3];
-        // The parameters that the flows set, with those that they read.
-        let mut set = Vec::new();
+        // What the flows read, and where they end.
+        let mut read = Vec::new();
         for flow in &self.flows {
-            let mut read = BTreeSet::new();
-            self.check_flow(flow, &scope, (&mut inputs, &mut read), problems);
-            params.extend(read.iter().cloned());
-            inputs.extend(flow.from().map(str::to_owned));
-            match flow.target() {
-                Target::Output(output) => _ = outputs.insert(output.into()),
-                Target::Param(param) => set.push((param, read, flow.to.span())),
+            let [mut sources, mut set] = [const { BTreeSet::new() }; 2];
+            self.check_flow(flow, &scope, (&mut sources, &mut set), problems);
+            sources.extend(flow.from().map(str::to_owned));
+            params.extend(set.iter().cloned());
+            if let Target::Output(output) = self.target(flow) {
+                outputs.insert(output.to_owned());
+            }
+            read.push((flow, sources, set));
+        }
+        let ends: Vec<_> = read
+            .iter()
+            .map(|(flow, sources, set)| {
+                let known = |name: &&String| self.signals.contains_key(*name);
+                let signals = sources.iter().filter(known);
+                let signals = signals.map(|name| Target::Signal(name));
+                let reads: Vec<_> = signals
+                    .chain(set.iter().map(|name| Target::Param(name)))
+                    .collect();
+                (self.target(flow), reads, flow.to.span())
+            })
+            .collect();
+        check_order(&ends, problems);
+        for (name, span) in signals {
+            let signal = Target::Signal(name);
+            if ends.iter().any(|(_, read, _)| read.contains(&signal))
+                && !ends.iter().any(|(end, ..)| *end == signal)
+            {
+                problems.add(span.clone(), format!("no flow goes to {signal}"));
             }
         }
-        for (param, _, span) in &set {
-            let mut found = BTreeSet::from([*param]);
-            let mut left = vec![*param];
-            while let Some(next) = left.pop() {
-                let read = set.iter().filter(|(name, ..)| *name == next);
-                for name in read.flat_map(|(_, read, _)| read) {
-                    if name == param {
-                        let reason = format!("parameter `{param}` depends on itself");
-                        problems.add(span.clone(), reason);
-                        return [inputs, outputs, params];
-                    }
-                    if found.insert(name) {
-                        left.push(name);
-                    }
+        let mut signals = BTreeSet::new();
+        for (_, sources, _) in read {
+            for name in sources {
+                if self.signals.contains_key(&name) {
+                    signals.insert(name);
+                } else {
+                    inputs.insert(name);
                 }
             }
         }
-        [inputs, outputs, params]
+        [inputs, outputs, params, signals]
     }
 
-    /// Adds to `used` the names of the inputs and parameters that the nodes use.
+    /// Where the flow ends, as its name says.
+    fn target<'a>(&self, flow: &'a RawFlow) -> Target<'a> {
+        let to = flow.to.get_ref();
+        match params::name(to) {
+            Some(name) => Target::Param(name),
+            None if self.signals.contains_key(to) => Target::Signal(to),
+            None => Target::Output(to),
+        }
+    }
+
+    /// Adds to `used` the names of the inputs, signals and parameters that the
+    /// nodes use.
     fn check_flow(
         &self,
         flow: &RawFlow,
@@ -311,12 +430,9 @@ impl Patch {
     ) {
         let mut types = match &flow.from {
             Some(from) => {
-                let port = self.input(from.get_ref());
-                if port.is_none() {
-                    let reason = format!("unknown input `{}`", from.get_ref());
-                    problems.add(from.span(), reason);
-                }
-                port.map(|port| port.kind.carries())
+                let port = self.source(from.get_ref());
+                let port = port.map_err(|reason| problems.add(from.span(), reason));
+                port.ok().map(|port| port.kind.carries())
             }
             None => Some(TypeSet::default()),
         };
@@ -390,7 +506,7 @@ impl Patch {
             let moves = enveloped || oscillates;
             let needs_source = !has_source;
             has_source = true;
-            let reason = match (&node, flow.target()) {
+            let reason = match (&node, self.target(flow)) {
                 (Node::Lfo(_), _) if needs_source => None,
                 _ if needs_source => {
                     types = None;
@@ -404,6 +520,9 @@ impl Patch {
                 }
                 (Node::Delay { .. } | Node::Arpeggiator(_), Target::Param(_)) => {
                     Some("cannot be used in a flow that sets a parameter")
+                }
+                (Node::Delay { .. } | Node::Arpeggiator(_), Target::Signal(_)) => {
+                    Some("cannot be used in a flow that goes to a signal")
                 }
                 (Node::Delay { .. }, _) if enveloped => {
                     Some("must come before `envelope`: it then delays the whole movement")
@@ -421,7 +540,7 @@ impl Patch {
             arpeggiated |= matches!(node, Node::Arpeggiator(_));
             enveloped |= matches!(node, Node::Envelope(_));
             oscillates |= matches!(node, Node::Lfo(_));
-            if let Err(reason) = node.connect(types.unwrap_or_default(), |name| self.input(name)) {
+            if let Err(reason) = node.connect(types.unwrap_or_default(), |name| self.source(name)) {
                 problems.add(span, format!("node `{name}`: {reason}"));
                 types = None;
                 continue;
@@ -451,13 +570,11 @@ impl Patch {
         if let Some(types) = types
             && !types.difference(expected).is_empty()
         {
-            let reason = match flow.target() {
+            let reason = match self.target(flow) {
                 Target::Output(to) => format!(
                     "output `{to}` expects MIDI but receives {types}: add a node such as `to_cc` or `to_note`"
                 ),
-                Target::Param(name) => {
-                    format!("parameter `{name}` expects {expected} but receives {types}")
-                }
+                to => format!("{to} expects {expected} but receives {types}"),
             };
             problems.add(flow.to.span(), reason);
         }
@@ -465,9 +582,18 @@ impl Patch {
 
     /// The types that the flow must end with.
     fn target_type(&self, flow: &RawFlow) -> Result<TypeSet, String> {
-        let name = match flow.target() {
+        let target = self.target(flow);
+        let name = match target {
             Target::Output(name) if self.outputs.contains_key(name) => return Ok(TypeSet::MIDI),
-            Target::Output(name) => return Err(format!("unknown output `{name}`")),
+            Target::Output(name) if self.signals.is_empty() => {
+                return Err(format!("unknown output `{name}`"));
+            }
+            Target::Output(name) => return Err(format!("unknown output or signal `{name}`")),
+            Target::Signal(name) => {
+                let signal = self.signals[name];
+                self.check_positions(flow, target, (signal.positions, "positions"))?;
+                return Ok(signal.kind.receives());
+            }
             Target::Param(name) => name,
         };
         let param = self
@@ -479,20 +605,42 @@ impl Patch {
                 "a flow cannot set parameter `{name}`: its type must be unipolar, bipolar, on_off, selector or duration"
             )
         })?;
-        if let Some(own) = param.positions()
-            && let Some(from) = flow.from()
-            && let Some(given) = self.input(from).and_then(|port| port.positions)
-            && own != given
-        {
-            return Err(format!(
-                "parameter `{name}` has {own} options, but input `{from}` has {given} positions"
-            ));
-        }
+        self.check_positions(flow, target, (param.positions(), "options"))?;
         Ok(receives)
     }
 
-    fn input(&self, name: &str) -> Option<Port> {
-        self.inputs.get(name).copied()
+    /// Checks that a selector goes to one of the same size.
+    fn check_positions(
+        &self,
+        flow: &RawFlow,
+        target: Target,
+        (own, what): (Option<u8>, &str),
+    ) -> Result<(), String> {
+        if let Some(own) = own
+            && let Some(from) = flow.from()
+            && let Ok(port) = self.source(from)
+            && let Some(given) = port.positions
+            && own != given
+        {
+            return Err(format!(
+                "{target} has {own} {what}, but {} `{from}` has {given} positions",
+                port.what
+            ));
+        }
+        Ok(())
+    }
+
+    /// What a flow can read: an input or a signal.
+    pub fn source(&self, name: &str) -> Result<Port, String> {
+        let port = self.inputs.get(name).or_else(|| self.signals.get(name));
+        port.copied().ok_or_else(|| {
+            let or_signal = if self.signals.is_empty() {
+                ""
+            } else {
+                " or signal"
+            };
+            format!("unknown input{or_signal} `{name}`")
+        })
     }
 
     /// The flows with `values`, which holds a valid value for each parameter.
@@ -508,15 +656,16 @@ impl Patch {
         let mut instance = |flow: &'a RawFlow| {
             let (mut through, mut uses) = (Vec::new(), Vec::new());
             let from = flow.from();
-            let mut types =
-                from.map_or_else(TypeSet::default, |from| self.inputs[from].kind.carries());
+            let mut types = from
+                .and_then(|from| self.source(from).ok())
+                .map_or_else(TypeSet::default, |port| port.kind.carries());
             for raw in &flow.through {
                 let mut raw = raw.clone();
                 let found = scope.resolve(raw.get_mut(), problems)?;
                 let position = through.len();
                 uses.extend(found.into_iter().map(|(name, slot)| (name, position, slot)));
                 let mut node = node::parse(raw, problems)?.1;
-                node.connect(types, |name| self.input(name)).ok()?;
+                node.connect(types, |name| self.source(name)).ok()?;
                 types = node.output(types);
                 through.push(node);
             }
@@ -524,7 +673,7 @@ impl Patch {
                 from,
                 through,
                 uses,
-                to: flow.target(),
+                to: self.target(flow),
             })
         };
         self.flows.iter().filter_map(&mut instance).collect()

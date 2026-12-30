@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
 
-use midiweaver_core::config::{self, Config, Flow, Node};
+use midiweaver_core::config::{self, Config, Control, Flow, Node};
 use midiweaver_core::midi::Message;
 use midiweaver_core::router::Router;
 use proptest::prelude::*;
@@ -26,7 +26,7 @@ fn config() -> Config {
     }
     let flow = |from: &str, through| Flow {
         scene: None,
-        from: Some(from.into()),
+        from: Some(Control::Input(from.into())),
         positions: None,
         through,
         live: Vec::new(),

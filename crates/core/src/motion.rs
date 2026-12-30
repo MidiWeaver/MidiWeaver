@@ -175,7 +175,7 @@ impl Motion {
 
     /// The same, but a key that goes down always gives a value: a parameter may
     /// have been moved elsewhere.
-    pub fn advance_param(&mut self, node: &Node, tempo: &Tempo, now: Duration) -> Option<Value> {
+    pub fn advance_setter(&mut self, node: &Node, tempo: &Tempo, now: Duration) -> Option<Value> {
         let struck = self.keys.is_struck();
         let value = self.advance(node, tempo, now);
         value.or_else(|| {
