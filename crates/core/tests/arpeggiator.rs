@@ -886,13 +886,10 @@ fn op() -> impl Strategy<Value = Op> {
     ]
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig { cases: 500, failure_persistence: None, ..ProptestConfig::default() })]
-
-    /// Whatever happens, no note stays, and the arpeggio stops with the keys.
-    #[test]
-    fn no_note_stays(ops in prop::collection::vec(op(), 0..80)) {
-        let patch = r#"
+/// Plays all this with two arpeggiators, one of which has a delay, then releases
+/// every key and waits for the end.
+fn play(name: &str, ops: Vec<Op>) -> Rig {
+    let patch = r#"
 [inputs]
 in = "midi"
 [outputs]
@@ -914,45 +911,82 @@ from = "in"
 through = [{ node = "arpeggiator", step = "$step", order = "$order", gate = "$gate" }]
 to = "out"
 "#;
-        let params = "params = { step = \"choice\", order = \"choice\", octaves = \"choice\", gate = \"knob\" }\nto =";
-        let setup = format!("{FOLLOWED}{}", scenes("test"))
-            .replace("\"keys\"", "[\"keys\", \"pads\"]")
-            .replace("to =", params);
-        // The keys of the setup come before its tables.
-        let setup = setup.replacen("start = \"one\"\n", "", 1);
-        let mut rig = Rig::new("any", &format!("start = \"one\"\n{setup}"), patch);
-        let mut ms = 0;
-        let ends = (60..64).flat_map(|note| [Op::Release(note), Op::Pad(note, false)]);
-        for op in ops.into_iter().chain(ends) {
-            match op {
-                Op::Press(note) => _ = rig.on(note),
-                Op::Release(note) => _ = rig.off(note),
-                Op::Pad(note, true) => _ = rig.message("pads", &on(note, 80)),
-                Op::Pad(note, false) => _ = rig.message("pads", &off(note)),
-                Op::Choice(number) => {
-                    rig.message("desk", &Message::ProgramChange { channel: 1, number });
-                }
-                Op::Gate(value) => _ = rig.message("desk", &cc(1, value)),
-                Op::Wait(more) => {
-                    ms += more;
-                    rig.at(ms);
-                }
-                Op::Clock(message) => _ = rig.real_time(message),
-                Op::Button(number) => _ = rig.press(number),
-                Op::Unplug => _ = rig.unplug("keys"),
+    let params = "params = { step = \"choice\", order = \"choice\", octaves = \"choice\", gate = \"knob\" }\nto =";
+    let setup = format!("{FOLLOWED}{}", scenes("test"))
+        .replace("\"keys\"", "[\"keys\", \"pads\"]")
+        .replace("to =", params);
+    // The keys of the setup come before its tables.
+    let setup = setup.replacen("start = \"one\"\n", "", 1);
+    let mut rig = Rig::new(name, &format!("start = \"one\"\n{setup}"), patch);
+    let mut ms = 0;
+    let ends = (60..64).flat_map(|note| [Op::Release(note), Op::Pad(note, false)]);
+    for op in ops.into_iter().chain(ends) {
+        match op {
+            Op::Press(note) => _ = rig.on(note),
+            Op::Release(note) => _ = rig.off(note),
+            Op::Pad(note, true) => _ = rig.message("pads", &on(note, 80)),
+            Op::Pad(note, false) => _ = rig.message("pads", &off(note)),
+            Op::Choice(number) => {
+                rig.message("desk", &Message::ProgramChange { channel: 1, number });
             }
-        }
-        // The longest step at the slowest tempo.
-        rig.at(ms + 13_000);
-        prop_assert_eq!(rig.router.next_deadline(), None);
-        let mut sounding = [0_i32; 128];
-        for (_, _, message) in &rig.sent {
-            match *message {
-                Message::NoteOn { note, .. } => sounding[usize::from(note)] += 1,
-                Message::NoteOff { note, .. } => sounding[usize::from(note)] -= 1,
-                _ => {}
+            Op::Gate(value) => _ = rig.message("desk", &cc(1, value)),
+            Op::Wait(more) => {
+                ms += more;
+                rig.at(ms);
             }
+            Op::Clock(message) => _ = rig.real_time(message),
+            Op::Button(number) => _ = rig.press(number),
+            Op::Unplug => _ = rig.unplug("keys"),
         }
-        prop_assert!(sounding.iter().all(|count| *count == 0), "{sounding:?}");
+    }
+    // The longest step at the slowest tempo.
+    rig.at(ms + 13_000);
+    assert_eq!(rig.router.next_deadline(), None);
+    rig
+}
+
+/// Whether every note gets as many note offs as note ons once nothing holds it.
+/// There are 16 at most, even if it was played more often.
+fn all_stop(rig: &Rig) -> bool {
+    let mut left = [0_i32; 128];
+    for (_, _, message) in &rig.sent {
+        match *message {
+            Message::NoteOn { note, .. } => {
+                let count = &mut left[usize::from(note)];
+                *count = 16.min(*count + 1);
+            }
+            Message::NoteOff { note, .. } => left[usize::from(note)] -= 1,
+            _ => {}
+        }
+    }
+    left.iter().all(|count| *count == 0)
+}
+
+/// The note of the first scene is still held while the fast ones of the second
+/// one repeat it, 17 times in all.
+#[test]
+fn a_note_repeated_very_often_stops() {
+    let ops = [
+        Op::Button(3),
+        Op::Press(61),
+        Op::Button(4),
+        Op::Choice(5),
+        Op::Press(61),
+        Op::Wait(63),
+    ];
+    let rig = play("very_often", ops.to_vec());
+    let count = |wanted: Message| rig.sent.iter().filter(|(.., m)| *m == wanted).count();
+    assert_eq!([count(on(61, 100)), count(off(61))], [17, 16]);
+    assert!(all_stop(&rig));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 500, failure_persistence: None, ..ProptestConfig::default() })]
+
+    /// Whatever happens, no note stays, and the arpeggio stops with the keys.
+    #[test]
+    fn no_note_stays(ops in prop::collection::vec(op(), 0..80)) {
+        let rig = play("any", ops);
+        prop_assert!(all_stop(&rig));
     }
 }
