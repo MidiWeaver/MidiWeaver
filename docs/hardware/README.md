@@ -16,6 +16,20 @@ MidiWeaver supports the Raspberry Pi 3, 3+, 4 and 5, with Raspberry Pi OS 64-bit
 
 These circuits are independent, as long as they do not use the same pins: build those you need. Each has its own [KiCad schematic](../../hardware/README.md).
 
+## Choosing the parts
+Everything can be tried on a breadboard, without a printed circuit board. The same chips are also sold in much smaller surface-mount (SMD) packages, which do not fit one. Check the end of the reference:
+
+| Chip | On a breadboard | Not these |
+|---|---|---|
+| MCP3008 | `MCP3008-I/P`, DIP-16 | `-I/SL` (SOIC) |
+| MCP23017 | `MCP23017-E/SP`, DIP-28 | `-E/SO`, `-E/SS`, `-E/ML` |
+| H11L1 | `H11L1M`, DIP-6 | `H11L1SM`, `H11L1SR2M` |
+
+- Shops may write PDIP or SPDIP for DIP. The resistors, capacitors and diodes are through-hole parts, with long legs.
+- A DIP chip goes across the middle gap of the breadboard. A notch or a dot marks the side of pin 1; the pins are then numbered counterclockwise, seen from above.
+- Female-to-male jumper wires connect the header of the Pi to the breadboard.
+- The pins of a DIN socket do not line up with the holes of a breadboard: solder wires to them.
+
 ## Before wiring
 - Power the Pi off.
 - Use 3.3 V only. **5 V on a pin of the Pi can destroy it.**
