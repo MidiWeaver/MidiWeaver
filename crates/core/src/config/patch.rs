@@ -352,14 +352,11 @@ impl Patch {
             }
             used_inputs.extend(node.with().map(str::to_owned));
             let reason = match (&node, flow.target()) {
-                (Node::Delay { .. }, Target::Param(_)) => {
+                (Node::Delay { .. } | Node::Arpeggiator(_), Target::Param(_)) => {
                     Some("cannot be used in a flow that sets a parameter")
                 }
                 (Node::Delay { .. }, _) if enveloped => {
                     Some("must come before `envelope`: it then delays the whole movement")
-                }
-                (Node::Envelope(_), Target::Param(_)) => {
-                    Some("cannot set a parameter yet, only make MIDI")
                 }
                 (node, _) if delayed && !enveloped && node.with().next().is_some() => {
                     Some("must come before `delay`, because it reads other inputs")

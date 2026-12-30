@@ -82,6 +82,8 @@ struct Flows {
     /// What an arpeggiator plays, made again at each step.
     notes: Vec<Note>,
     envelopes: Vec<Envelope>,
+    /// Those of `setters`. They move before the flows of `list` run.
+    param_envelopes: Vec<Envelope>,
     tempo: Tempo,
     tempo_control: Option<TempoControl>,
     /// The button that starts and stops the clock.
@@ -476,18 +478,21 @@ impl Router {
             new_flow(flow, to)
         });
         let mut list: Vec<Flow> = list.collect();
-        // Their ids come after those of the parameters.
-        let first_arpeggiator = first_param + config.setup.params.len();
-        let arpeggiators = arpeggiators(&mut list, first_arpeggiator);
-        let first_envelope = first_arpeggiator + arpeggiators.len();
-        let envelopes = envelopes(&mut list, first_envelope);
         let setters = config.setup.setters.iter().filter_map(|setter| {
             let mut flow = new_flow(&setter.flow, PortId(first_param + setter.param))?;
             flow.combined.get_or_insert_default();
             flow.pickup = None;
             Some(flow)
         });
-        let setters: Vec<Flow> = setters.collect();
+        let mut setters: Vec<Flow> = setters.collect();
+        // Their ids come after those of the parameters.
+        let first = first_param + config.setup.params.len();
+        let param_envelopes = envelopes(&mut setters, first);
+        let first = first + param_envelopes.len();
+        let envelopes = envelopes(&mut list, first);
+        let first = first + envelopes.len();
+        // Last, because they keep the places of the flows.
+        let arpeggiators = arpeggiators(&mut list, first);
         let triggers = config.setup.triggers.iter().filter_map(|trigger| {
             let positions = trigger.scenes.len().try_into().ok();
             let origin = find_origin(&trigger.control, positions)?;
@@ -545,8 +550,9 @@ impl Router {
                 scene: config.setup.start,
                 triggers,
                 list,
-                // Each may change once for an event.
-                changed: Vec::with_capacity(groups.len() + setters.len()),
+                // Each may change once for an event, and the parameters again when
+                // an envelope moves just after.
+                changed: Vec::with_capacity(groups.len() + 2 * setters.len()),
                 setters,
                 params: Params {
                     first: first_param,
@@ -559,6 +565,7 @@ impl Router {
                 notes: Vec::with_capacity(if arpeggiators.is_empty() { 0 } else { NOTES }),
                 arpeggiators,
                 envelopes,
+                param_envelopes,
                 tempo,
                 tempo_control,
                 play,
@@ -693,7 +700,7 @@ impl Router {
             switch.reset(closed);
             let state = Event::Initial(closed);
             self.flows.read_selectors(input, state);
-            self.flows.set_params(input, state);
+            self.flows.set_params(0, Some((input, (0, 0), state)));
             for flow in &mut self.flows.list {
                 flow.follow(input, state, true);
                 for (id, event) in &self.flows.changed {
@@ -744,15 +751,17 @@ impl Router {
     }
 
     /// Moves the time to `now`: sends the ticks of the clock, the steps of the
-    /// arpeggios, the movements of the envelopes and what `delay` nodes held back until then, and reports the
-    /// switches that changed while they were being debounced.
+    /// arpeggios, the movements of the envelopes and what `delay` nodes held
+    /// back until then, and reports the switches that changed while they were
+    /// being debounced.
     /// To be called before each event, and at [`Self::next_deadline`].
     pub fn poll(&mut self, now: Duration, mut send: impl FnMut(PortId, &Message)) {
         self.flows.tempo.catch_up(now);
         for arpeggiator in &mut self.flows.arpeggiators {
             arpeggiator.catch_up(now);
         }
-        for envelope in &mut self.flows.envelopes {
+        let envelopes = self.flows.envelopes.iter_mut();
+        for envelope in envelopes.chain(&mut self.flows.param_envelopes) {
             envelope.catch_up(now);
         }
         while let Some(deadline) = self.next_deadline().filter(|deadline| *deadline <= now) {
@@ -793,6 +802,11 @@ impl Router {
         }
         self.flows.tracker.release(input, &mut send);
         self.flows.release_envelopes(input, &mut send);
+        for index in 0..self.flows.param_envelopes.len() {
+            if self.flows.param_envelopes[index].forget(input) {
+                self.flows.stop_param_envelope(index);
+            }
+        }
         for index in 0..self.flows.arpeggiators.len() {
             let arpeggiator = &mut self.flows.arpeggiators[index];
             if arpeggiator.forget(input) {
@@ -906,6 +920,71 @@ impl Flow {
         match self.through.last() {
             Some(Node::Envelope(settings)) => Some(*settings),
             _ => None,
+        }
+    }
+
+    /// Cuts the flow after `node`, an envelope whose id is `port`. Returns what
+    /// comes after, which reads it.
+    fn cut(&mut self, node: usize, port: PortId) -> Self {
+        let through = self.through.split_off(node + 1);
+        let (before, mut after): (Vec<_>, Vec<_>) = std::mem::take(&mut self.live)
+            .into_iter()
+            .partition(|live| live.node <= node);
+        for live in &mut after {
+            live.node -= node + 1;
+        }
+        self.live = before;
+        self.combined = None;
+        // The places of the settings have changed.
+        self.reserve();
+        Self {
+            scene: self.scene,
+            origin: Origin {
+                device: port,
+                control: None,
+                positions: None,
+                state: None,
+                raw: None,
+                encoder: None,
+                toggle: None,
+            },
+            through,
+            live: after,
+            to: self.to,
+            ends: [None; 2],
+            last: None,
+            // It is at rest until the first key.
+            combined: Some(Combined {
+                first: Some(Value::Number(0.0)),
+                last: None,
+            }),
+            pressed: Pressed::default(),
+            pickup: None,
+            arpeggiator: None,
+            envelope: None,
+        }
+    }
+
+    /// Gives an event to the envelope that ends a flow which sets a parameter.
+    /// The state of a switch at startup is not a press.
+    fn strike(&mut self, source: Source, event: Event<'_>, active: bool, envelope: &mut Envelope) {
+        if self.origin.device != source.input || matches!(event, Event::Initial(_)) {
+            return;
+        }
+        let Some(signal) = self.origin.signal(event) else {
+            return;
+        };
+        let released = match &signal {
+            Signal::Midi(message) => matches!(**message, Message::NoteOff { .. }),
+            Signal::OnOff(on) => !on,
+            _ => false,
+        };
+        if released {
+            envelope.release(source);
+        } else if active {
+            pass(&self.through, signal, &mut |signal| {
+                envelope.take(source, &signal);
+            });
         }
     }
 
@@ -1507,14 +1586,51 @@ impl Flows {
         }
     }
 
-    /// Runs the flows that set a parameter. Nothing is sent.
-    fn set_params(&mut self, input: PortId, event: Event<'_>) {
-        for (index, setter) in self.setters.iter_mut().enumerate() {
+    /// Runs the flows that set a parameter, and moves their envelopes. Nothing is
+    /// sent. They read what has changed from the place `known`, then this event
+    /// with its key.
+    fn set_params(&mut self, known: usize, event: Option<(PortId, (u8, u8), Event<'_>)>) {
+        let given = event.map(|(input, _, event)| (input, event));
+        let now = self.agenda.now;
+        for index in 0..self.setters.len() {
+            let mut envelopes = self.param_envelopes.iter_mut();
+            // The flows before this one have told it which keys are down.
+            let level = envelopes.find(|e| e.reader == index).and_then(|envelope| {
+                let settings = self.setters[envelope.flow].adsr()?;
+                if !envelope.is_due(&settings, now) {
+                    return None;
+                }
+                // A key always gives a value: the parameter may be elsewhere.
+                let struck = envelope.is_struck();
+                let level = envelope.advance(&settings, self.tempo.beat, now);
+                let level = level.or_else(|| struck.then(|| envelope.level()))?;
+                Some((envelope.port, Event::Set(Value::Number(level))))
+            });
+            let setter = &mut self.setters[index];
             let active = setter.scene.is_none() || setter.scene == self.scene;
+            let changed = self.changed[known..].iter().chain(&given).chain(&level);
+            if let Some(envelope) = setter.envelope {
+                for (id, event) in changed {
+                    setter.follow(*id, *event, active);
+                }
+                if let Some((input, key, event)) = event {
+                    let source = Source {
+                        input,
+                        flow: index,
+                        key,
+                        press: 0,
+                    };
+                    setter.strike(source, event, active, &mut self.param_envelopes[envelope]);
+                }
+                continue;
+            }
             let param = setter.to.0 - self.params.first;
             let value = &mut self.params.values[param];
             let mover = &mut self.params.movers[param];
-            if setter.origin.device == input && setter.origin.is_from(event) {
+            if let Some((input, event)) = given
+                && setter.origin.device == input
+                && setter.origin.is_from(event)
+            {
                 setter.align_param(*value, self.tempo.beat);
             }
             // The same for a toggle: the parameter may have changed since.
@@ -1522,7 +1638,7 @@ impl Flows {
                 *state = on;
             }
             let mut change = Change::Nothing;
-            for (id, event) in self.changed.iter().chain([&(input, event)]) {
+            for (id, event) in changed {
                 change = change.max(setter.follow(*id, *event, active));
                 if setter.receive(*id, *event, active) {
                     change = Change::Input;
@@ -1545,6 +1661,44 @@ impl Flows {
         }
     }
 
+    /// The same, outside of the flows that send: those that read a parameter only
+    /// take its value.
+    fn update_params(&mut self, event: Option<(PortId, (u8, u8), Event<'_>)>) {
+        let known = self.changed.len();
+        self.set_params(known, event);
+        for flow in &mut self.list {
+            let active = flow.scene.is_none() || flow.scene == self.scene;
+            for (id, event) in &self.changed[known..] {
+                flow.follow(*id, *event, active);
+            }
+        }
+        self.changed.truncate(known);
+    }
+
+    /// Moves the envelopes that set a parameter. `false` if none is due.
+    fn move_params(&mut self) -> bool {
+        let now = self.agenda.now;
+        let mut envelopes = self.param_envelopes.iter();
+        let due = envelopes.any(|envelope| {
+            let settings = self.setters[envelope.flow].adsr();
+            settings.is_some_and(|settings| envelope.is_due(&settings, now))
+        });
+        if due {
+            self.update_params(None);
+        }
+        due
+    }
+
+    /// Puts an envelope that sets a parameter back to 0 at once.
+    fn stop_param_envelope(&mut self, index: usize) {
+        let envelope = &mut self.param_envelopes[index];
+        if envelope.stop() {
+            let level = Event::Set(Value::Number(0.0));
+            let port = envelope.port;
+            self.update_params(Some((port, (0, 0), level)));
+        }
+    }
+
     /// Moves the time, which never goes back.
     fn advance(&mut self, now: Duration) {
         self.agenda.now = self.agenda.now.max(now);
@@ -1554,6 +1708,10 @@ impl Flows {
         for index in 0..self.envelopes.len() {
             self.envelopes[index].clear();
             self.stop_envelope(index, send);
+        }
+        for index in 0..self.param_envelopes.len() {
+            self.param_envelopes[index].clear();
+            self.stop_param_envelope(index);
         }
         self.agenda.clear();
         self.arpeggiators.iter_mut().for_each(Arpeggiator::clear);
@@ -1638,12 +1796,19 @@ impl Flows {
                         self.stop_envelope(index, send);
                     }
                 }
+                for index in 0..self.param_envelopes.len() {
+                    let scene = self.setters[self.param_envelopes[index].flow].scene;
+                    if scene.is_some() && scene != selected {
+                        self.param_envelopes[index].sleep();
+                        self.stop_param_envelope(index);
+                    }
+                }
             }
             self.scene = selected;
             self.send_settings(|settings| settings.scene == selected, send);
         }
         self.control_clock(input, event, send);
-        self.set_params(input, event);
+        self.set_params(0, Some((input, key, event)));
         self.run(input, key, event, send);
         // A `delay` of 0 holds nothing back.
         self.resume(send);
@@ -1808,8 +1973,9 @@ impl Flows {
         }
     }
 
-    /// Sends what `delay` nodes held back and is now due, plays the steps of the
-    /// arpeggios, then moves the envelopes. A note ends before another begins.
+    /// Moves the envelopes that set a parameter, sends what `delay` nodes held
+    /// back and is now due, plays the steps of the arpeggios, then moves the other
+    /// envelopes. A note ends before another begins.
     fn resume(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
         loop {
             for index in 0..self.arpeggiators.len() {
@@ -1817,7 +1983,11 @@ impl Flows {
                     self.end_step(index, ended, send);
                 }
             }
-            if !self.leave_delay(send) && !self.play_step(send) && !self.move_envelope(send) {
+            let moved = self.move_params()
+                || self.leave_delay(send)
+                || self.play_step(send)
+                || self.move_envelope(send);
+            if !moved {
                 return;
             }
         }
@@ -1953,7 +2123,9 @@ impl Flows {
         let steps = arpeggiators.filter_map(|a| a.next(&self.tempo));
         let envelopes = self.envelopes.iter();
         let moves = envelopes.filter_map(|e| e.next(&self.list[e.flow].adsr()?));
-        steps.chain(moves).min()
+        let envelopes = self.param_envelopes.iter();
+        let params = envelopes.filter_map(|e| e.next(&self.setters[e.flow].adsr()?));
+        steps.chain(moves).chain(params).min()
     }
 
     /// Moves the first envelope that is due. `false` if there is none.
@@ -1964,7 +2136,7 @@ impl Flows {
             let Some(settings) = self.list[envelope.flow].adsr() else {
                 continue;
             };
-            if envelope.next(&settings).is_none_or(|next| next > now) {
+            if !envelope.is_due(&settings, now) {
                 continue;
             }
             if let Some(level) = envelope.advance(&settings, self.tempo.beat, now) {
@@ -2041,68 +2213,43 @@ fn arpeggiators(flows: &mut [Flow], first: usize) -> Vec<Arpeggiator> {
 }
 
 /// Cuts each flow that has an envelope after this node. The first part makes
-/// the envelope move, and the second one, added at the end, reads it as a
-/// control. The ids of these controls begin at `first`.
+/// the envelope move, and the second one, placed after all those that share it,
+/// reads it as a control. The ids of these controls begin at `first`.
 fn envelopes(flows: &mut Vec<Flow>, first: usize) -> Vec<Envelope> {
-    let mut list = Vec::new();
-    // What the flows that share one have in common.
-    let mut shared = Vec::new();
-    for index in 0..flows.len() {
-        let reader = flows.len();
-        let flow = &mut flows[index];
+    let mut list: Vec<Envelope> = Vec::new();
+    // The second part of the last one, and what the flows that share it have in
+    // common.
+    let mut last: Option<((usize, PortId), Flow)> = None;
+    let mut cut = Vec::with_capacity(flows.len());
+    for mut flow in flows.drain(..) {
         let mut nodes = flow.through.iter().enumerate();
         let found = nodes.find_map(|(i, node)| match node {
-            Node::Envelope(settings) => Some((i, settings.id)),
+            Node::Envelope(settings) => Some((i, (settings.id, flow.to))),
             _ => None,
         });
-        let Some((node, id)) = found else { continue };
-        let through = flow.through.split_off(node + 1);
-        let live = std::mem::take(&mut flow.live);
-        let (before, mut after): (Vec<_>, Vec<_>) =
-            live.into_iter().partition(|live| live.node <= node);
-        flow.live = before;
-        flow.combined = None;
-        // The places of the settings have changed.
-        flow.reserve();
-        let known = shared.iter().position(|other| *other == (id, flow.to));
-        flow.envelope = Some(known.unwrap_or(list.len()));
-        if known.is_some() {
-            continue;
+        // Those that share one follow one another.
+        let shared = last.as_ref().map(|(shared, _)| *shared);
+        let known = shared.is_some() && shared == found.map(|(_, shared)| shared);
+        if !known && let Some((_, reader)) = last.take() {
+            cut.push(reader);
         }
-        shared.push((id, flow.to));
-        let port = PortId(first + list.len());
-        list.push(Envelope::new(index, reader, port));
-        for live in &mut after {
-            live.node -= node + 1;
+        if let Some((node, shared)) = found {
+            let port = PortId(first + list.len() - usize::from(known));
+            let reader = flow.cut(node, port);
+            if !known {
+                last = Some((shared, reader));
+                list.push(Envelope::new(cut.len(), port));
+            }
+            flow.envelope = Some(list.len() - 1);
         }
-        let reader = Flow {
-            scene: flow.scene,
-            origin: Origin {
-                device: port,
-                control: None,
-                positions: None,
-                state: None,
-                raw: None,
-                encoder: None,
-                toggle: None,
-            },
-            through,
-            live: after,
-            to: flow.to,
-            ends: [None; 2],
-            last: None,
-            // It is at rest until the first key.
-            combined: Some(Combined {
-                first: Some(Value::Number(0.0)),
-                last: None,
-            }),
-            pressed: Pressed::default(),
-            pickup: None,
-            arpeggiator: None,
-            envelope: None,
-        };
-        flows.push(reader);
+        cut.push(flow);
     }
+    cut.extend(last.map(|(_, reader)| reader));
+    for envelope in &mut list {
+        let reads = |flow: &Flow| flow.origin.device == envelope.port;
+        envelope.reader = cut.iter().position(reads).unwrap_or(envelope.flow);
+    }
+    *flows = cut;
     list
 }
 

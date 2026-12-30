@@ -71,10 +71,10 @@ pub(crate) struct Envelope {
 }
 
 impl Envelope {
-    pub fn new(flow: usize, reader: usize, port: PortId) -> Self {
+    pub fn new(flow: usize, port: PortId) -> Self {
         Self {
             flow,
-            reader,
+            reader: flow,
             port,
             keys: Vec::with_capacity(KEYS),
             strike: None,
@@ -160,6 +160,21 @@ impl Envelope {
         self.phase = Phase::Rest;
         self.length = Duration::ZERO;
         std::mem::replace(&mut self.level, 0.0) != 0.0
+    }
+
+    /// Whether a key has gone down since the last call of [`Self::advance`].
+    pub const fn is_struck(&self) -> bool {
+        self.strike.is_some()
+    }
+
+    /// The last value given.
+    pub const fn level(&self) -> f64 {
+        self.level
+    }
+
+    /// Whether [`Self::advance`] must be called at `now`.
+    pub fn is_due(&self, settings: &Adsr, now: Duration) -> bool {
+        self.next(settings).is_some_and(|next| next <= now)
     }
 
     /// When [`Self::advance`] must next be called.
