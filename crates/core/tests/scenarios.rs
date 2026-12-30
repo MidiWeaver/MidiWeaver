@@ -329,3 +329,8 @@ fn arpeggiator() {
 fn hold() {
     run("hold.toml");
 }
+
+#[test]
+fn rhythms() {
+    run("rhythms.toml");
+}

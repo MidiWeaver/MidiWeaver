@@ -1,0 +1,11 @@
+# The steps follow the drum machine. Without `from`, the tempo is always `tempo`.
+[clock]
+from = "drums"
+tempo = "120bpm"
+
+# Hold a chord. After a press on the hold button, it goes on without the keys.
+[[routes]]
+use = "layers"
+inputs = { keys = "keyboard" }
+outputs = { out = "synth" }
+params = { density = "density_knob", hold = "hold_button" }

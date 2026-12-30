@@ -1,0 +1,42 @@
+# One chord plays three rhythms at once: x is a note, . a silence.
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+[params]
+density = { type = "selector", options = [0, 2, 3, 5, 7, 9, 11, 13, 16], default = 4 }
+hold = { type = "on_off", default = false }
+
+# The bass: x..x..x.
+[[flows]]
+from = "keys"
+through = [
+  { node = "filter", type = "note" },
+  { node = "arpeggiator", step = "1/8", hits = 3, steps = 8, hold = "$hold" },
+  { node = "transpose", semitones = -12 },
+  { node = "set_channel", channel = 1 },
+]
+to = "out"
+
+# The whole chord, between the notes of the bass: ..x...x.
+[[flows]]
+from = "keys"
+through = [
+  { node = "filter", type = "note" },
+  { node = "arpeggiator", step = "1/8", order = "chord", hits = 2, steps = 8, offset = 2, gate = 0.3, hold = "$hold" },
+  { node = "set_channel", channel = 2 },
+]
+to = "out"
+
+# High notes, more or less dense: x..x.x.x..x.x.x. with 7.
+[[flows]]
+from = "keys"
+through = [
+  { node = "filter", type = "note" },
+  { node = "arpeggiator", step = "1/16", octaves = 2, hits = "$density", steps = 16, hold = "$hold" },
+  { node = "transpose", semitones = 12 },
+  { node = "set_channel", channel = 3 },
+]
+to = "out"
