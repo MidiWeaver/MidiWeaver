@@ -1,6 +1,6 @@
 # arpeggiator
 
-Plays the notes that are held one after the other, for as long as they are held.
+Plays the notes that are held one after the other, for as long as they are held, or longer with `hold`.
 
 **Handles** notes. **Gives** other notes. The rest, such as the pedal, the pitch bend and the CCs, passes unchanged.
 
@@ -12,6 +12,8 @@ Plays the notes that are held one after the other, for as long as they are held.
 | `order` | `"up"`, `"down"`, `"up_down"`, `"up_down_twice"`, `"played"`, `"random"` or `"chord"`: see [Order](#order) | `"up"` | through a `selector` |
 | `octaves` | 1..4: see [Octaves](#octaves) | 1 | through a `selector` |
 | `gate` | 0..1, the part of the step during which the note sounds | 0.5 | yes |
+| `swing` | 0..1, how late every second note comes: see [Swing](#swing) | 0 | yes |
+| `hold` | `true` or `false`: whether the arpeggio goes on without the keys: see [Hold](#hold) | `false` | yes |
 
 ## Example
 ```toml
@@ -27,7 +29,7 @@ through = [{ node = "arpeggiator", step = "1/16", order = "up", octaves = 2 }]
 to = "out"
 ```
 
-`"1/16"` needs a tempo in [`setup.toml`](../reference/setup-toml.md#tempo-clock). The example `20-arpeggiator` adds buttons for the order, and a knob for `gate`. The guide [Play arpeggios](../guides/arpeggios.md) shows what this node does with others.
+`"1/16"` needs a tempo in [`setup.toml`](../reference/setup-toml.md#tempo-clock). The example `20-arpeggiator` adds buttons for the order and for `hold`, and a knob for `gate`. The guide [Play arpeggios](../guides/arpeggios.md) shows what this node does with others.
 
 ## Order
 With C, E and G held:
@@ -66,6 +68,47 @@ With three notes, a turn of `up_down` lasts 4 steps, and one of `up_down_twice` 
 
 A note always ends before the next one begins.
 
+## Swing
+With `swing`, notes go by pairs, and the second one of each pair is late:
+
+| `swing` | The second note | Sounds |
+|---|---|---|
+| 0 | exactly in the middle of the pair | regular |
+| 0.67 | at two thirds | ternary, as in jazz or a shuffle |
+| 1 | at three quarters | as strong as it gets |
+
+The first note of each pair stays in time, so the arpeggio never drifts. While the clock plays, the pairs are counted from Start. `gate` counts up to the next note, late or not: with `gate = 1`, there is still no silence.
+
+## Hold
+With `hold = true`, the arpeggio goes on when the keys are released. Many keyboards call this *latch*.
+
+| You | The arpeggio |
+|---|---|
+| release some keys, or all of them | does not change |
+| press a key while another is down | adds its note |
+| press a key when all are up | takes this new chord in place of the old one, from its first note, without a break in the rhythm |
+| turn `hold` off | only keeps the notes whose keys are down; if there is none, it stops |
+
+To switch it with a button, use a parameter:
+
+```toml
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+[params]
+hold = { type = "on_off", default = false }
+
+[[flows]]
+from = "keys"
+through = [{ node = "arpeggiator", step = "1/16", hold = "$hold" }]
+to = "out"
+```
+
+Declare the button with [`toggle = true`](../reference/hardware-toml.md#toggle), so that one press turns it on and the next one off.
+
 ## When the notes fall
 **If the [clock](../guides/tempo.md) plays and `step` is a note value**, the notes fall on the steps counted from Start. The first one waits for the next step. The arpeggio then stays in time with the drum machine, however the keys are pressed. The clock plays after a Start, received from the device in `from` or sent with `play`.
 
@@ -79,13 +122,13 @@ A note always ends before the next one begins.
 
 ## While you play
 - **A key is pressed or released, others are held:** the arpeggio goes on from the note that it has just played. In `up`, the next one is the first that is higher.
-- **The last key is released:** the note that sounds keeps its length, then the arpeggio stops. The next key begins a new one.
+- **The last key is released**, without `hold`: the note that sounds keeps its length, then the arpeggio stops. The next key begins a new one.
 - **Velocity:** each note takes that of its key, in every octave.
 - **A setting changes:** the new value counts from the next note. The arpeggio does not begin again.
 
 | Event | The arpeggio |
 |---|---|
-| the scene changes | stops after the note that sounds. Its keys do nothing more, even if the scene comes back while they are held |
+| the scene changes | stops after the note that sounds, even with `hold`. Its keys do nothing more, even if the scene comes back while they are held |
 | the device is unplugged | stops at once, unless keys of another device are held |
 | panic, or MidiWeaver stops | stops at once |
 

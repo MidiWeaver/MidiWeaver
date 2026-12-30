@@ -53,6 +53,7 @@ The flows of an optional input or output that is not connected are ignored. At l
 |---|---|---|---|
 | `unipolar` | 0.0..1.0 | required | yes |
 | `bipolar` | -1.0..1.0 | required | yes |
+| `on_off` | `true` or `false` | required | yes: a button is on while it is down, or changes at each press with [`toggle`](hardware-toml.md#toggle) |
 | `selector` | a position in `options`, a list of 1 to 128 values, from 0 | required | yes |
 | `channel` | 1..16 | optional | no |
 | `note` | 0..127 | optional | no |
@@ -64,7 +65,7 @@ The flows of an optional input or output that is not connected are ignored. At l
 
 The `options` of a `selector` are written like the setting that they replace: numbers, lists such as `[0, 4, 7]`, durations such as `"1/8"`, or words such as `"up"` for the `order` of an [`arpeggiator`](../nodes/arpeggiator.md). All of them must be valid there.
 
-Without a `default`, the route must give the value. `on_off` parameters do not exist yet: no node has such a setting.
+Without a `default`, the route must give the value.
 
 ### Durations
 A duration is a text, without a space: a number and a unit, or a note value.
@@ -127,6 +128,7 @@ to = "out"
 |---|---|
 | `unipolar` | a `unipolar` or an `on_off` |
 | `bipolar` | a `bipolar` |
+| `on_off` | an `on_off` |
 | `duration` | a `duration`, from [`to_duration`](../nodes/to_duration.md) |
 | `selector` | a `selector` with as many positions as the parameter has `options` |
 

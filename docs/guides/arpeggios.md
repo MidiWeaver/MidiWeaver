@@ -2,7 +2,7 @@
 
 An arpeggio plays the notes of a chord one after the other. The node [`arpeggiator`](../nodes/arpeggiator.md) does this with the keys that you hold. Its page gives all its settings; this one shows how to use it, and what it does with other nodes.
 
-The example `20-arpeggiator` follows a drum machine, with buttons for the order of the notes and a knob for their length.
+The example `20-arpeggiator` follows a drum machine, with buttons for the order of the notes, a button to hold them and a knob for their length.
 
 ## 1. Switch off the one of the keyboard
 Many keyboards have their own arpeggiator, such as the MPK mini or the KeyStep. If both are on, MidiWeaver receives notes that already come one after the other, and has no chord to work on. Switch off that of the keyboard: you can then use the settings below, in time with everything else.
@@ -31,19 +31,63 @@ step = { type = "selector", options = ["1/4", "1/8", "1/8t", "1/16"], default = 
 order = { type = "selector", options = ["up", "down", "up_down", "random"], default = 0 }
 octaves = { type = "selector", options = [1, 2, 3], default = 0 }
 gate = { type = "unipolar", default = 0.5 }
+swing = { type = "unipolar", default = 0 }
+hold = { type = "on_off", default = false }
 
 [[flows]]
 from = "keys"
 through = [
-  { node = "arpeggiator", step = "$step", order = "$order", octaves = "$octaves", gate = "$gate" },
+  { node = "arpeggiator", step = "$step", order = "$order", octaves = "$octaves", gate = "$gate", swing = "$swing", hold = "$hold" },
 ]
 to = "out"
 ```
 
-Each parameter can stay as it is, be set in the route, or [follow a control](live-control.md). A `selector` follows a knob declared `as = "selector"`, or a [group of buttons](../reference/setup-toml.md#buttons-that-choose-selectors).
+Each parameter can stay as it is, be set in the route, or [follow a control](live-control.md). ## 4. Choose the order with a wheel or buttons
+In `options`, each word has a number: its place in the list, counted from 0. Here, `"up"` is 0, `"down"` is 1, and so on. The control gives the number, and the list says what it means. You decide which orders are there, and which one follows which.
+
+| Control | In `hardware.toml` | It chooses |
+|---|---|---|
+| a wheel that turns without end, with clicks | [`right` and `left`](encoders.md), and `as = "selector"` | the next or the previous one at each click. It stops at both ends of the list |
+| a wheel or a knob that sends 0 to 127 | `as = "selector"` | one by zone: its travel is divided into equal parts |
+| buttons | [a group](../reference/setup-toml.md#buttons-that-choose-selectors), in `setup.toml` | one by button |
+
+For example, with an endless wheel:
+
+```toml
+[inputs.order_wheel]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 20
+right = 65
+left = 63
+as = "selector"
+```
+
+Then, in the route, `params = { order = "order_wheel" }`. The same goes for `step` and `octaves`.
 
 ## Ideas
 Nodes before the arpeggiator change the chord that it receives. Nodes after it change each note that it plays.
+
+### Let it play alone
+Some keyboards, such as the MPK mini, have a *latch* mode: the arpeggio goes on when the keys are released, until the next chord. This is `hold`. Choose a button of the controller:
+
+```toml
+[inputs.hold_button]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 35
+as = "on_off"
+toggle = true           # on at one press, off at the next
+```
+
+In the route, `params = { hold = "hold_button" }`. Both hands are then free, for the knobs or for another keyboard.
+
+The sustain pedal can do the same, for as long as it is down: name CC 64 as a control, without `toggle`, and use it for `hold`. Add `{ node = "filter", except_cc = [64] }` before the arpeggiator, so that the synthesizer does not hold the notes too.
+
+### Make it dance
+`swing` delays every second note. Try 0.3 for a light effect, and 0.67 for a ternary rhythm. On a knob, it goes from a machine to a shuffle while you play.
 
 ### A whole arpeggio from one key
 [`chord`](../nodes/chord.md) before makes a chord of each key:
@@ -182,5 +226,7 @@ to = "out"
 |---|---|
 | nothing at the first key, then the arpeggio | the clock plays: the first note waits for the next step |
 | an arpeggio that is not in time with the drum machine | its Start was not received. Stop it and start it again: a device that already played when MidiWeaver started gives its tempo, but not where its bar begins |
+| an arpeggio that does not stop | `hold` is on: press its button again, or [panic](../reference/hardware-toml.md#panic) |
+| `hold` that changes every second press only | the button already changes its state by itself: remove `toggle`, or set it to *momentary* in the controller |
 | notes in no clear order | the arpeggiator of the keyboard is on too |
 | too many notes at once | the keys also go to the synthesizer through another route, or the synthesizer plays its own keyboard: see *Local Control* in its manual |
