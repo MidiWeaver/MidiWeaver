@@ -68,15 +68,64 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
 
 ## After v1
 - CV and gate inputs. A gate is an `on_off`, a CV a `unipolar` or a `bipolar`. The voltages of modular systems must be brought within what the Pi accepts.
-- Two general nodes for values: one that smooths them, one that brings them to regular steps.
 - Lua scripts, and a script node.
 - Feedback on LEDs, the Raspberry Pi Sense HAT or an LCD (a "monitor" device). The engine publishes its events outside the real-time path so that such a device can subscribe to them.
 - MPE and NRPN.
 - Optional Active Sensing per output (`active_sensing = true`, off by default), so that a synthesizer silences itself if the Pi or the cable fails. Deferred until the engine's timing has been measured on a Pi.
 - Patch sharing, for the files of `patches/`: folder, zip import/export, GitHub.
 - A printed circuit board in `hardware/`, once the wiring is validated on a Pi. KiCad schematics, one per component, are there from v0 on. Hardware sources are licensed under CERN-OHL-S-2.0.
-- Other nodes: echo, note_length, smooth, rate_limit, clock_divide, scale-aware chords, release velocity.
+- Other nodes: see [Ideas for nodes](#ideas-for-nodes).
 - Node graph view, MIDI 2.0, Bluetooth.
+
+## Ideas for nodes
+From a comparison with Bitwig, Ableton Live, mididings and Midihub (December 2026). Nothing is decided: the names are provisional, and each node is designed before it is written. v1 needs none of them. They are in the order in which they seem most useful.
+
+**1. Fill gaps.** Small, and they make the other nodes more useful. To be written shortly before or after the web UI.
+
+| Node | Does | For example |
+|---|---|---|
+| `from_velocity`, `from_note`, `from_cc`, `from_pitchbend`, `from_aftertouch` | the reverse of the `to_` nodes: take a value out of MIDI messages | the filter opens with strong or high notes; the modulation wheel moves another CC |
+| `to_on_off` | on above a threshold, off below, with a margin. After `min`, `max` or a reversed `range`, it also gives *and*, *or* and *not* | an expression pedal pushed to its end starts an effect |
+| `to_selector` | a value chooses a position, or each press goes to the next one | one footswitch goes through the sounds |
+| `smooth` | makes a value glide | a knob that does not jump |
+| `steps` | brings a value to regular steps | an LFO like a staircase |
+
+**2. Play on stage.** All but `echo` and `map_notes` need to know which keys are held, so they can share this part.
+
+| Node | Does | For example |
+|---|---|---|
+| `voices` | limits the number of notes, and keeps the last, the lowest or the highest | a bass that follows the lowest note of the chords |
+| `latch` | a note goes on after its key, until the next one or a second press | a drone without holding a key |
+| `note_length` | a fixed length, or a start when the key goes up | short pads that play long sounds |
+| `distribute` | gives each note the next channel of a list | chords on two monophonic synthesizers |
+| `echo` | several repeats, softer and transposed. With a time that gets shorter, a bounce | one flow instead of one per repeat |
+| `map_notes` | a table from note to note | the pads of a keyboard on the layout of a drum machine |
+
+`split` could also keep the notes played softly or hard.
+
+**3. Create.**
+
+| Node | Does |
+|---|---|
+| `strum` | spreads a chord as on a guitar, up or down |
+| `harmonize` | adds a third or a fifth that stays in the scale |
+| `chance` | lets some notes pass, at random |
+| `humanize` | varies the force and the time of the notes a little |
+| `quantize` | holds each note back until the next beat |
+| `sequence` | reads a list of values in time with the clock |
+
+`humanize` and `quantize` can only make notes later: a note played live cannot come earlier.
+
+**4. Adapt to devices.**
+
+| Node | Does |
+|---|---|
+| `sustain` | turns the pedal into longer notes, for synthesizers that ignore CC 64 |
+| `clock_divide` | a slower clock |
+| `rate_limit` | keeps a DIN output from being flooded: it carries about 1,000 messages per second |
+| `release_velocity` | changes the velocity of the note offs. It waits for a real need |
+
+**No new node is needed** to repeat a held note (`arpeggiator` with `order = "chord"`), to fade from one sound to another (`curve`), for a tremolo (`lfo`) or for a fixed velocity (`velocity`). Very particular effects are for Lua scripts.
 
 ## Open questions
 - **14-bit CCs.** MIDI pairs each CC from 0 to 31 with the one 32 numbers higher, which adds 7 bits of precision. Nothing is decided: neither whether to support them, nor how. Many devices use CCs 33 to 63 for other settings, so a pair can never be assumed. In the engine these values are already a single number from 0 to 1, so only the inputs and the outputs would change. The bank, CC 0 and 32, is a separate case that is already handled: it is a number, and needs both parts.
