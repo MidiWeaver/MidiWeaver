@@ -1,0 +1,11 @@
+# The tempo comes from the drum machine. Without `from`, it is always `tempo`.
+[clock]
+from = "drums"
+tempo = "120bpm"
+
+# The knob chooses the length of the echo.
+[[routes]]
+use = "synced-echo"
+inputs = { keys = "keyboard" }
+outputs = { out = "synth" }
+params = { time = "length_knob" }

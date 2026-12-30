@@ -30,7 +30,7 @@ pub enum Event {
 }
 
 /// Printed by another thread.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Log {
     Received(PortId, Message),
     /// A raw reading of a potentiometer, noise included.
@@ -47,6 +47,8 @@ pub enum Log {
     Silent(PortId),
     /// The active scene changed.
     Scene(usize),
+    /// The tempo of the clock that is followed, in beats per minute.
+    Tempo(f64),
     /// Too many notes wait in `delay` nodes.
     Full,
 }
@@ -115,6 +117,11 @@ impl Engine {
             if self.log_events {
                 let _ = self.log.try_send(Log::Waiting(waiting));
             }
+        }
+        if let Some(tempo) = self.router.take_tempo()
+            && self.log_events
+        {
+            let _ = self.log.try_send(Log::Tempo(tempo));
         }
         if self.router.take_full() {
             let _ = self.log.try_send(Log::Full);
@@ -285,6 +292,22 @@ mod tests {
         assert_eq!(sink.take(), [[0x90, 60, 76], [0x90, 62, 127]]);
         assert!(!engine.handle(Event::Stop, ms(320)));
         assert_eq!(engine.next_deadline(), None);
+    }
+
+    #[test]
+    fn the_tempo_is_reported_with_the_events() {
+        for log_events in [true, false] {
+            let router = Router::new(&config("18-synced-echo"));
+            let drums = router.input("drums").unwrap();
+            let (log, logged) = sync_channel(64);
+            let mut engine = Engine::new(router, 1, log, log_events);
+            for tick in 0..=24 {
+                let clock = Message::parse(&[0xF8]).unwrap();
+                engine.handle(Event::Midi(drums, clock), Duration::from_millis(25 * tick));
+            }
+            let found = logged.try_iter().any(|entry| entry == Log::Tempo(100.0));
+            assert_eq!(found, log_events);
+        }
     }
 
     #[test]

@@ -10,4 +10,5 @@ mod notes;
 pub mod quadrature;
 pub mod router;
 mod switch;
+mod tempo;
 pub mod value;

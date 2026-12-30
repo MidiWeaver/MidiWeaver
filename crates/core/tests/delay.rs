@@ -546,7 +546,7 @@ fn a_selector_can_choose_among_durations() {
 
 #[test]
 fn mistakes() {
-    let duration = "a duration from 0 to 60 s, such as \"250ms\", \"1.5s\" or \"2Hz\"";
+    let duration = "a duration from 0 to 60 s, such as \"250ms\", \"1.5s\", \"2Hz\" or \"1/8\"";
     let delay = |time: &str| patch("midi", &format!("{{ node = \"delay\", time = {time} }}"));
     let mut cases = Vec::new();
     for time in [
@@ -555,7 +555,7 @@ fn mistakes() {
         "\"250\"",
         "\"ms\"",
         "\"-5ms\"",
-        "\"1/8\"",
+        "\"1/7\"",
         "\"61s\"",
         "\"0Hz\"",
         "\"1e3ms\"",

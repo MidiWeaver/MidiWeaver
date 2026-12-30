@@ -1,0 +1,26 @@
+# Each note is played again in time with the tempo, softer.
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+# From a sixteenth note to a quarter note: `t` is for a triplet, and a point for
+# a dotted note.
+[params]
+time = { type = "selector", options = ["1/16", "1/8t", "1/8", "1/8.", "1/4"], default = 2 }
+
+# What is played, at once
+[[flows]]
+from = "keys"
+to = "out"
+
+# The echo
+[[flows]]
+from = "keys"
+through = [
+  { node = "filter", type = "note" },
+  { node = "delay", time = "$time" },
+  { node = "velocity", out = [0, 0.6] },
+]
+to = "out"

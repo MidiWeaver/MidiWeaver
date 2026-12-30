@@ -137,8 +137,14 @@ fn patches_are_valid() {
                 kind.as_str().unwrap().to_owned()
             });
             let outputs = connect("outputs", &|_| "synth".to_owned());
+            // Only note values need a tempo: it is useless without them.
+            let clock = if code.contains("\"1/") {
+                "[clock]\ntempo = \"120bpm\"\n"
+            } else {
+                ""
+            };
             let setup = format!(
-                "[[routes]]\nuse = \"example\"\ninputs = {{ {inputs} }}\noutputs = {{ {outputs} }}\n"
+                "{clock}[[routes]]\nuse = \"example\"\ninputs = {{ {inputs} }}\noutputs = {{ {outputs} }}\n"
             );
             fs::write(dir.join("setup.toml"), setup).unwrap();
             fs::write(dir.join("patches/example.toml"), &code).unwrap();

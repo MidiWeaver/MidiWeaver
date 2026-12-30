@@ -263,6 +263,7 @@ impl Names {
                 format!("    {name}: waiting for {target} (now {value})")
             }
             Log::Scene(scene) => format!("scene {}", self.scenes[scene]),
+            Log::Tempo(tempo) => format!("    clock: {tempo:.0} bpm"),
             Log::Full => {
                 let reason = "too many notes wait in `delay` nodes: new ones are ignored";
                 return Some(Err(reason.into()));
@@ -341,6 +342,7 @@ mod tests {
             })),
             ok("    pot: waiting for cc 74 = 38, channel 1 (now 114)")
         );
+        assert_eq!(line(Log::Tempo(119.7)), ok("    clock: 120 bpm"));
         assert_eq!(
             line(Log::Full),
             Some(Err(
