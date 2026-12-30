@@ -143,18 +143,45 @@ With `pickup`, it sends a CC only once it has reached the value in use. See [Avo
 As a selector, more than 16 positions give a warning: they are hard to reach by hand.
 
 ### type = "switch"
-A switch or a button. Gives an `on_off`, on when closed. See [MCP23017](../hardware/mcp23017.md).
+A switch or a button. Gives an `on_off`, on when closed.
+
+| Key | Values | Default |
+|---|---|---|
+| `pin` | [where it is wired](#where-it-is-wired) | required |
+| `debounce_ms` | 0..1000 | 10 |
+
+### type = "encoder"
+An endless encoder wired to the Pi. See [Encoders](../hardware/encoders.md) for its settings, and [Use endless encoders](../guides/encoders.md) for what it does.
+
+| Key | Values | Default |
+|---|---|---|
+| `pins` | [where it is wired](#where-it-is-wired): a list of two, A then B | required |
+| `as` | `unipolar`, `bipolar`, `selector` | `unipolar` |
+| `steps` | 1..1000, the clicks from one end to the other; not for a `selector` | 64 |
+| `clicks_per_pulse` | 1, 2, 4 | 1 |
+
+```toml
+[inputs.encoder]
+type = "encoder"
+pins = ["GPIO5", "GPIO6"]
+```
+
+### Where it is wired
+`pin` and `pins` are those of the Pi, `GPIO2`..`GPIO27`. See [Switches wired directly to the Pi](../hardware/gpio-switches.md#free-pins).
+
+For the pins of an [MCP23017](../hardware/mcp23017.md), add these keys:
 
 | Key | Values | Default |
 |---|---|---|
 | `chip` | `"mcp23017"` | required |
 | `bus` | such as `"i2c-1"` | required |
 | `address` | 0x20..0x27 | 0x20 |
-| `pin` | `GPA0`..`GPA6`, `GPB0`..`GPB6` | required |
 | `interrupt` | `GPIO0`..`GPIO27` | required |
-| `debounce_ms` | 0..1000 | 10 |
+| `pin`, `pins` | `GPA0`..`GPA6`, `GPB0`..`GPB6` | required |
 
-All the switches of a chip share the same `interrupt`; two chips cannot.
+- All the inputs of a chip share the same `interrupt`; two chips cannot.
+- The same pin cannot be used twice. A pin of the Pi cannot be one that the file also uses for SPI, I2C or a DIN output.
+- This is not checked for SPI from `spi2`, I2C from `i2c-2` and serial ports other than `ttyAMA0` and `ttyS0`: their pins depend on the Pi.
 
 ## Outputs: `[outputs.<name>]`
 ### type = "midi"

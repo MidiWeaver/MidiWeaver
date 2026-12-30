@@ -41,6 +41,8 @@ You describe this in a few text files, without programming.
 - [MIDI DIN output](hardware/midi-din-out.md)
 - [Potentiometers, with an MCP3008](hardware/mcp3008.md)
 - [Switches, with an MCP23017](hardware/mcp23017.md)
+- [Switches, directly on the Pi](hardware/gpio-switches.md)
+- [Encoders](hardware/encoders.md)
 
 ## For developers
 - [Design](design.md) and long-term direction

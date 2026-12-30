@@ -9,8 +9,11 @@ One schematic per hardware component, each with a PDF of the same drawing to rea
 | MIDI DIN output (serial port) | `midi-din-out.kicad_sch` | [PDF](midi-din-out.pdf) |
 | Potentiometers on an MCP3008 (SPI) | `mcp3008-potentiometers.kicad_sch` | [PDF](mcp3008-potentiometers.pdf) |
 | Switches on an MCP23017 (I2C) | `mcp23017-switches.kicad_sch` | [PDF](mcp23017-switches.pdf) |
+| Encoders on an MCP23017 (I2C) | `mcp23017-encoders.kicad_sch` | [PDF](mcp23017-encoders.pdf) |
+| Switches on the Pi (GPIO) | `gpio-switches.kicad_sch` | [PDF](gpio-switches.pdf) |
+| Encoders on the Pi (GPIO) | `gpio-encoders.kicad_sch` | [PDF](gpio-encoders.pdf) |
 
-Build those you need. The drawings of the DIN output and of the potentiometers use the same 3.3 V and ground pins: pins 17 and 14 are the same supply. Of the identical parts, the first and the last are drawn (CH0 and CH7, GPA0 and GPB6); the others are wired the same way. `examples/02-gpio` uses the first ones.
+Build those you need. The drawings of the DIN output and of the potentiometers use the same 3.3 V and ground pins: pins 17 and 14 are the same supply. Of the identical parts, the first and the last are drawn, such as CH0 and CH7; the others are wired the same way. `examples/02-gpio` and `examples/14-wired-encoder` use the first ones. The switches and the encoders share the pins of the Pi or of the chip: to mix them, change the pins of some.
 
 Export a PDF again after changing its schematic:
 

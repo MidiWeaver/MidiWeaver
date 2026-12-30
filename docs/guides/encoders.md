@@ -6,6 +6,8 @@ An endless encoder turns without stopping, so it has no position. Many MIDI cont
 
 MidiWeaver then keeps the value itself, and each click moves it from where it is. The sound never jumps, even after a change of scene. The example `13-encoders` shows it.
 
+For an encoder [wired to the Pi](../hardware/encoders.md), start at [step 4](#4-choose-how-fast-it-goes). The example is `14-wired-encoder`.
+
 ## 1. Set the controller
 In the controller or its editor, choose a relative mode for the encoder. If there are several, any of them should do.
 

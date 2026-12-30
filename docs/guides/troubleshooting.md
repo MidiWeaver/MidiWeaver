@@ -64,4 +64,6 @@ With `pickup = true`, it may be [waiting to reach the value in use](pickup.md#a-
 
 ## A potentiometer or a switch misbehaves
 - Values change by themselves, or a switch gives several notes: see the page of the [MCP3008](../hardware/mcp3008.md#check) or of the [MCP23017](../hardware/mcp23017.md#check).
+- An encoder goes the wrong way, or gives too many or too few clicks: see [its page](../hardware/encoders.md#check).
+- `cannot use GPIO…`: another MidiWeaver is running, or something else uses this pin.
 - The device is not found: check that SPI or I2C is enabled, as explained on the same pages.
