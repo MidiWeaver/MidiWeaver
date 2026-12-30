@@ -166,5 +166,6 @@ Declare the button with [`toggle = true`](../reference/hardware-toml.md#toggle),
 - A flow can only have one `arpeggiator`.
 - Several devices in the list of a route share one arpeggio. Two routes have one each: see [Concepts](../concepts.md#several-devices).
 - With `order = "chord"` and no clock, the first step only has the first key: a hand never presses all of them at the same instant. The others come at the next step. A [`chord`](chord.md) before, or a clock that plays, avoids this.
+- To play the same arpeggio in several flows, even with `random`, send it to a [signal](../guides/arpeggios.md#the-same-arpeggio-on-two-synthesizers).
 - `random` always gives the same notes for the same events: this is what makes a problem possible to find again.
 - 128 notes can be held. Beyond that, new ones are ignored.

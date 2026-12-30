@@ -1,0 +1,8 @@
+[clock]
+tempo = "120bpm"
+
+# Hold a chord: both synthesizers play the same random notes, an octave apart.
+[[routes]]
+use = "shared-arpeggio"
+inputs = { keys = "keyboard" }
+outputs = { high = "synth", low = "second_synth" }

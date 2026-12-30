@@ -359,3 +359,8 @@ fn vibrato() {
 fn moving_filter() {
     run("moving_filter.toml");
 }
+
+#[test]
+fn shared_arpeggio() {
+    run("shared_arpeggio.toml");
+}

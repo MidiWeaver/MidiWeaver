@@ -105,3 +105,4 @@ to = "synth"
 | `24-lfo` | a filter that opens and closes in time with a drum machine, with a knob for the depth |
 | `25-vibrato` | a vibrato that comes little by little on long notes |
 | `26-moving-filter` | a knob, an envelope and an LFO that move the same filter together |
+| `27-shared-arpeggio` | the same random arpeggio on two synthesizers, an octave apart |

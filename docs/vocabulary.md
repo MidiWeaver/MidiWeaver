@@ -39,7 +39,7 @@ flowchart LR
 | **node** | a single operation in a flow, such as `chord` or `range`: see the [list](nodes/README.md) |
 | **setting** | a value written in a node, such as the `time` of a `delay` |
 | **parameter** | a setting that has a name, written `"$name"`. A route gives its value, a control or a flow can change it. It sends nothing by itself |
-| **signal** | a named place [inside the patch](reference/patch-toml.md#signals-signals), where flows arrive and from which others leave. When it changes, these run |
+| **signal** | a named place [inside the patch](reference/patch-toml.md#signals-signals), where flows arrive and from which others leave. It carries a value or MIDI messages, and these flows run when something arrives |
 
 **A parameter sets a node, a signal travels between flows.** See [Signal or parameter?](guides/combine-controls.md#signal-or-parameter)
 

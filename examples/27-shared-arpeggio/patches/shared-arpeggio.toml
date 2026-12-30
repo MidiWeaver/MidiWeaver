@@ -1,0 +1,25 @@
+# One random arpeggio for two synthesizers.
+[inputs]
+keys = "midi"
+
+[outputs]
+high = "midi"
+low = "midi"
+
+# What the arpeggio plays. An arpeggiator in each flow would draw other notes.
+[signals]
+arpeggio = "midi"
+
+[[flows]]
+from = "keys"
+through = [{ node = "arpeggiator", step = "1/8", order = "random", octaves = 2 }]
+to = "arpeggio"
+
+[[flows]]
+from = "arpeggio"
+to = "high"
+
+[[flows]]
+from = "arpeggio"
+through = [{ node = "transpose", semitones = -12 }]
+to = "low"

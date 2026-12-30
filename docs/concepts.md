@@ -111,7 +111,7 @@ The knob `chord_knob` sends nothing by itself: it changes the chord played by th
 
 A flow can also end in a parameter, with `to = "$name"`: it sends nothing, and its result becomes the setting of other flows. See [Adjust what the knob does](guides/live-control.md#adjust-what-the-knob-does).
 
-Or it can end in a **signal**, a named place inside the patch from which other flows start. A knob, an envelope and an LFO can then move the same filter: see [Add movements](guides/combine-controls.md#add-movements-with-signals).
+Or it can end in a **signal**, a named place inside the patch from which other flows start. A knob, an envelope and an LFO can then move the same filter: see [Add movements](guides/combine-controls.md#add-movements-with-signals). A signal can also carry notes, to [play one arpeggio on two synthesizers](guides/arpeggios.md#the-same-arpeggio-on-two-synthesizers).
 
 Nodes in `through` run in the order they are written. Flows run side by side: each one receives its own copy of the events. A message without a channel, such as the clock or SysEx, is still sent only once to each output. A flow starts from one input, but a node can calculate with others: see [Combine several controls](guides/combine-controls.md).
 
