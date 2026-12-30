@@ -8,7 +8,7 @@ Multiplies the value received by other inputs: one control takes a part of anoth
 
 | Key | Values | Default | `"$name"` |
 |---|---|---|---|
-| `with` | an input of the patch, or a list of inputs | required | no |
+| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), or a list of them | required | no |
 
 The value received is multiplied by each input of `with`. [Combine several controls](../guides/combine-controls.md) explains when a message is sent and what happens at startup.
 

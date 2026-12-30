@@ -109,6 +109,8 @@ The knob `chord_knob` sends nothing by itself: it changes the chord played by th
 
 A flow can also end in a parameter, with `to = "$name"`: it sends nothing, and its result becomes the setting of other flows. See [Adjust what the knob does](guides/live-control.md#adjust-what-the-knob-does).
 
+Or it can end in a **signal**, a named place inside the patch from which other flows start. A knob, an envelope and an LFO can then move the same filter: see [Add movements](guides/combine-controls.md#add-movements-with-signals).
+
 Nodes in `through` run in the order they are written. Flows run side by side: each one receives its own copy of the events. A message without a channel, such as the clock or SysEx, is still sent only once to each output. A flow starts from one input, but a node can calculate with others: see [Combine several controls](guides/combine-controls.md).
 
 ## Values are normalised
@@ -148,7 +150,7 @@ A **`duration`** has no natural maximum, so it is not a number from 0 to 1. It n
 There is one automatic conversion: an `on_off` connected to a `unipolar` gives 0 or 1. A `unipolar` never becomes a `selector` by itself: declare the knob with `as = "selector"`. In a patch, the [`curve`](nodes/curve.md) node turns a `unipolar` into a `bipolar`, or the reverse.
 
 ## The contract of a patch
-The `[inputs]`, `[outputs]` and `[params]` of a patch are all you need to know to use it, without reading its flows. A patch can therefore be checked on its own, and changed inside without breaking the setups that use it.
+The `[inputs]`, `[outputs]` and `[params]` of a patch are all you need to know to use it, without reading its flows. A patch can therefore be checked on its own, and changed inside without breaking the setups that use it. Its signals are not part of the contract: nothing outside sees them.
 
 ## Several devices
 An input or an output accepts a list:

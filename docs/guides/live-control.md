@@ -100,6 +100,8 @@ This is the example `16-dynamics`. Such a flow can use any node except [`delay`]
 
 A key can move a parameter too, with an [`envelope`](../nodes/envelope.md#move-a-setting): it goes up and comes back by itself. An [`lfo`](../nodes/lfo.md#move-a-setting) moves one all the time.
 
+A parameter sends nothing when it changes. For a value that must be sent at once, or added to others, use a [signal](combine-controls.md#signal-or-parameter).
+
 ## Buttons instead of a knob
 Several buttons can choose together, each with its own option. Give them a name in `setup.toml`, with the position of each, counting from 0:
 

@@ -49,27 +49,38 @@ If the event selects a [scene](guides/scenes.md), the scene changes now, and the
 ## 4. Run the flows
 Routes disappear when the files are read: each becomes a list of flows, one per pair of devices, each with its own settings. The engine goes through all the flows, always in the same order: those outside scenes, then those of the scenes, in the order of the files. For each flow:
 
-1. **Settings.** If the event moves a control that a parameter follows, or changes a parameter that [another flow sets](#flows-that-set-a-parameter), the nodes take the new value. Nothing is sent.
-2. **Entry.** If the flow does not read this device or this control, it is finished. Otherwise it gets its own copy of the event, converted into the [type](concepts.md#types) that it reads: CC 74 = 127 becomes 1.0.
+1. **Settings.** If the event moves a control that a parameter follows, or changes a parameter that [another flow sets](#flows-that-set-a-parameter-or-a-signal), the nodes take the new value. Nothing is sent.
+2. **Entry.** If the flow does not read this device or this control, nor a signal that the event has moved, it is finished. Otherwise it gets its own copy of the event, converted into the [type](concepts.md#types) that it reads: CC 74 = 127 becomes 1.0.
 3. **Release.** When a key goes up, the notes that it started are released directly, as they were played, or after the same delay if the flow has one. If an `arpeggiator` holds the key, it only forgets it. They do not go through the nodes, whose settings may have changed since.
 4. **Nodes.** The event goes through the nodes in the order of `through`. Each may let it pass, change it, drop it, or give several. A result goes all the way to the output before the next one starts. Four nodes interrupt the way: a [`delay`](nodes/delay.md) puts the event in the [agenda](#time), an [`arpeggiator`](nodes/arpeggiator.md) keeps the notes [for its steps](#the-arpeggios), and an [`envelope`](nodes/envelope.md) or an [`lfo`](nodes/lfo.md) only keeps [which keys are down](#the-envelopes). A flow without `from` receives no event: its `lfo` runs [by itself](#the-lfos).
 
 The flows of the other scenes also do steps 1 and 2 for their controls, without sending. They are then up to date when their scene comes back. Encoders are the exception: they only move what is active.
 
-A flow that [calculates with several controls](guides/combine-controls.md) runs again when any of them moves, with the last value of the others.
+A flow that [calculates with several controls](guides/combine-controls.md) runs again when any of them moves, with the last value of the others. It runs once, even if the event has moved several of them.
 
-### Flows that set a parameter
-A flow that ends with [`to = "$name"`](reference/patch-toml.md#flows-that-set-a-parameter) runs before all those that send, for the same event. If it reads a parameter that another flow sets, it runs after that one: the order is settled when the files are read.
+### Flows that set a parameter or a signal
+A flow that ends with [`to = "$name"`](reference/patch-toml.md#flows-that-set-a-parameter) or with a [signal](reference/patch-toml.md#signals-signals) runs before all those that send, for the same event. If it reads a parameter or a signal that another flow sets, it runs after that one: the order is settled when the files are read.
 
 ```mermaid
 flowchart LR
-  event[Event] --> setters[Flows that set a parameter]
-  setters -- new values --> settings[Settings of the nodes]
-  settings --> senders[Flows that send]
+  event[Event] --> setters[Flows that set a parameter or a signal]
+  setters -- parameters --> settings[Settings of the nodes]
+  setters -- signals --> senders[Flows that send]
+  settings --> senders
   event --> senders
 ```
 
-It runs only when one of its controls moves, or when one of its own settings changes. The parameter keeps the result, and its new value reaches every node that uses it before the next step. Step 5 does not concern these flows, since nothing comes out.
+It runs only when what it reads moves. Its result is kept, for each route. What follows depends on where it goes:
+
+| | A parameter | A signal |
+|---|---|---|
+| Limited to the range of its type | yes | no |
+| Its flow also runs when one of its own settings changes | yes | no, like a flow that sends |
+| A new value | reaches every node that uses it | reaches the flows that read it, and makes them run |
+
+Step 5 does not concern these flows, since nothing comes out.
+
+**A signal is read like a device.** The flows that read it do not know what moves it. What is held through it, such as the note of a button, belongs to it. When a device is unplugged, the signals that it moved last therefore release what they hold too.
 
 ## 5. Check what comes out
 What the other flows give is always MIDI messages. Before a message leaves:
@@ -193,13 +204,15 @@ flowchart LR
 - **The first part** runs like any flow, but sends nothing: it tells the envelope which keys go down and up.
 - **The second part** reads the envelope as a control that turns by itself. It is a flow that [calculates with several controls](guides/combine-controls.md): it keeps the last value of each, runs again when one of them moves, and only sends a message that differs from its last one.
 
-**An envelope that sets a parameter** works in the same way, but among the [flows that set a parameter](#flows-that-set-a-parameter): its second part gives the value to the parameter, and nothing is sent. Every node that uses it takes the value at once.
+**An envelope that sets a parameter or a signal** works in the same way, but among the [flows that do this](#flows-that-set-a-parameter-or-a-signal): its second part gives the value, and sends nothing itself. Every node that uses the parameter takes the value at once.
+
+**All of these move together.** At each instant, the engine first calculates every parameter and every signal that an envelope or an LFO moves, then runs the flows that read them, once each. The sum of an envelope and an LFO, each in its own signal, therefore gives one message and not two.
 
 **The value** is worked out from the time: how much of the phase has gone by, between the level where it began and the level where it goes. It is not added up from one value to the next. A late wake-up therefore changes nothing to what follows, and the values that were missed are left out. A phase begins exactly when the last one ends, and keeps the length that it had when it began.
 
-**At the same instant**, the order is: the envelopes and the LFOs that set a parameter, what leaves the agenda, the steps of the arpeggios, then the envelopes and the LFOs that send. A note is therefore played with the value of its own instant, and goes out before a CC moves the sound. An arpeggio whose notes touch each other releases and presses the envelope at the same instant, which only starts a new attack.
+**At the same instant**, the order is: the envelopes and the LFOs that set a parameter or a signal, with the flows that read these signals, what leaves the agenda, the steps of the arpeggios, then the envelopes and the LFOs that send. A note is therefore played with the value of its own instant, and goes out before a CC moves the sound. An arpeggio whose notes touch each other releases and presses the envelope at the same instant, which only starts a new attack.
 
-**When it stops at once**, because of a new scene, a panic or an unplugged device, the second part runs one last time with 0. For a new scene, this comes before its settings are sent, and so does not replace them.
+**When it stops at once**, because of a new scene, a panic or an unplugged device, the second part runs one last time with 0. Those that set signals stop together, in one message. For a new scene, this comes before its settings are sent, and so does not replace them.
 
 The flows made from the same list of devices and going to the same output share one envelope, like an arpeggio.
 
@@ -212,7 +225,7 @@ flowchart LR
   time[Every 5 ms] --> lfo
   lfo -- 0 to 1, or -1 to 1 --> after[Nodes after]
   knob[Knob of a calculation] --> after
-  after --> out[Output or parameter]
+  after --> out[Output, parameter or signal]
 ```
 
 **Its place in the cycle** is the only thing that it remembers, as a number of cycles: 2.25 is a quarter of the third one. At each value, the engine works it out in one of two ways:

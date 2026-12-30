@@ -57,7 +57,7 @@ through = [
 to = "out"
 ```
 
-**The nodes placed before a calculation only change the value that comes from `from`.** An input named in `with` arrives as it is: put the one to transform in `from`.
+**The nodes placed before a calculation only change the value that comes from `from`.** An input named in `with` arrives as it is: put the one to transform in `from`, or use a [signal](#add-movements-with-signals) if there are several.
 
 ### Set a parameter with the result
 A calculation does not have to be sent. With `to = "$name"`, it sets a [parameter](live-control.md#adjust-what-the-knob-does). Here, a pedal takes a part of the loudest velocity chosen with a knob:
@@ -84,6 +84,79 @@ from = "keys"
 through = [{ node = "velocity", out = [0, "$force"] }]
 to = "out"
 ```
+
+### Add movements with signals
+An [envelope](envelopes.md), an [LFO](lfos.md) or a control that goes through nodes is not an input, so `with` cannot name it. Give it a name in `[signals]`: a flow brings its result there, and `with` reads it like an input.
+
+This is the example `26-moving-filter`. The filter follows a knob, opens at each key and moves slowly, all at once:
+
+```toml
+[inputs]
+keys = "midi"
+cutoff = "unipolar"
+
+[outputs]
+out = "midi"
+
+[signals]
+sweep = "unipolar"
+wave = "unipolar"
+
+[[flows]]
+from = "keys"
+to = "out"
+
+[[flows]]
+from = "keys"
+through = [
+  { node = "envelope", decay = "300ms", sustain = 0 },
+  { node = "range", out = [0, 0.4] },
+]
+to = "sweep"
+
+[[flows]]
+through = [
+  { node = "lfo", period = "1s" },
+  { node = "range", out = [-0.1, 0.1] },
+]
+to = "wave"
+
+[[flows]]
+from = "cutoff"
+through = [
+  { node = "sum", with = ["sweep", "wave"] },
+  { node = "to_cc", cc = 74, channel = 1 },
+]
+to = "out"
+```
+
+```mermaid
+flowchart LR
+  cutoff[knob] --> sum
+  keys --> envelope --> r1[range] --> sweep([sweep]) --> sum
+  lfo --> r2[range] --> wave([wave]) --> sum
+  sum --> to_cc --> out
+```
+
+- With the knob in the middle, the filter goes from 0.4 to 0.6 by itself, and up to 1 with a key.
+- **`range` sets how far each movement goes.** The largest ones add up: 1 for the knob, 0.4 for the key and 0.1 for the wave. What goes beyond 1 is sent as 127, so the movement is flat at the top when the knob is high.
+- Without signals, three flows would each send CC 74, and the filter would jump from one to the other.
+- A controller does not tell the position of its knobs at startup. Until this one is turned, the filter follows the two movements alone, and stays almost closed.
+
+A signal can also be shared: several flows can start from it, for example to send the same movement to the filter and to the volume.
+
+### Signal or parameter?
+Both carry a value from a flow to another. **A parameter sets a node, a signal travels between flows.**
+
+| | [Parameter](live-control.md) | Signal |
+|---|---|---|
+| Written | `"$name"`, in place of a setting | `name`, in `from`, `to` and `with` |
+| When it changes | nothing is sent: the next event takes it | the flows that read it run at once |
+| From a route | a value or a control | not visible |
+| Without any flow | has its own value | is an error if a flow reads it |
+| Limited to 0..1 | yes | no, only when it becomes MIDI |
+
+A knob that chooses the depth of a movement, or the kind of a chord, is a parameter. A movement to add to another one is a signal.
 
 ## 3. Connect the controls
 In `setup.toml`, each input receives its own control:

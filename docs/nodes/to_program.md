@@ -39,7 +39,7 @@ A program has only 128 values, so synthesizers with more sounds arrange them in 
 
 `bank = 63` is therefore the same as `[0, 63]`, and not `[63, 0]`. If the manual gives only an MSB, write `[63, 0]`.
 
-**To choose the bank while playing**, give the input that chooses it and the bank of each of its positions:
+**To choose the bank while playing**, give the input, or the [signal](../reference/patch-toml.md#signals-signals), that chooses it and the bank of each of its positions:
 
 ```toml
 [inputs]

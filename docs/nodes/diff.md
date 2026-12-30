@@ -8,7 +8,7 @@ Subtracts other inputs from the value received.
 
 | Key | Values | Default | `"$name"` |
 |---|---|---|---|
-| `with` | an input of the patch, or a list of inputs | required | no |
+| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), or a list of them | required | no |
 
 Every input of `with` is subtracted from the value received: the order matters. [Combine several controls](../guides/combine-controls.md) explains when a message is sent and what happens at startup.
 

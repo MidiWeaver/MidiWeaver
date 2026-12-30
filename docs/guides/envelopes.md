@@ -35,7 +35,7 @@ to = "out"
 - `range` places it: from 0.2 at rest to 1 at the top.
 - `to_cc` sends it. CC 74 is the filter on many synthesizers: see the manual of yours.
 
-To set the filter itself with a knob, and let the envelope add to it, use [`sum`](../nodes/sum.md): `{ node = "sum", with = "filter" }`, without `range`.
+To set the filter itself with a knob, and let the envelope add to it, use [`sum`](../nodes/sum.md): `{ node = "sum", with = "filter" }`, without `range`. To add an LFO as well, see [Add movements with signals](combine-controls.md#add-movements-with-signals).
 
 ## Make the volume pump
 In dance music, the bass drum often lowers the other sounds for a moment. This effect is called *sidechain*. Declare the bass drum in `hardware.toml`:

@@ -89,13 +89,60 @@ A duration is a text, without a space: a number and a unit, or a note value.
 ### In the nodes
 Write `"$name"` in place of a value. The page of each [node](../nodes/README.md) says which keys accept it.
 
+## Signals: `[signals]`
+A signal is a named place inside the patch: flows arrive there, and others leave from it. It is declared like an input, `<name> = "<type>"` or a table, but the routes do not see it.
+
+```toml
+[inputs]
+keys = "midi"
+cutoff = "unipolar"
+
+[outputs]
+out = "midi"
+
+[signals]
+sweep = "unipolar"
+
+[[flows]]
+from = "keys"
+through = [{ node = "envelope", decay = "300ms", sustain = 0 }]
+to = "sweep"
+
+[[flows]]
+from = "cutoff"
+through = [
+  { node = "sum", with = "sweep" },
+  { node = "to_cc", cc = 74, channel = 1 },
+]
+to = "out"
+```
+
+| Type | The flow must end with |
+|---|---|
+| `unipolar` | a `unipolar` or an `on_off` |
+| `bipolar` | a `bipolar` |
+| `on_off` | an `on_off` |
+| `selector`, with `positions` | a `selector` with as many positions |
+
+A signal carries values, not MIDI messages: put nodes such as `to_cc` after it.
+
+- **Its name is used like that of an input**, in `from` and in the `with` of a calculation. It must differ from those of the inputs and outputs.
+- **When its value changes, the flows that read it run.** This is the difference with a parameter, which only [sets a node](../guides/combine-controls.md#signal-or-parameter).
+- **All signals move first, then the flows that send.** If an envelope and an LFO move at the same instant, a sum of both gives a single CC. The order in the file does not matter. A signal that depends on itself is an error.
+- If several flows go to the same signal, the last one that moves wins. To add them, use one signal for each and [`sum`](../nodes/sum.md).
+- Its value may go beyond the usual ones, as between two nodes: it is limited only when it becomes MIDI.
+- Before a flow gives it a value, it is left out of calculations, like a knob whose position is not known. What comes from an `envelope` or an `lfo` is known from the start: it is the value at rest.
+- A flow whose input is not connected is ignored, and so are the flows that start from its signal.
+- [`delay`](../nodes/delay.md) and [`arpeggiator`](../nodes/arpeggiator.md) cannot be used in a flow that goes to a signal.
+- Reading a signal that no flow goes to is an error. A signal that no flow reads gives a warning.
+
 ## Flows: `[[flows]]`
 
 | Key | Value | Default |
 |---|---|---|
-| `from` | an input of the patch; nodes such as [`mul`](../nodes/mul.md) and [`to_program`](../nodes/to_program.md#banks) can use others | required, except when the first node is [`lfo`](../nodes/lfo.md), which then runs by itself |
+| `from` | an input of the patch or a [signal](#signals-signals); nodes such as [`mul`](../nodes/mul.md) and [`to_program`](../nodes/to_program.md#banks) can use others | required, except when the first node is [`lfo`](../nodes/lfo.md), which then runs by itself |
 | `through` | a list of [nodes](../nodes/README.md), run in order | none: everything passes |
-| `to` | an output of the patch, or `"$name"` to set a [parameter](#flows-that-set-a-parameter) | required |
+| `to` | an output of the patch, a [signal](#signals-signals), or `"$name"` to set a [parameter](#flows-that-set-a-parameter) | required |
 
 Each flow receives its own copy of the events. To an output, it must end with MIDI. Every node must be able to receive something it handles; otherwise, loading the patch is an error.
 

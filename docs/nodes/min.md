@@ -8,7 +8,7 @@ Gives the smallest of the value received and other inputs.
 
 | Key | Values | Default | `"$name"` |
 |---|---|---|---|
-| `with` | an input of the patch, or a list of inputs | required | no |
+| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), or a list of them | required | no |
 
 [Combine several controls](../guides/combine-controls.md) explains when a message is sent and what happens at startup.
 
