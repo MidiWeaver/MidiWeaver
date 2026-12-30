@@ -40,6 +40,7 @@ Active Sensing and malformed messages stop here. The queue keeps the order of ar
 - A note on with velocity 0 becomes a note off.
 - The change of a switch is taken at once, then its bounces are ignored for `debounce_ms`.
 - If the switch is the one named by `panic`, every note is released first.
+- A control with [`toggle`](reference/hardware-toml.md#toggle) becomes a change of state at each press, and nothing at a release. Each setting or flow that reads it has its own state, which starts from its own value.
 - If a button belongs to a [group](reference/setup-toml.md#buttons-that-choose-selectors), it gives its position to the group.
 
 ## 3. Choose the scene
@@ -158,12 +159,16 @@ At each step, the engine:
 
 1. makes the sequence again from the notes held at that moment, with their octaves, sorted according to `order`;
 2. looks for the note that follows the last one played. It compares the notes, not their place in the sequence: this is why a change of chord does not disturb the arpeggio;
-3. plans the end of the note, from `gate`, and the next step, from `step`;
+3. plans the next step, from `step` and `swing`, and the end of the note, from `gate` and the time of this next step;
 4. sends the note through the nodes that are left, with their settings of the moment, then through [step 5](#5-check-what-comes-out). If a `delay` follows, it goes to the agenda like any other.
 
 **The time of a step.** Without a clock that plays, it is that of the last step plus `step`: like the ticks, the steps do not drift, and those missing after an interruption are not caught up. With a clock that plays and a note value, the engine counts the ticks since Start instead, and a step is a position in ticks: every 6 ticks for `"1/16"`. It is played when this tick arrives, never before, so it stays with the drum machine even if the ticks are not regular. A step between two ticks, as with `"1/64"`, is placed from the tick before it, with the tempo of the moment.
 
+**Swing** does not move the place of a step, only the moment when it is played. The next place is calculated from this one, so the delays never add up.
+
 **At the same time**, the note that ends goes out first, then what leaves the agenda, then the new step. A key that arrives exactly on time is therefore heard.
+
+**Which notes are held.** Without `hold`, a note leaves the memory with its key. With it, the note stays, marked as a key that is up. The first key pressed when all are up removes the marked notes, and so does turning `hold` off.
 
 **Who holds the notes.** The notes of a step belong to the arpeggio, not to a key: releasing a key never cuts them. When a device is unplugged, its keys are removed; if none is left, the notes of the arpeggio are released too. When the scene changes, the keys stay known, so that their release is recognised, but they play nothing more.
 

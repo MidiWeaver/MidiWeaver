@@ -47,5 +47,6 @@ Every setting can be written as a value. Most also accept `"$name"`, the value o
 | a duration | `duration`, or `selector` of durations |
 | a choice in a list of words, such as `order` | `selector` of these words |
 | a number of octaves | `selector` of numbers |
+| `true` or `false` | `on_off`, or `selector` of these values |
 
-Through a `unipolar`, `bipolar` or `selector` parameter, a setting can follow a knob: see [Change a setting while playing](../guides/live-control.md).
+Through a `unipolar`, `bipolar`, `on_off` or `selector` parameter, a setting can follow a knob: see [Change a setting while playing](../guides/live-control.md).

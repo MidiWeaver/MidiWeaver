@@ -29,7 +29,7 @@ params = { chord = "chord_knob", bass_channel = 3 }
 - Every input and output of the patch must be connected, unless it is optional.
 - The types must match. The only automatic conversion is from `on_off` to `unipolar`, which gives 0 or 1.
 - In a list, the same name twice is an error.
-- Only `unipolar`, `bipolar` and `selector` parameters can follow a control. See [Change a setting while playing](../guides/live-control.md).
+- Only `unipolar`, `bipolar`, `on_off` and `selector` parameters can follow a control. See [Change a setting while playing](../guides/live-control.md).
 
 ## Buttons that choose: `[selectors]`
 Groups buttons into one `selector`:

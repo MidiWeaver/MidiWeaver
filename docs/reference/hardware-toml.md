@@ -66,6 +66,7 @@ One CC of a MIDI device, used as a control.
 | `cc` | 0..127 | required |
 | `as` | `unipolar`, `bipolar`, `on_off`, `selector` | [depends on the CC](midi-messages.md#control-changes) |
 | `pickup` | `true`, `false`; `true` needs `unipolar` or `bipolar` | `false` |
+| `toggle` | `true`, `false`; `true` needs `on_off`: see [Toggle](#toggle) | `false` |
 
 | `as` | Conversion | Typical use |
 |---|---|---|
@@ -105,6 +106,7 @@ note = 36
 | `note` | 0..127 | required |
 | `as` | `on_off`, `unipolar` | `on_off` |
 | `release` | `"keep"`, `"zero"`; needs `as = "unipolar"` | `"keep"` |
+| `toggle` | `true`, `false`; `true` needs `on_off`: see [Toggle](#toggle) | `false` |
 
 - `on_off`: on when the pad is hit, however hard, and off when it is released.
 - `unipolar`: the velocity, 0..127 to 0.0..1.0. When the pad is released, `"keep"` leaves the value until the next hit, for example to set a volume, and `"zero"` gives 0, for an effect that lasts as long as the pad is held.
@@ -158,6 +160,7 @@ A switch or a button. Gives an `on_off`, on when closed.
 |---|---|---|
 | `pin` | [where it is wired](#where-it-is-wired) | required |
 | `debounce_ms` | 0..1000 | 10 |
+| `toggle` | `true`, `false`: see [Toggle](#toggle) | `false` |
 
 ### type = "encoder"
 An endless encoder wired to the Pi. See [Encoders](../hardware/encoders.md) for its settings, and [Use endless encoders](../guides/encoders.md) for what it does.
@@ -174,6 +177,23 @@ An endless encoder wired to the Pi. See [Encoders](../hardware/encoders.md) for 
 type = "encoder"
 pins = ["GPIO5", "GPIO6"]
 ```
+
+### Toggle
+A button is usually on while it is down. With `toggle = true`, a `cc`, a `note` or a `switch` read as `on_off` changes at each press instead: one press turns it on, the next one off. Its release does nothing.
+
+```toml
+[inputs.hold_button]
+type = "note"
+source = "controller"
+channel = 10
+note = 40
+toggle = true
+```
+
+- It starts from the value of what it changes: `default` for a parameter, off for a flow. The first press therefore always has an effect.
+- Where only the presses count, `toggle` changes nothing, and each press acts: to [change scenes](setup-toml.md#changing-scenes-controls), in a [group of buttons](setup-toml.md#buttons-that-choose-selectors), and for [`play`](setup-toml.md#tempo-clock).
+- Some controllers can do this by themselves, with a setting called *toggle* or *latch*. Use one or the other: with both, only every second press counts. With `toggle = true`, set the button to *momentary*.
+- A light on the button does not follow: it belongs to the controller.
 
 ### Where it is wired
 `pin` and `pins` are those of the Pi, `GPIO2`..`GPIO27`. See [Switches wired directly to the Pi](../hardware/gpio-switches.md#free-pins).

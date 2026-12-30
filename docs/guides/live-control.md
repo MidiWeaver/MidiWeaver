@@ -35,9 +35,10 @@ through = [{ node = "chord", intervals = "$chord" }]
 to = "out"
 ```
 
-Three types of parameter can follow a control directly:
+Four types of parameter can follow a control directly:
 - `unipolar`, for a quantity from 0 to 1, such as a velocity;
 - `bipolar`, for a quantity from -1 to 1, such as an end of [`range`](../nodes/range.md);
+- `on_off`, for a setting that is `true` or `false`, such as `hold` of the [`arpeggiator`](../nodes/arpeggiator.md#hold). A button is on while it is down, or changes at each press with [`toggle`](../reference/hardware-toml.md#toggle);
 - `selector`, to choose among `options`, such as chords or the semitones of [`transpose`](../nodes/transpose.md). The travel of the knob is divided into that many equal zones.
 
 A `duration`, such as the time of an echo, needs a flow with [`to_duration`](../nodes/to_duration.md).
