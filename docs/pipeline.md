@@ -44,7 +44,7 @@ If the event selects a [scene](guides/scenes.md), the scene changes now, and the
 ## 4. Run the flows
 Routes disappear when the files are read: each becomes a list of flows, one per pair of devices, each with its own settings. The engine goes through all the flows, always in the same order: those outside scenes, then those of the scenes, in the order of the files. For each flow:
 
-1. **Settings.** If the event moves a control that a parameter follows, the parameter takes its new value. Nothing is sent.
+1. **Settings.** If the event moves a control that a parameter follows, or changes a parameter that [another flow sets](#flows-that-set-a-parameter), the nodes take the new value. Nothing is sent.
 2. **Entry.** If the flow does not read this device or this control, it is finished. Otherwise it gets its own copy of the event, converted into the [type](concepts.md#types) that it reads: CC 74 = 127 becomes 1.0.
 3. **Release.** When a key goes up, the notes that it started are released directly, as they were played. They do not go through the nodes, whose settings may have changed since.
 4. **Nodes.** The event goes through the nodes in the order of `through`. Each may let it pass, change it, drop it, or give several. A result goes all the way to the output before the next one starts.
@@ -53,8 +53,21 @@ The flows of the other scenes also do steps 1 and 2 for their controls, without 
 
 A flow that [calculates with several controls](guides/combine-controls.md) runs again when any of them moves, with the last value of the others.
 
+### Flows that set a parameter
+A flow that ends with [`to = "$name"`](reference/patch-toml.md#flows-that-set-a-parameter) runs before all those that send, for the same event. If it reads a parameter that another flow sets, it runs after that one: the order is settled when the files are read.
+
+```mermaid
+flowchart LR
+  event[Event] --> setters[Flows that set a parameter]
+  setters -- new values --> settings[Settings of the nodes]
+  settings --> senders[Flows that send]
+  event --> senders
+```
+
+It runs only when one of its controls moves, or when one of its own settings changes. The parameter keeps the result, and its new value reaches every node that uses it before the next step. Step 5 does not concern these flows, since nothing comes out.
+
 ## 5. Check what comes out
-A flow always ends with MIDI messages. Before a message leaves:
+What the other flows give is always MIDI messages. Before a message leaves:
 
 - **Unchanged values** of a potentiometer or an encoder are dropped, and so are the variations smaller than `deadband`.
 - **[Pickup](guides/pickup.md)** holds a control back until it reaches the value in use.

@@ -53,6 +53,48 @@ to = "synth"
 
 `params = { chord = 1 }` would choose the second chord once and for all.
 
+## Adjust what the knob does
+A parameter takes the value of its control as it is. To change it on the way, for example to use only a part of the travel, make the control an input of the patch, with a flow that ends in the parameter:
+
+```toml
+[inputs]
+keys = "midi"
+amount = { type = "unipolar", optional = true }
+
+[outputs]
+out = "midi"
+
+[params]
+softest = { type = "unipolar", default = 0 }
+loudest = { type = "unipolar", default = 1 }
+
+[[flows]]
+from = "amount"
+through = [{ node = "range", out = [0, 0.7] }]
+to = "$softest"
+
+[[flows]]
+from = "amount"
+through = [{ node = "range", out = [1, 0.7] }]
+to = "$loudest"
+
+[[flows]]
+from = "keys"
+through = [{ node = "velocity", out = ["$softest", "$loudest"] }]
+to = "out"
+```
+
+Here, one knob brings soft and loud notes closer together: at the end of its travel, they all have the same velocity. It is connected as an input, and not in `params`:
+
+```toml
+[[routes]]
+use = "even"
+inputs = { keys = "keyboard", amount = "even_knob" }
+to = "synth"
+```
+
+This is the example `16-dynamics`. Such a flow can use any node, and [several controls](combine-controls.md#set-a-parameter-with-the-result). [The reference](../reference/patch-toml.md#flows-that-set-a-parameter) gives its rules.
+
 ## Buttons instead of a knob
 Several buttons can choose together, each with its own option. Give them a name in `setup.toml`, with the position of each, counting from 0:
 
@@ -73,7 +115,7 @@ Button A plays the first chord of `options`, button B the third. The last button
 - Turning the knob sends nothing: the next key plays the new chord.
 - A key already held is released with the notes it started, so none gets stuck.
 - Until the knob has moved, `default` applies: a MIDI controller does not tell its position at startup. A potentiometer wired to the Pi is read at startup.
-- A parameter follows one control. A control can drive several parameters, and be used as an input too.
+- In a route, a parameter follows one control. A control can drive several parameters, and be used as an input too.
 
 ## Setting or message?
 Ask: **if I turn the knob without playing, must a message be sent?**

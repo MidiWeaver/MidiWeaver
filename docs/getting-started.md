@@ -94,3 +94,4 @@ to = "synth"
 | `13-encoders` | endless encoders, for a setting and for the scene |
 | `14-wired-encoder` | an encoder and its button wired to the Pi |
 | `15-midi-din` | the DIN sockets wired to the Pi |
+| `16-dynamics` | a knob that sets two parameters through nodes |
