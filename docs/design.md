@@ -56,7 +56,7 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
    - Tempo, fixed or measured from the clock of a device, and durations written as note values. Done.
    - Sending the clock, with a button for Start and Stop, and a tempo set by a knob. Done.
    - Node `arpeggiator`: steps, orders, octaves, gate, swing, hold and rhythms (hits spread over a number of steps). Done.
-   - Node `envelope`, from a key or a button to a CC, a pitch bend or an aftertouch. Done. Next: an envelope that sets a parameter.
+   - Node `envelope`, from a key or a button to a CC, a pitch bend, an aftertouch or a parameter. Done.
    - Node lfo.
    - Intermediate points: naming a point in a patch so that several flows share the nodes before it. Copying those nodes gives the same result today. It will not with nodes that have memory or randomness, and the engine will then need to run them only once. Existing patches will stay valid.
 4. **Web UI.**

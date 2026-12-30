@@ -193,9 +193,11 @@ flowchart LR
 - **The first part** runs like any flow, but sends nothing: it tells the envelope which keys go down and up.
 - **The second part** reads the envelope as a control that turns by itself. It is a flow that [calculates with several controls](guides/combine-controls.md): it keeps the last value of each, runs again when one of them moves, and only sends a message that differs from its last one.
 
+**An envelope that sets a parameter** works in the same way, but among the [flows that set a parameter](#flows-that-set-a-parameter): its second part gives the value to the parameter, and nothing is sent. Every node that uses it takes the value at once.
+
 **The value** is worked out from the time: how much of the phase has gone by, between the level where it began and the level where it goes. It is not added up from one value to the next. A late wake-up therefore changes nothing to what follows, and the values that were missed are left out. A phase begins exactly when the last one ends, and keeps the length that it had when it began.
 
-**At the same time**, the notes go out first: the envelopes move after the agenda and the arpeggios. An arpeggio whose notes touch each other releases and presses the envelope at the same instant, which only starts a new attack.
+**At the same instant**, the order is: the envelopes that set a parameter, what leaves the agenda, the steps of the arpeggios, then the envelopes that send. A note is therefore played with the value of its own instant, and goes out before a CC moves the sound. An arpeggio whose notes touch each other releases and presses the envelope at the same instant, which only starts a new attack.
 
 **When it stops at once**, because of a new scene, a panic or an unplugged device, the second part runs one last time with 0. For a new scene, this comes before its settings are sent, and so does not replace them.
 

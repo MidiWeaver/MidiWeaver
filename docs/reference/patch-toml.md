@@ -138,4 +138,6 @@ The other types cannot be set by a flow.
 - The value is limited to the range of the type: 0 to 1, or -1 to 1.
 - The order in the file does not matter: a parameter is always set before the flows that read it run. A parameter that depends on itself is an error.
 - If several flows set the same parameter, the last control moved wins.
+- With an [`envelope`](../nodes/envelope.md#move-a-setting), the keys move the parameter. It counts as a control that moves at each key, then as long as its value changes.
+- [`delay`](../nodes/delay.md) and [`arpeggiator`](../nodes/arpeggiator.md) cannot be used in such a flow.
 - In a route, a parameter that a connected flow sets cannot also follow a control.

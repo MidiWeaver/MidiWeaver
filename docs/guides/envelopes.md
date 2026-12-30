@@ -71,6 +71,48 @@ The volume falls to 0.3 at each hit, then comes back in an eighth note. A longer
 
 This flow owns the volume: a knob on the same CC would be overwritten at the next hit. To have both, add the knob with `mul`, after `range`.
 
+## Make an arpeggio fade
+An envelope can also move a setting of another node, through a [parameter](live-control.md). Nothing is sent: the next notes take the new value.
+
+```toml
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+[params]
+force = { type = "unipolar", default = 1 }
+
+[[flows]]
+from = "keys"
+through = [
+  { node = "envelope", decay = "1/1", sustain = 0, retrigger = false },
+  { node = "range", out = [0.3, 1] },
+]
+to = "$force"
+
+[[flows]]
+from = "keys"
+through = [
+  { node = "arpeggiator", step = "1/8" },
+  { node = "velocity", out = [0, "$force"] },
+]
+to = "out"
+```
+
+The first note is as strong as you play it. The next ones are weaker and weaker, down to 0.3 after a whole note. This is the example `23-fading-arpeggio`.
+
+With `retrigger = false`, the arpeggio only becomes loud again when you release every key, then play. Without it, each key that you add to the chord does it.
+
+The same principle gives other effects. Replace the first flow, and the setting that reads the parameter:
+
+| Effect | In the first flow | Type of the parameter | Setting |
+|---|---|---|---|
+| an arpeggio that grows louder | `attack = "1/1"`, without `decay` | `unipolar` | `out` of `velocity` |
+| notes that become shorter and shorter | `decay = "1/1"`, `sustain = 0` | `unipolar` | `gate` of `arpeggiator` |
+| an arpeggio that slows down | `attack = "2s"`, then `to_duration` with `out = ["80ms", "400ms"]` | `duration` | `step` of `arpeggiator` |
+
 ## Other ideas
 
 | Effect | How |
@@ -88,6 +130,7 @@ This flow owns the volume: a knob on the same CC would be overwritten at the nex
 | You notice | Look at |
 |---|---|
 | no notes any more | the notes do not go through `envelope`: they need a flow of their own |
+| an arpeggio that does not fade | `sustain` is missing: it is 1 by default |
 | no effect | the CC number and the channel; `midiweaver monitor` or `--log-events` shows what is sent |
 | the movement stops at once with a drum pad | `one_shot` is missing |
 | the sound changes in steps | some synthesizers do not smooth the CCs. A shorter range or a slower movement helps |

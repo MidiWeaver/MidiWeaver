@@ -1,0 +1,10 @@
+# The steps and the fading follow the drum machine. Without `from`, the tempo is
+# always `tempo`.
+[clock]
+from = "drums"
+tempo = "120bpm"
+
+[[routes]]
+from = "keyboard"
+use = "fade"
+to = "synth"
