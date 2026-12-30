@@ -1,0 +1,28 @@
+# With `amount` at 0, notes keep their velocity. At the other end, all of them
+# have the same one.
+[inputs]
+keys = "midi"
+amount = { type = "unipolar", optional = true }
+
+[outputs]
+out = "midi"
+
+[params]
+softest = { type = "unipolar", default = 0 }
+loudest = { type = "unipolar", default = 1 }
+
+# One knob sets both parameters: soft notes get louder, and loud ones softer.
+[[flows]]
+from = "amount"
+through = [{ node = "range", out = [0, 0.7] }]
+to = "$softest"
+
+[[flows]]
+from = "amount"
+through = [{ node = "range", out = [1, 0.7] }]
+to = "$loudest"
+
+[[flows]]
+from = "keys"
+through = [{ node = "velocity", out = ["$softest", "$loudest"] }]
+to = "out"

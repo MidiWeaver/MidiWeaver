@@ -8,7 +8,7 @@ use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable, table};
 use super::node::{self, Node, Slot};
-use super::params::{Param, Scope};
+use super::params::{self, Param, Scope};
 use crate::value::{TypeSet, ValueType};
 
 /// Patches built into MidiWeaver. Their names are reserved.
@@ -63,6 +63,16 @@ impl PortType {
         }
     }
 
+    /// The types that a flow may give to a parameter of this type.
+    fn receives(self) -> TypeSet {
+        Self::ALL
+            .into_iter()
+            .filter(|source| self.accepts(*source))
+            .fold(TypeSet::default(), |all, source| {
+                all.union(source.carries())
+            })
+    }
+
     const fn carries(self) -> TypeSet {
         match self {
             Self::Midi => TypeSet::MIDI,
@@ -91,7 +101,15 @@ pub(super) struct Instance<'a> {
     pub through: Vec<Node>,
     /// Where each parameter is: its name, the position of the node, the slot.
     pub uses: Vec<(String, usize, Slot)>,
-    pub to: &'a str,
+    pub to: Target<'a>,
+}
+
+/// Where a flow ends.
+#[derive(Clone, Copy)]
+pub(super) enum Target<'a> {
+    Output(&'a str),
+    /// The flow sets this parameter, and sends nothing.
+    Param(&'a str),
 }
 
 type RawPorts = BTreeMap<Spanned<String>, Spanned<Value>>;
@@ -113,6 +131,13 @@ struct RawFlow {
     #[serde(default)]
     through: Vec<Spanned<RawTable>>,
     to: Spanned<String>,
+}
+
+impl RawFlow {
+    fn target(&self) -> Target<'_> {
+        let to = self.to.get_ref();
+        params::name(to).map_or(Target::Output(to), Target::Param)
+    }
 }
 
 /// `None` if there is any error.
@@ -237,10 +262,34 @@ impl Patch {
             values: &samples,
         };
         let [mut inputs, mut outputs, mut params] = [const { BTreeSet::new() }; 3];
+        // The parameters that the flows set, with those that they read.
+        let mut set = Vec::new();
         for flow in &self.flows {
-            self.check_flow(flow, &scope, (&mut inputs, &mut params), problems);
+            let mut read = BTreeSet::new();
+            self.check_flow(flow, &scope, (&mut inputs, &mut read), problems);
+            params.extend(read.iter().cloned());
             inputs.insert(flow.from.get_ref().clone());
-            outputs.insert(flow.to.get_ref().clone());
+            match flow.target() {
+                Target::Output(output) => _ = outputs.insert(output.into()),
+                Target::Param(param) => set.push((param, read, flow.to.span())),
+            }
+        }
+        for (param, _, span) in &set {
+            let mut found = BTreeSet::from([*param]);
+            let mut left = vec![*param];
+            while let Some(next) = left.pop() {
+                let read = set.iter().filter(|(name, ..)| *name == next);
+                for name in read.flat_map(|(_, read, _)| read) {
+                    if name == param {
+                        let reason = format!("parameter `{param}` depends on itself");
+                        problems.add(span.clone(), reason);
+                        return [inputs, outputs, params];
+                    }
+                    if found.insert(name) {
+                        left.push(name);
+                    }
+                }
+            }
         }
         [inputs, outputs, params]
     }
@@ -253,14 +302,21 @@ impl Patch {
         (used_inputs, used): (&mut BTreeSet<String>, &mut BTreeSet<String>),
         problems: &mut Problems,
     ) {
-        let (from, to) = (flow.from.get_ref(), flow.to.get_ref());
+        let from = flow.from.get_ref();
         let mut types = self.inputs.get(from).map(|port| port.kind.carries());
         if types.is_none() {
             problems.add(flow.from.span(), format!("unknown input `{from}`"));
         }
-        if !self.outputs.contains_key(to) {
-            problems.add(flow.to.span(), format!("unknown output `{to}`"));
-        }
+        let expected = match self.target_type(flow) {
+            Ok(expected) => expected,
+            Err(reason) => {
+                problems.add(flow.to.span(), reason);
+                // Anything goes.
+                PortType::ALL
+                    .into_iter()
+                    .fold(TypeSet::default(), |all, kind| all.union(kind.carries()))
+            }
+        };
 
         for raw in &flow.through {
             let mut raw = raw.clone();
@@ -316,15 +372,46 @@ impl Patch {
         }
 
         if let Some(types) = types
-            && !types.difference(TypeSet::MIDI).is_empty()
+            && !types.difference(expected).is_empty()
         {
-            problems.add(
-                flow.to.span(),
-                format!(
+            let reason = match flow.target() {
+                Target::Output(to) => format!(
                     "output `{to}` expects MIDI but receives {types}: add a node such as `to_cc` or `to_note`"
                 ),
-            );
+                Target::Param(name) => {
+                    format!("parameter `{name}` expects {expected} but receives {types}")
+                }
+            };
+            problems.add(flow.to.span(), reason);
         }
+    }
+
+    /// The types that the flow must end with.
+    fn target_type(&self, flow: &RawFlow) -> Result<TypeSet, String> {
+        let name = match flow.target() {
+            Target::Output(name) if self.outputs.contains_key(name) => return Ok(TypeSet::MIDI),
+            Target::Output(name) => return Err(format!("unknown output `{name}`")),
+            Target::Param(name) => name,
+        };
+        let param = self
+            .params
+            .get(name)
+            .ok_or_else(|| format!("unknown parameter `${name}`"))?;
+        let kind = param.follows().ok_or_else(|| {
+            format!(
+                "a flow cannot set parameter `{name}`: its type must be unipolar, bipolar or selector"
+            )
+        })?;
+        let from = flow.from.get_ref();
+        if let Some(own) = param.positions()
+            && let Some(given) = self.input(from).and_then(|port| port.positions)
+            && own != given
+        {
+            return Err(format!(
+                "parameter `{name}` has {own} options, but input `{from}` has {given} positions"
+            ));
+        }
+        Ok(kind.receives())
     }
 
     fn input(&self, name: &str) -> Option<Port> {
@@ -358,7 +445,7 @@ impl Patch {
                 from: flow.from.get_ref(),
                 through,
                 uses,
-                to: flow.to.get_ref(),
+                to: flow.target(),
             })
         };
         self.flows.iter().filter_map(&mut instance).collect()
