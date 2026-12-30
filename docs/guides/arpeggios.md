@@ -2,7 +2,7 @@
 
 An arpeggio plays the notes of a chord one after the other. The node [`arpeggiator`](../nodes/arpeggiator.md) does this with the keys that you hold. Its page gives all its settings; this one shows how to use it, and what it does with other nodes.
 
-The example `20-arpeggiator` follows a drum machine, with buttons for the order of the notes, a button to hold them and a knob for their length. The example `21-rhythms` plays a bass, chords and high notes with a single chord, each with its own rhythm.
+The example `20-arpeggiator` follows a drum machine, with buttons for the order of the notes, a button to hold them and a knob for their length. The example `21-rhythms` plays a bass, chords and high notes with a single chord, each with its own rhythm. In `27-shared-arpeggio`, two synthesizers play the same random notes.
 
 ## 1. Switch off the one of the keyboard
 Many keyboards have their own arpeggiator, such as the MPK mini or the KeyStep. If both are on, MidiWeaver receives notes that already come one after the other, and has no chord to work on. Switch off that of the keyboard: you can then use the settings below, in time with everything else.
@@ -180,7 +180,45 @@ through = [
 to = "out"
 ```
 
-Both arpeggiators receive the same keys and play the same notes, except with `random`: each one draws its own.
+Both arpeggiators receive the same keys and play the same notes, except with `random`: each one draws its own. The next part shows how to share one.
+
+### The same arpeggio on two synthesizers
+A [signal](../reference/patch-toml.md#signals-that-carry-midi) is a named place in the patch. The arpeggio goes there once, and as many flows as you like start from it. This is the example `27-shared-arpeggio`, where the second synthesizer plays an octave lower:
+
+```toml
+[inputs]
+keys = "midi"
+
+[outputs]
+high = "midi"
+low = "midi"
+
+[signals]
+arpeggio = "midi"
+
+[[flows]]
+from = "keys"
+through = [{ node = "arpeggiator", step = "1/8", order = "random", octaves = 2 }]
+to = "arpeggio"
+
+[[flows]]
+from = "arpeggio"
+to = "high"
+
+[[flows]]
+from = "arpeggio"
+through = [{ node = "transpose", semitones = -12 }]
+to = "low"
+```
+
+```mermaid
+flowchart LR
+  keys[Keys] --> arp[arpeggiator] --> signal([arpeggio])
+  signal --> high[First synthesizer]
+  signal --> down[transpose] --> low[Second synthesizer]
+```
+
+Each flow can go on in its own way, for example with a `delay` for an echo of random notes. What comes from the keys is written only once: to change the step, there is a single place.
 
 ### The same force for every note
 Each note takes the velocity of its key. For a regular arpeggio, like that of a machine, add a [`velocity`](../nodes/velocity.md) whose two ends are the same:

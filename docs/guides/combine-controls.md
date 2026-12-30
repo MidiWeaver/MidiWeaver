@@ -143,7 +143,7 @@ flowchart LR
 - Without signals, three flows would each send CC 74, and the filter would jump from one to the other.
 - A controller does not tell the position of its knobs at startup. Until this one is turned, the filter follows the two movements alone, and stays almost closed.
 
-A signal can also be shared: several flows can start from it, for example to send the same movement to the filter and to the volume.
+A signal can also be shared: several flows can start from it, for example to send the same movement to the filter and to the volume. Signals carry notes too: see [The same arpeggio on two synthesizers](arpeggios.md#the-same-arpeggio-on-two-synthesizers).
 
 ### Signal or parameter?
 Both carry a value from a flow to another. **A parameter sets a node, a signal travels between flows.**

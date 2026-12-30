@@ -58,7 +58,7 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
    - Node `arpeggiator`: steps, orders, octaves, gate, swing, hold and rhythms (hits spread over a number of steps). Done.
    - Node `envelope`, from a key or a button to a CC, a pitch bend, an aftertouch or a parameter. Done.
    - Node `lfo`, running all the time or started by a key, to the same destinations. Done.
-   - Signals: named places inside a patch, where flows arrive and from which others leave. For values, to add an envelope and an LFO to a knob: done. For MIDI messages, so that several flows share the notes of one arpeggio, even a random one: next.
+   - Signals: named places inside a patch, where flows arrive and from which others leave. For values, to add an envelope and an LFO to a knob, and for MIDI messages, so that several flows share the notes of one arpeggio, even a random one: done.
 4. **Web UI.**
    - Scene tabs, block flows, CodeMirror editor, live monitor, MIDI learn, validation and rollback. Reachable from an existing network or the Pi's own Wi-Fi.
    - Control of the running engine, such as applying a configuration or changing the scene. The MCP server then uses it too.

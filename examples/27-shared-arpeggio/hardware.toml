@@ -1,0 +1,11 @@
+[inputs.keyboard]
+type = "midi"
+device = "KeyStep"
+
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"
+
+[outputs.second_synth]
+type = "midi"
+device = "Minilogue"

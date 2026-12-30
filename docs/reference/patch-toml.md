@@ -119,22 +119,62 @@ to = "out"
 
 | Type | The flow must end with |
 |---|---|
+| `midi` | MIDI messages |
 | `unipolar` | a `unipolar` or an `on_off` |
 | `bipolar` | a `bipolar` |
 | `on_off` | an `on_off` |
 | `selector`, with `positions` | a `selector` with as many positions |
 
-A signal carries values, not MIDI messages: put nodes such as `to_cc` after it.
+A signal carries [values](#signals-that-carry-a-value) or [MIDI messages](#signals-that-carry-midi). In both cases:
 
 - **Its name is used like that of an input**, in `from` and in the `with` of a calculation. It must differ from those of the inputs and outputs.
-- **When its value changes, the flows that read it run.** This is the difference with a parameter, which only [sets a node](../guides/combine-controls.md#signal-or-parameter).
-- **All signals move first, then the flows that send.** If an envelope and an LFO move at the same instant, a sum of both gives a single CC. The order in the file does not matter. A signal that depends on itself is an error.
+- **When something arrives, the flows that read it run.** This is the difference with a parameter, which only [sets a node](../guides/combine-controls.md#signal-or-parameter).
+- The order in the file does not matter. A signal that depends on itself is an error.
+- Each route has its own signals. If it gives a list of devices to an input or an output, they share them.
+- A flow whose input is not connected is ignored, and so are the flows that start from its signal.
+- Reading a signal that no flow goes to is an error. A signal that no flow reads gives a warning.
+
+### Signals that carry a value
+- **They all move first, then the flows that send.** If an envelope and an LFO move at the same instant, a sum of both gives a single CC.
 - If several flows go to the same signal, the last one that moves wins. To add them, use one signal for each and [`sum`](../nodes/sum.md).
 - Its value may go beyond the usual ones, as between two nodes: it is limited only when it becomes MIDI.
 - Before a flow gives it a value, it is left out of calculations, like a knob whose position is not known. What comes from an `envelope` or an `lfo` is known from the start: it is the value at rest.
-- A flow whose input is not connected is ignored, and so are the flows that start from its signal.
-- [`delay`](../nodes/delay.md) and [`arpeggiator`](../nodes/arpeggiator.md) cannot be used in a flow that goes to a signal.
-- Reading a signal that no flow goes to is an error. A signal that no flow reads gives a warning.
+- [`delay`](../nodes/delay.md) and [`arpeggiator`](../nodes/arpeggiator.md) cannot be used in a flow that goes to such a signal.
+
+### Signals that carry MIDI
+The nodes before the signal work once, and all the flows that start from it receive the same messages. Here, two synthesizers play the same random notes:
+
+```toml
+[inputs]
+keys = "midi"
+
+[outputs]
+high = "midi"
+low = "midi"
+
+[signals]
+arpeggio = "midi"
+
+[[flows]]
+from = "keys"
+through = [{ node = "arpeggiator", step = "1/8", order = "random" }]
+to = "arpeggio"
+
+[[flows]]
+from = "arpeggio"
+to = "high"
+
+[[flows]]
+from = "arpeggio"
+through = [{ node = "transpose", semitones = -12 }]
+to = "low"
+```
+
+- If several flows go to the same signal, their messages are **merged**, as on an output: a note held by two of them stops with the last one.
+- **A note stops wherever it was sent**, even if a setting has changed since, before or after the signal.
+- All nodes can be used on both sides, `delay` and `arpeggiator` included. To send a value to it, end the flow with a node such as `to_cc`.
+- It has no value: `with` cannot read it.
+- The clock and the other messages without a channel go once to each output, whatever the way they take.
 
 ## Flows: `[[flows]]`
 

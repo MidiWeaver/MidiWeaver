@@ -50,7 +50,7 @@ If the event selects a [scene](guides/scenes.md), the scene changes now, and the
 Routes disappear when the files are read: each becomes a list of flows, one per pair of devices, each with its own settings. The engine goes through all the flows, always in the same order: those outside scenes, then those of the scenes, in the order of the files. For each flow:
 
 1. **Settings.** If the event moves a control that a parameter follows, or changes a parameter that [another flow sets](#flows-that-set-a-parameter-or-a-signal), the nodes take the new value. Nothing is sent.
-2. **Entry.** If the flow does not read this device or this control, nor a signal that the event has moved, it is finished. Otherwise it gets its own copy of the event, converted into the [type](concepts.md#types) that it reads: CC 74 = 127 becomes 1.0.
+2. **Entry.** If the flow does not read this device or this control, nor a signal where the event has made something arrive, it is finished. Otherwise it gets its own copy of the event, converted into the [type](concepts.md#types) that it reads: CC 74 = 127 becomes 1.0.
 3. **Release.** When a key goes up, the notes that it started are released directly, as they were played, or after the same delay if the flow has one. If an `arpeggiator` holds the key, it only forgets it. They do not go through the nodes, whose settings may have changed since.
 4. **Nodes.** The event goes through the nodes in the order of `through`. Each may let it pass, change it, drop it, or give several. A result goes all the way to the output before the next one starts. Four nodes interrupt the way: a [`delay`](nodes/delay.md) puts the event in the [agenda](#time), an [`arpeggiator`](nodes/arpeggiator.md) keeps the notes [for its steps](#the-arpeggios), and an [`envelope`](nodes/envelope.md) or an [`lfo`](nodes/lfo.md) only keeps [which keys are down](#the-envelopes). A flow without `from` receives no event: its `lfo` runs [by itself](#the-lfos).
 
@@ -59,7 +59,9 @@ The flows of the other scenes also do steps 1 and 2 for their controls, without 
 A flow that [calculates with several controls](guides/combine-controls.md) runs again when any of them moves, with the last value of the others. It runs once, even if the event has moved several of them.
 
 ### Flows that set a parameter or a signal
-A flow that ends with [`to = "$name"`](reference/patch-toml.md#flows-that-set-a-parameter) or with a [signal](reference/patch-toml.md#signals-signals) runs before all those that send, for the same event. If it reads a parameter or a signal that another flow sets, it runs after that one: the order is settled when the files are read.
+This part is about the signals that carry a value. Those that carry MIDI [work differently](#signals-that-carry-midi).
+
+A flow that ends with [`to = "$name"`](reference/patch-toml.md#flows-that-set-a-parameter) or with such a [signal](reference/patch-toml.md#signals-that-carry-a-value) runs before all those that send, for the same event. If it reads a parameter or a signal that another flow sets, it runs after that one: the order is settled when the files are read.
 
 ```mermaid
 flowchart LR
@@ -81,6 +83,28 @@ It runs only when what it reads moves. Its result is kept, for each route. What 
 Step 5 does not concern these flows, since nothing comes out.
 
 **A signal is read like a device.** The flows that read it do not know what moves it. What is held through it, such as the note of a button, belongs to it. When a device is unplugged, the signals that it moved last therefore release what they hold too.
+
+### Signals that carry MIDI
+A [signal of type `midi`](reference/patch-toml.md#signals-that-carry-midi) has two faces: for the flows that go to it, it is an output; for those that read it, it is a device.
+
+```mermaid
+flowchart LR
+  event[Event] --> before[Flows that go to the signal]
+  before --> check[What comes out is checked, as for an output]
+  check --> queue([Signal: the messages wait in a row])
+  queue -- one after the other --> after[Flows that read it, steps 1 to 5]
+  after --> out[Output, or another signal]
+```
+
+1. The flows that go to it run with the others, and do [step 5](#5-check-what-comes-out). The engine counts what they hold in the signal, exactly as on an output.
+2. Their messages wait until every flow has run for this event. If the event also goes directly to an output, this message leaves first.
+3. Each message is then an event of its own for the flows that read the signal. All this takes place at the same instant, before the next event.
+
+**A note is released stage by stage.** When the key goes up, the first flow releases the notes that it had put in the signal, as they were played. Each release then reaches the second flow, which releases the notes that it had sent. No setting is needed to find them again, so none can be wrong, even if all of them have changed since.
+
+**What is before the signal exists once.** An arpeggio draws its notes and a `delay` puts them in the agenda a single time, whatever the number of flows that follow.
+
+**When a device is unplugged**, the signals that receive messages from it alone are treated as unplugged too: everything stops at once behind them. Those that other devices also reach only receive the releases of what this one held. **After a panic**, nothing remains, before or after the signals.
 
 ## 5. Check what comes out
 What the other flows give is always MIDI messages. Before a message leaves:
