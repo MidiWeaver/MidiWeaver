@@ -68,7 +68,7 @@ If the manual gives a value out of 127, divide it: 40 becomes 40 / 127 = 0.315. 
 - A synthesizer on the DIN output cannot be detected. If you switch it on after MidiWeaver, press the button of the scene again.
 - Nothing is sent when a scene ends. If a scene changes a setting, the others must set it too.
 - Some synthesizers cut the notes that are sounding when they receive a program.
-- If a potentiometer controls the same CC, the value jumps to its position the next time it is turned.
+- If a knob controls the same CC, the value jumps to its position the next time it is turned. To avoid this, add [`pickup = true`](pickup.md) to the knob.
 
 ## Choose how to change scenes
 **One button per scene** goes straight to the one you want. Each button is a [switch](../hardware/mcp23017.md), a CC with the type `on_off`, or a [pad](../reference/hardware-toml.md#type--note). It acts when pressed; releasing it does nothing.

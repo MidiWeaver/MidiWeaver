@@ -1,0 +1,23 @@
+start = "verse"
+
+[controls]
+scene = { verse = "button_1", chorus = "button_2" }
+
+# The same knob has two uses. With `pickup`, it does not disturb the filter when
+# it comes back from the reverb.
+[[scenes.verse.routes]]
+from = "knob"
+use = "to_cc"
+params = { cc = 74, channel = 1 }   # filter cutoff
+to = "synth"
+
+[[scenes.chorus.routes]]
+from = "knob"
+use = "to_cc"
+params = { cc = 91, channel = 1 }   # reverb
+to = "synth"
+
+[[scenes.chorus.send]]
+to = "synth"
+channel = 1
+cc = { 91 = 0.5 }

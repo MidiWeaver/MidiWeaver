@@ -266,3 +266,8 @@ fn settings() {
 fn sounds() {
     run("sounds.toml");
 }
+
+#[test]
+fn pickup() {
+    run("pickup.toml");
+}

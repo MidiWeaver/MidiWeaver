@@ -32,6 +32,8 @@ pub enum Input {
         deadband: u16,
         /// Read as a selector instead of a number.
         selector: bool,
+        /// Sends a CC only once it has reached the current value.
+        pickup: bool,
     },
     /// One kind of message of a MIDI input, used as a control.
     Control {
@@ -40,6 +42,8 @@ pub enum Input {
         channel: u8,
         message: ControlMessage,
         reads: Reads,
+        /// The same as for a potentiometer.
+        pickup: bool,
     },
     Switch {
         chip: SwitchChip,
@@ -203,6 +207,8 @@ pub(super) struct Names {
     pub inputs: BTreeMap<String, Option<Input>>,
     pub outputs: BTreeMap<String, Option<Output>>,
     panic: Option<String>,
+    /// The inputs with `pickup`, and the line of each.
+    pub pickups: Vec<(String, usize)>,
 }
 
 impl Names {
@@ -226,6 +232,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
     let mut inputs = BTreeMap::new();
     let mut chips = Vec::new();
     let mut sources = Vec::new();
+    let mut pickups = Vec::new();
     // File order, so that the second of two conflicting definitions is reported.
     let mut raw_inputs: Vec<_> = raw.inputs.into_iter().collect();
     raw_inputs.sort_by_key(|(name, _)| name.span().start);
@@ -236,7 +243,14 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
             format!("input `{}`", name.get_ref()),
             problems,
         );
-        inputs.insert(name.into_inner(), input(fields, &mut chips, &mut sources));
+        let pickup = fields.span_of("pickup");
+        let input = input(fields, &mut chips, &mut sources);
+        if let Some(Input::Adc { pickup: true, .. } | Input::Control { pickup: true, .. }) = &input
+            && let Some(span) = pickup
+        {
+            pickups.push((name.get_ref().clone(), super::line_of(text, span.start)));
+        }
+        inputs.insert(name.into_inner(), input);
     }
     // Once every input is known, since a source may come later in the file.
     for (owner, source) in sources {
@@ -281,6 +295,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
         inputs,
         outputs,
         panic: raw.panic.map(Spanned::into_inner),
+        pickups,
     })
 }
 
@@ -417,12 +432,14 @@ fn adc(fields: &mut Fields) -> Option<Input> {
     let deadband = fields.integer("deadband", deadband, 0..=1023);
     let reads = reads(fields, &[Reads::Unipolar, Reads::Selector])
         .map(|reads| reads.unwrap_or(Reads::Unipolar));
+    let pickup = pickup(fields, reads);
     chip?;
     Some(Input::Adc {
         bus: bus?,
         channel: channel?,
         deadband: or_default(has_deadband, deadband, 4)?,
         selector: reads? == Reads::Selector,
+        pickup: pickup?,
     })
 }
 
@@ -454,6 +471,7 @@ fn message(
         channel: channel?,
         message,
         reads,
+        pickup: false,
     })
 }
 
@@ -478,12 +496,14 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
             }
         },
     };
+    let pickup = pickup(fields, Some(reads));
     number?;
     Some(Input::Control {
         source: source?,
         channel: channel?,
         message,
         reads,
+        pickup: pickup?,
     })
 }
 
@@ -522,7 +542,28 @@ fn note(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Op
         channel: channel?,
         message,
         reads,
+        pickup: false,
     })
+}
+
+/// The optional key `pickup`, for an input read as `reads`.
+fn pickup(fields: &mut Fields, reads: Option<Reads>) -> Option<bool> {
+    let Some(value) = fields.optional("pickup") else {
+        return Some(false);
+    };
+    let Some(pickup) = value.get_ref().as_bool() else {
+        fields.error(value.span(), "`pickup` must be true or false");
+        return None;
+    };
+    if pickup && matches!(reads?, Reads::OnOff | Reads::Selector) {
+        let reason = format!(
+            "`pickup` is for unipolar and bipolar controls, but this one is {}",
+            reads?.name()
+        );
+        fields.error(value.span(), reason);
+        return None;
+    }
+    Some(pickup)
 }
 
 /// The optional key `as`. The outer `None` means it is wrong.

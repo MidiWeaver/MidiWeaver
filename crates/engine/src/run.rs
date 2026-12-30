@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use midiweaver_core::config::Config;
-use midiweaver_core::router::{PortId, Router};
+use midiweaver_core::router::{PortId, Router, Waiting};
 use midiweaver_io::midi::Alsa;
 use midiweaver_io::{expander, spi};
 use signal_hook::consts::{SIGINT, SIGTERM, SIGUSR1};
@@ -245,6 +245,14 @@ impl Names {
                 }
                 format!("out {name}: {message}")
             }
+            Log::Waiting(Waiting {
+                input,
+                target,
+                value,
+            }) => {
+                let name = &self.inputs[input.index()].0;
+                format!("    {name}: waiting for {target} (now {value})")
+            }
             Log::Scene(scene) => format!("scene {}", self.scenes[scene]),
             Log::SendFailed(id, error) => {
                 let name = &self.outputs[id.index()].0;
@@ -301,6 +309,15 @@ mod tests {
         assert_eq!(
             line(Log::SendFailed(synth, "broken".into())),
             Some(Err("output synth: cannot send: broken".into()))
+        );
+        let target = Message::parse(&[0xB0, 74, 38]).unwrap();
+        assert_eq!(
+            line(Log::Waiting(Waiting {
+                input: pot,
+                target,
+                value: 114
+            })),
+            ok("    pot: waiting for cc 74 = 38, channel 1 (now 114)")
         );
         // A clock would hide everything else.
         let tick = Message::parse(&[0xF8]).unwrap();

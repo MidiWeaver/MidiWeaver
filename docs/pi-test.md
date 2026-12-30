@@ -38,6 +38,7 @@ Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
 | `10-settings` | set the CC numbers of two buttons in `hardware.toml`; play, press the second button, play, press the first one; then unplug the synth, plug it in again and play | each button changes the sound, the volume and the pan before the next note; the sound of the active scene is back after the synth is plugged in again |
 | `10-settings`, with `resume = true` under `start` | press the second button, wait a second, unplug the Pi, start it and `run` again | it starts with `scene chorus` and the sound of this scene |
 | `11-sounds` | set the CC numbers of three buttons in `hardware.toml`, and the two banks in `patches/sounds.toml`; press each button, then a key | three different sounds; the first and the third have the same program in two banks |
+| `12-pickup` | set the CC numbers of a knob and two buttons in `hardware.toml`; turn the knob, press the second button, turn it from end to end and leave it far from its first position, press the first button, turn it slowly back | after each button, the knob sends nothing and `waiting for` is printed; CC 91 follows from 64, then CC 74 from its first value, without a jump |
 
 ### Pots and switches
 With `02-gpio`, check the two default filters. First stop `run` and use [`midiweaver monitor`](reference/commands.md#monitor) on the folder: press the switch 50 times, leave the pot still for the last 5 seconds, then press Ctrl-C. Report its last lines. Then, with `run`:

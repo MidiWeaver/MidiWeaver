@@ -62,6 +62,18 @@ struct Flows {
     /// The outputs that have received the message being handled, if it has no
     /// channel.
     served: Vec<PortId>,
+    /// Since the last call of [`Router::take_waiting`].
+    waiting: Vec<Waiting>,
+}
+
+/// A control with `pickup` that has just begun to wait.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub input: PortId,
+    /// The CC that it has to reach.
+    pub target: Message,
+    /// The value that it would send now.
+    pub value: u8,
 }
 
 /// What an output receives when a scene starts, or when it is connected.
@@ -110,6 +122,37 @@ struct Flow {
     /// Only for a flow that combines several inputs.
     combined: Option<Combined>,
     pressed: Pressed,
+    /// Only for a control with `pickup` that is not combined with others.
+    pickup: Option<Pickup>,
+}
+
+/// Holds back a control until it reaches the value that the output has.
+#[derive(Debug)]
+struct Pickup {
+    /// The control as it is named in the configuration.
+    input: PortId,
+    /// The lowest and highest values that it can give.
+    limits: [u8; 2],
+    /// The last value that it gave, sent or not.
+    last: Option<u8>,
+    /// The value that it waits for, once this has been reported.
+    waiting: Option<u8>,
+}
+
+impl Pickup {
+    /// Whether `value` can be sent when the output has `target`.
+    fn reaches(&mut self, value: u8, target: Option<u8>) -> bool {
+        let last = self.last.replace(value).unwrap_or(value);
+        let [lowest, highest] = self.limits;
+        // Nothing to reach, or passed since the last movement. This is also
+        // the case of a control that already has the hand.
+        target.is_none_or(|target| {
+            (last.min(value)..=last.max(value)).contains(&target)
+            // As near as it can go.
+            || (target > highest && value >= highest)
+            || (target < lowest && value <= lowest)
+        })
+    }
 }
 
 /// The settings that each key was pressed with. Its polyphonic pressure and its
@@ -223,6 +266,7 @@ impl Router {
                     channel,
                     message,
                     reads,
+                    ..
                 }) => (source.as_str(), Some((*channel, *message, *reads))),
                 _ => (name, None),
             };
@@ -237,6 +281,7 @@ impl Router {
 
         let mut list = Vec::new();
         for flow in &config.setup.flows {
+            let from = flow.from.as_str();
             let origin = find_origin(&flow.from, flow.positions);
             let to = outputs.iter().position(|n| *n == flow.to).map(PortId);
             let Some((origin, to)) = origin.zip(to) else {
@@ -265,7 +310,20 @@ impl Router {
                     .any(Node::is_combined)
                     .then(Combined::default),
                 pressed: Pressed::default(),
+                pickup: None,
             };
+            if flow.combined.is_none()
+                && let Some(Input::Adc { pickup: true, .. } | Input::Control { pickup: true, .. }) =
+                    config.hardware.inputs.get(from)
+                && let Some(input) = input_id(from)
+            {
+                flow.pickup = Some(Pickup {
+                    input,
+                    limits: [0, 127],
+                    last: None,
+                    waiting: None,
+                });
+            }
             flow.reserve();
             flow.update_ends();
             list.push(flow);
@@ -307,6 +365,7 @@ impl Router {
                 settings,
                 tracker: Tracker::new(outputs.len()),
                 served: Vec::with_capacity(outputs.len()),
+                waiting: Vec::with_capacity(config.setup.flows.len()),
             },
             inputs,
             outputs,
@@ -393,6 +452,7 @@ impl Router {
     /// Sends its settings to an output that has just been connected: those that
     /// do not depend on the scene, then those of the active one.
     pub fn connected(&mut self, output: PortId, mut send: impl FnMut(PortId, &Message)) {
+        self.flows.tracker.forget_controllers(output);
         let scene = self.flows.scene;
         self.flows.send_settings(
             |settings| {
@@ -400,6 +460,12 @@ impl Router {
             },
             &mut send,
         );
+    }
+
+    /// The controls that have begun to wait during the last event, to report
+    /// them.
+    pub fn take_waiting(&mut self) -> impl Iterator<Item = Waiting> {
+        self.flows.waiting.drain(..)
     }
 
     /// The state of a switch at startup: nothing is sent, but the settings that
@@ -475,6 +541,10 @@ impl Router {
                 flow.pressed.values.fill(None);
                 // A pitch bend that was reset here must be able to come back.
                 flow.last = None;
+                // It may be turned while it is unplugged.
+                if let Some(pickup) = &mut flow.pickup {
+                    pickup.last = None;
+                }
             }
             if flow.origin.device == input
                 && let Some(combined) = &mut flow.combined
@@ -663,7 +733,8 @@ impl Flow {
         }
     }
 
-    /// Only for a potentiometer that is not combined with other inputs.
+    /// What the control can give at most. Not for a flow that combines several
+    /// inputs.
     fn update_ends(&mut self) {
         if self.combined.is_some() {
             return;
@@ -675,6 +746,26 @@ impl Flow {
             });
             value
         });
+        let Some(pickup) = &mut self.pickup else {
+            return;
+        };
+        let bipolar = matches!(self.origin.control, Some((_, _, Reads::Bipolar)));
+        let mut limits = None;
+        // Every value, since a curve can have its highest point anywhere.
+        for position in 0..=127 {
+            let signal = if bipolar {
+                Signal::Bipolar(node::bipolar_from_midi(position))
+            } else {
+                Signal::Number(node::from_midi(position))
+            };
+            run(&self.through, signal, &mut |message| {
+                if let Message::ControlChange { value, .. } = *message {
+                    let [lowest, highest] = limits.unwrap_or([value; 2]);
+                    limits = Some([value.min(lowest), value.max(highest)]);
+                }
+            });
+        }
+        pickup.limits = limits.unwrap_or([0, 127]);
     }
 
     /// Keeps the settings that a key is pressed with, or forgets them when it
@@ -925,6 +1016,8 @@ impl Flows {
         let tracker = &mut self.tracker;
         let served = &mut self.served;
         served.clear();
+        let waiting = &mut self.waiting;
+        waiting.clear();
         // A key or pedal pressed in another scene is released there only.
         let elsewhere = |source: Source| {
             (source.input, source.key) == (input, key) && !active(self.list[source.flow].scene)
@@ -1015,6 +1108,7 @@ impl Flows {
                 flow.exchange(key);
             }
             let (to, ends, last) = (flow.to, flow.ends, &mut flow.last);
+            let pickup = &mut flow.pickup;
             let muted = !active(flow.scene);
             let in_scene = flow.scene.is_some();
             run(&flow.through, signal, &mut |message| {
@@ -1034,6 +1128,33 @@ impl Flows {
                 }
                 pedal_up |= is_pedal_up(message);
                 at_rest = Spring::of(message).or(at_rest);
+                if let Some(pickup) = pickup
+                    && let Message::ControlChange {
+                        channel,
+                        number,
+                        value,
+                    } = *message
+                {
+                    let target = tracker.controller(to, channel, number);
+                    if pickup.reaches(value, target) || muted {
+                        pickup.waiting = None;
+                    } else {
+                        if let Some(target) = target
+                            && pickup.waiting.replace(target) != Some(target)
+                        {
+                            waiting.push(Waiting {
+                                input: pickup.input,
+                                target: Message::ControlChange {
+                                    channel,
+                                    number,
+                                    value: target,
+                                },
+                                value,
+                            });
+                        }
+                        return;
+                    }
+                }
                 // The flows of the other scenes only keep up with the controls.
                 if muted {
                     return;

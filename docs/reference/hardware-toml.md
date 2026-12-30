@@ -56,6 +56,7 @@ One CC of a MIDI device, used as a control.
 | `channel` | 1..16 | required |
 | `cc` | 0..127 | required |
 | `as` | `unipolar`, `bipolar`, `on_off`, `selector` | [depends on the CC](midi-messages.md#control-changes) |
+| `pickup` | `true`, `false`; `true` needs `unipolar` or `bipolar` | `false` |
 
 | `as` | Conversion | Typical use |
 |---|---|---|
@@ -65,6 +66,7 @@ One CC of a MIDI device, used as a control.
 | `selector` | equal zones, as many as the patch asks for | choosing a sound or a chord |
 
 - `on_off` and `selector` report changes only.
+- With `pickup`, the control sends a CC only once it has reached the value in use. See [Avoid jumps with a knob](../guides/pickup.md).
 - The CC also stays in the messages of its device: if the whole device is routed too, the CC still passes there. To leave it out, use [`filter`](../nodes/filter.md) with `except_cc`.
 - `relative`, for encoders, will come later: brands encode it in different ways.
 
@@ -126,6 +128,9 @@ A potentiometer. See [MCP3008](../hardware/mcp3008.md).
 | `channel` | 0..7 | required |
 | `deadband` | 0..1023 | 4 |
 | `as` | `unipolar`, `selector` | `unipolar` |
+| `pickup` | `true`, `false`; `true` needs `unipolar` | `false` |
+
+With `pickup`, it sends a CC only once it has reached the value in use. See [Avoid jumps with a knob](../guides/pickup.md).
 
 As a selector, more than 16 positions give a warning: they are hard to reach by hand.
 

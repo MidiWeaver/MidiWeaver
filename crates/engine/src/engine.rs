@@ -6,7 +6,7 @@ use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
 use midiweaver_core::midi::Message;
-use midiweaver_core::router::{PortId, Router};
+use midiweaver_core::router::{PortId, Router, Waiting};
 use midiweaver_io::midi::Sink;
 
 use crate::state::SharedScene;
@@ -33,6 +33,8 @@ pub enum Log {
     /// A switch closed or opened, bounces included.
     Switched(PortId, bool),
     Sent(PortId, Message),
+    /// A control with `pickup` does not send anything yet.
+    Waiting(Waiting),
     SendFailed(PortId, String),
     /// The active scene changed.
     Scene(usize),
@@ -172,6 +174,11 @@ impl Engine {
         }
         let before = self.router.scene();
         let running = self.route(event, now);
+        if self.log_events {
+            for waiting in self.router.take_waiting() {
+                let _ = self.log.try_send(Log::Waiting(waiting));
+            }
+        }
         self.report_scene(before);
         running
     }
@@ -268,6 +275,29 @@ mod tests {
             logged.try_iter().collect::<Vec<_>>(),
             [Log::SendFailed(output, "broken".into())]
         );
+    }
+
+    #[test]
+    fn a_control_that_waits_is_logged_on_demand() {
+        for wanted in [true, false] {
+            let router = Router::new(&config("12-pickup"));
+            let controller = router.input("controller").unwrap();
+            let knob = router.input("knob").unwrap();
+            let (log, logged) = sync_channel(64);
+            let mut engine = Engine::new(router, 1, log, wanted);
+            // The knob at 10, the second scene, the knob at 20.
+            for bytes in [[0xB0, 16, 10], [0xB0, 33, 127], [0xB0, 16, 20]] {
+                let message = Message::parse(&bytes).unwrap();
+                engine.handle(Event::Midi(controller, message), NOW);
+            }
+            let waiting = Log::Waiting(Waiting {
+                input: knob,
+                target: Message::parse(&[0xB0, 91, 64]).unwrap(),
+                value: 20,
+            });
+            let last = logged.try_iter().last();
+            assert_eq!(last == Some(waiting), wanted, "{last:?}");
+        }
     }
 
     #[test]
