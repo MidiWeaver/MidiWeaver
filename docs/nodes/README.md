@@ -1,6 +1,6 @@
 # Nodes
 
-A node is a single operation in a flow of a [patch](../reference/patch-toml.md). It handles some types of value and passes the others unchanged.
+A node is a single operation in a flow of a [patch](../reference/patch-toml.md). It handles some types of value and passes the others unchanged, except `envelope`, which stops them.
 
 | Node | Does | Handles | Gives |
 |---|---|---|---|
@@ -12,6 +12,7 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`scale`](scale.md) | keeps notes in a scale | `midi` | `midi` |
 | [`velocity`](velocity.md) | changes how hard notes are played | notes | notes |
 | [`arpeggiator`](arpeggiator.md) | plays the notes that are held one after the other | notes | notes |
+| [`envelope`](envelope.md) | makes a movement when a key goes down, then up | notes, `on_off` | `unipolar` |
 | [`delay`](delay.md) | holds everything back for a while | all but `duration` | the same |
 | [`range`](range.md) | narrows, stretches or reverses a movement | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` for a `bipolar` |
 | [`curve`](curve.md) | follows points: other response, neutral zone, change of type | `unipolar`, `on_off`, `bipolar` | the type received, or `as` |

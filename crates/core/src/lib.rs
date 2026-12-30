@@ -5,6 +5,7 @@
 mod agenda;
 mod arpeggiator;
 pub mod config;
+mod envelope;
 pub mod midi;
 mod node;
 mod notes;

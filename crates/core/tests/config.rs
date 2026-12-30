@@ -781,7 +781,7 @@ fn scene_mistakes() {
 #[test]
 fn node_parameters() {
     for (i, (from, through, expected)) in [
-        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, transpose, split, scale, velocity, delay, arpeggiator, range, curve, sum, diff, avg, mul, min, max, to_cc, to_note, to_pitchbend, to_aftertouch, to_program, to_duration)"),
+        ("midi", r#"{ node = "echo" }"#, "`echo`: unknown node (expected filter, set_channel, chord, transpose, split, scale, velocity, delay, arpeggiator, envelope, range, curve, sum, diff, avg, mul, min, max, to_cc, to_note, to_pitchbend, to_aftertouch, to_program, to_duration)"),
         (
             "midi",
             r#"{ node = "chord", intervals = [0], cc = 1 }"#,
