@@ -1,0 +1,27 @@
+# One knob sets two parameters through nodes, and sends nothing by itself.
+config = "examples/16-dynamics"
+events = [
+  # The defaults change nothing.
+  { at = "0ms", from = "keyboard", note_on = [1, 60, 20] },
+  { at = "10ms", from = "keyboard", note_off = [1, 60, 0] },
+  # Half way: 0.353 to 0.849 instead of 0 to 1.
+  { at = "20ms", from = "controller", cc = [1, 16, 64] },
+  { at = "30ms", from = "keyboard", note_on = [1, 60, 20] },
+  { at = "40ms", from = "keyboard", note_on = [1, 62, 100] },
+  { at = "50ms", from = "controller", cc = [1, 16, 127] },
+  { at = "60ms", from = "keyboard", note_off = [1, 60, 0] },
+  { at = "70ms", from = "keyboard", note_on = [1, 64, 1] },
+  { at = "80ms", from = "keyboard", note_on = [1, 65, 127] },
+  { at = "90ms", from = "controller", cc = [1, 16, 0] },
+  { at = "100ms", from = "keyboard", note_on = [1, 67, 100] },
+]
+expect = [
+  { at = "0ms", to = "synth", note_on = [1, 60, 20] },
+  { at = "10ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "30ms", to = "synth", note_on = [1, 60, 55] },
+  { at = "40ms", to = "synth", note_on = [1, 62, 94] },
+  { at = "60ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "70ms", to = "synth", note_on = [1, 64, 89] },
+  { at = "80ms", to = "synth", note_on = [1, 65, 89] },
+  { at = "100ms", to = "synth", note_on = [1, 67, 100] },
+]

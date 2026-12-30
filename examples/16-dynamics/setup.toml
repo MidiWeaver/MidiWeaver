@@ -1,0 +1,5 @@
+# The knob evens out how hard the notes are played. It sends nothing by itself.
+[[routes]]
+use = "even"
+inputs = { keys = "keyboard", amount = "even_knob" }
+to = "synth"

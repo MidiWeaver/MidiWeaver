@@ -47,6 +47,17 @@ impl fmt::Display for ValueType {
     }
 }
 
+/// What a control or a flow gives to a parameter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Value {
+    /// Usually 0 to 1.
+    Number(f64),
+    /// Usually -1 to 1.
+    Bipolar(f64),
+    /// Of a selector, from 0.
+    Position(u8),
+}
+
 /// The value types that can be present at one point of a flow.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TypeSet(u8);

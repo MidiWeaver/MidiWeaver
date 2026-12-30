@@ -289,3 +289,8 @@ fn encoders() {
 fn wired_encoder() {
     run("wired_encoder.toml");
 }
+
+#[test]
+fn dynamics() {
+    run("dynamics.toml");
+}

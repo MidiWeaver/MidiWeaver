@@ -7,6 +7,7 @@ use toml::{Spanned, Value};
 use super::fields::{Fields, Problems, RawTable, table};
 use super::node::{Setting, Slot};
 use super::patch::PortType;
+use crate::value;
 
 /// The type of a value that a node or a parameter takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -233,6 +234,19 @@ impl Param {
         }
     }
 
+    /// What `value` gives, for a type that can change while playing.
+    pub fn start(&self, value: &Value) -> Option<value::Value> {
+        match self.kind {
+            Type::Plain(Kind::Unipolar) => number(value).map(value::Value::Number),
+            Type::Plain(Kind::Bipolar) => number(value).map(value::Value::Bipolar),
+            Type::Selector(_) => {
+                let position = value.as_integer()?.try_into().ok()?;
+                Some(value::Value::Position(position))
+            }
+            Type::Plain(_) => None,
+        }
+    }
+
     /// The numbers it can give, if it is a list of numbers.
     pub fn numbers(&self) -> impl Iterator<Item = f64> {
         let options = match &self.kind {
@@ -399,5 +413,10 @@ impl Scope<'_> {
 }
 
 fn reference(value: &Value) -> Option<&str> {
-    value.as_str()?.strip_prefix('$')
+    name(value.as_str()?)
+}
+
+/// The parameter that a text such as `$name` stands for.
+pub(super) fn name(text: &str) -> Option<&str> {
+    text.strip_prefix('$')
 }

@@ -1,0 +1,19 @@
+[inputs.keyboard]
+type = "midi"
+device = "KeyStep"
+
+[inputs.controller]
+type = "midi"
+device = "nanoKONTROL"
+
+# To see the channel and CC numbers your controller sends:
+# midiweaver monitor
+[inputs.even_knob]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 16
+
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"
