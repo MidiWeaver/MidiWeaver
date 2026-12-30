@@ -941,7 +941,7 @@ impl Node {
     pub(super) fn connect(
         &mut self,
         input: TypeSet,
-        port: impl Fn(&str) -> Option<Port>,
+        port: impl Fn(&str) -> Result<Port, String>,
     ) -> Result<(), String> {
         if let Self::ToProgram {
             choice:
@@ -952,14 +952,16 @@ impl Node {
             ..
         } = self
         {
-            let port = port(name).ok_or_else(|| format!("`bank`: unknown input `{name}`"))?;
+            let port = port(name).map_err(|reason| format!("`bank`: {reason}"))?;
             return match port.positions.map(usize::from) {
                 None => Err(format!(
-                    "`bank`: input `{name}` is {} (expected selector)",
+                    "`bank`: {} `{name}` is {} (expected selector)",
+                    port.what,
                     port.kind.name()
                 )),
                 Some(positions) if positions != options.len() => Err(format!(
-                    "`bank`: input `{name}` has {positions} positions, but `options` has {} banks",
+                    "`bank`: {} `{name}` has {positions} positions, but `options` has {} banks",
+                    port.what,
                     options.len()
                 )),
                 Some(_) => Ok(()),
@@ -970,13 +972,14 @@ impl Node {
         };
         *bipolar = !input.intersection(BIPOLAR).is_empty();
         for Operand { input: name, .. } in with {
-            match port(name).map(|port| port.kind) {
-                None => return Err(format!("`with`: unknown input `{name}`")),
-                Some(PortType::Bipolar) => *bipolar = true,
-                Some(PortType::Unipolar | PortType::OnOff) => {}
-                Some(other) => {
+            let port = port(name).map_err(|reason| format!("`with`: {reason}"))?;
+            match port.kind {
+                PortType::Bipolar => *bipolar = true,
+                PortType::Unipolar | PortType::OnOff => {}
+                other => {
                     return Err(format!(
-                        "`with`: input `{name}` is {} (expected unipolar, bipolar or on_off)",
+                        "`with`: {} `{name}` is {} (expected unipolar, bipolar or on_off)",
+                        port.what,
                         other.name()
                     ));
                 }

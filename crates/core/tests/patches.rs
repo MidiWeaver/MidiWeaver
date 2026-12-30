@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use midiweaver_core::config::{self, Flow, MessageType, Node, Selection};
+use midiweaver_core::config::{self, Control, Flow, MessageType, Node, Selection};
 use midiweaver_core::midi::Message;
 use midiweaver_core::router::Router;
 
@@ -79,7 +79,7 @@ fn errors(name: &str, setup: &str, patches: &[(&str, &str)]) -> String {
 fn flow(from: &str, through: Vec<Node>, to: &str) -> Flow {
     Flow {
         scene: None,
-        from: Some(from.into()),
+        from: Some(Control::Input(from.into())),
         positions: None,
         through,
         live: Vec::new(),
@@ -153,7 +153,8 @@ to = ["synth", "module"]
         ("keys", "module"),
         ("pads", "module"),
     ];
-    assert_eq!(ends, expected.map(|(a, b)| (Some(a.into()), b.into())));
+    let input = |name: &str| Some(Control::Input(name.into()));
+    assert_eq!(ends, expected.map(|(a, b)| (input(a), b.into())));
 }
 
 #[test]
@@ -253,7 +254,10 @@ fn routes_outside_scenes_run_first() {
         .into_iter()
         .filter_map(|flow| flow.from)
         .collect();
-    assert_eq!(from, ["keys", "pads"]);
+    assert_eq!(
+        from,
+        ["keys", "pads"].map(|name| Control::Input(name.into()))
+    );
 }
 
 #[test]

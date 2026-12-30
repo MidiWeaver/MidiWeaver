@@ -28,7 +28,9 @@ pub use node::{
 };
 use patch::{Patch, SYSTEM};
 pub use send::Send;
-pub use setup::{Clock, Control, Flow, Live, Selector, Setter, Setup, TempoControl, Trigger};
+pub use setup::{
+    Clock, Control, Flow, Live, Selector, Setter, Setup, TempoControl, Trigger, Variable,
+};
 
 /// A complete, valid configuration.
 #[derive(Clone, Debug, PartialEq)]

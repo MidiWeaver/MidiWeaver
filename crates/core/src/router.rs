@@ -70,10 +70,10 @@ struct Flows {
     scene: Option<usize>,
     triggers: Vec<Trigger>,
     list: Vec<Flow>,
-    /// The flows that set a parameter. They run before those of `list`.
+    /// The flows that set a variable. They run before those of `list`.
     setters: Vec<Flow>,
-    params: Params,
-    /// The selectors and parameters that the event being handled changes.
+    variables: Variables,
+    /// The selectors and variables that the event being handled changes.
     changed: Vec<(PortId, Event<'static>)>,
     settings: Vec<Settings>,
     tracker: Tracker,
@@ -83,7 +83,7 @@ struct Flows {
     notes: Vec<Note>,
     motions: Vec<Motion>,
     /// Those of `setters`. They move before the flows of `list` run.
-    param_motions: Vec<Motion>,
+    setter_motions: Vec<Motion>,
     tempo: Tempo,
     tempo_control: Option<TempoControl>,
     /// The button that starts and stops the clock.
@@ -114,14 +114,59 @@ struct Settings {
     messages: Vec<Message>,
 }
 
-/// The parameters that flows set.
+/// The parameters and signals that flows set.
 #[derive(Debug)]
-struct Params {
+struct Variables {
     /// The id of the first one. They come after those of the selectors.
     first: usize,
-    values: Vec<Value>,
-    /// The flow of `setters` that moved each of them last.
-    movers: Vec<Option<usize>>,
+    list: Vec<Variable>,
+}
+
+#[derive(Debug)]
+struct Variable {
+    /// Before a flow gives a value to a signal, only its type counts.
+    value: Value,
+    /// Always the case of a parameter.
+    known: bool,
+    is_signal: bool,
+    /// Whether it is a signal that comes from an envelope or an LFO.
+    moves: bool,
+    /// The flow of `setters` that moved it last.
+    mover: Option<usize>,
+}
+
+impl Variable {
+    const fn new(variable: config::Variable) -> Self {
+        let (value, is_signal) = match variable {
+            config::Variable::Param(value) => (value, false),
+            config::Variable::Signal(value) => (value, true),
+        };
+        Self {
+            value,
+            known: !is_signal,
+            is_signal,
+            moves: false,
+            mover: None,
+        }
+    }
+
+    /// Takes what a flow gives. Returns whether it is new.
+    fn take(&mut self, signal: &Signal<'_>) -> bool {
+        let last = self.value;
+        self.value = self.read(signal);
+        !std::mem::replace(&mut self.known, true) || self.value != last
+    }
+
+    /// What this value would become.
+    fn read(&self, signal: &Signal<'_>) -> Value {
+        let value = converted(signal, self.value);
+        // A signal is like the result of a calculation: only MIDI limits it.
+        if self.is_signal {
+            value
+        } else {
+            limited(value)
+        }
+    }
 }
 
 /// What an event changes in a flow.
@@ -177,7 +222,7 @@ struct Flow {
     /// With the current value of the live settings.
     through: Vec<Node>,
     live: Vec<Live>,
-    /// An output, or for a setter the id of its parameter.
+    /// An output, or for a setter the id of its variable.
     to: PortId,
     /// Values sent with the potentiometer at both ends, exempt from the
     /// deadband.
@@ -185,7 +230,8 @@ struct Flow {
     /// Raw reading and value of the last message sent for a potentiometer or a pitch
     /// bend, or that would have been sent if the scene were active.
     last: Option<(u16, i16)>,
-    /// For a flow that combines several inputs, or that sets a parameter.
+    /// For a flow that combines several inputs, that reads a number from a
+    /// signal, or that sets a variable.
     combined: Option<Combined>,
     pressed: Pressed,
     /// Only for a control with `pickup` that is not combined with others.
@@ -412,23 +458,26 @@ impl Router {
             })
         };
 
-        let first_param = inputs.len() + groups.len();
+        let first_variable = inputs.len() + groups.len();
         let new_flow = |flow: &config::Flow, to: PortId| {
-            let from = flow.from.as_deref();
-            let origin = match from {
-                Some(from) => find_origin(from, flow.positions)?,
+            let variable = |variable: usize, positions| Origin {
+                positions,
+                ..Origin::new(PortId(first_variable + variable))
+            };
+            let (from, origin) = match &flow.from {
+                Some(Control::Input(from)) => {
+                    (Some(from.as_str()), find_origin(from, flow.positions)?)
+                }
+                Some(Control::Variable(from)) => (None, variable(*from, flow.positions)),
                 // No event comes from there.
-                None => Origin::new(PortId(usize::MAX)),
+                None => (None, Origin::new(PortId(usize::MAX))),
             };
             let live = flow.live.iter().filter_map(|live| {
                 let positions = live.options.as_ref().map(Vec::len);
                 let positions = positions.and_then(|n| n.try_into().ok());
                 let mut origin = match &live.control {
                     Control::Input(name) => find_origin(name, positions)?,
-                    Control::Param(param) => Origin {
-                        positions,
-                        ..Origin::new(PortId(first_param + param))
-                    },
+                    Control::Variable(place) => variable(*place, positions),
                 };
                 origin.start(live.start);
                 Some(Live {
@@ -438,6 +487,14 @@ impl Router {
                     options: live.options.clone(),
                 })
             });
+            // Its values are finer than most messages, as those of a calculation.
+            let is_number = |place: usize| match config.setup.variables[place] {
+                config::Variable::Param(value) | config::Variable::Signal(value) => {
+                    matches!(value, Value::Number(_) | Value::Bipolar(_))
+                }
+            };
+            let combined = flow.through.iter().any(Node::is_combined)
+                || matches!(flow.from, Some(Control::Variable(from)) if is_number(from));
             let mut flow = Flow {
                 scene: flow.scene,
                 origin,
@@ -446,11 +503,7 @@ impl Router {
                 to,
                 ends: [None; 2],
                 last: None,
-                combined: flow
-                    .through
-                    .iter()
-                    .any(Node::is_combined)
-                    .then(Combined::default),
+                combined: combined.then(Combined::default),
                 pressed: Pressed::default(),
                 pickup: None,
                 arpeggiator: None,
@@ -478,16 +531,16 @@ impl Router {
         });
         let mut list: Vec<Flow> = list.collect();
         let setters = config.setup.setters.iter().filter_map(|setter| {
-            let mut flow = new_flow(&setter.flow, PortId(first_param + setter.param))?;
+            let mut flow = new_flow(&setter.flow, PortId(first_variable + setter.variable))?;
             flow.combined.get_or_insert_default();
             flow.pickup = None;
             Some(flow)
         });
         let mut setters: Vec<Flow> = setters.collect();
-        // Their ids come after those of the parameters.
-        let first = first_param + config.setup.params.len();
-        let param_motions = motions(&mut setters, first, config.setup.start);
-        let first = first + param_motions.len();
+        // Their ids come after those of the variables.
+        let first = first_variable + config.setup.variables.len();
+        let setter_motions = motions(&mut setters, first, config.setup.start);
+        let first = first + setter_motions.len();
         let motions = motions(&mut list, first, config.setup.start);
         let first = first + motions.len();
         // Last, because they keep the places of the flows.
@@ -543,20 +596,25 @@ impl Router {
             Some(TempoControl { origin, out: *out })
         });
         let panic = config.hardware.panic.as_deref().and_then(input_id);
-        Self {
+        let mut router = Self {
             flows: Flows {
                 selectors,
                 scene: config.setup.start,
                 triggers,
                 list,
-                // Each may change once for an event, and the parameters again when
-                // a motion moves just after.
-                changed: Vec::with_capacity(groups.len() + 2 * setters.len()),
+                // Each may change once for an event, and the variables again when
+                // a motion stops in the middle.
+                changed: Vec::with_capacity(groups.len() + 2 * setters.len() + 1),
                 setters,
-                params: Params {
-                    first: first_param,
-                    values: config.setup.params.clone(),
-                    movers: vec![None; config.setup.params.len()],
+                variables: Variables {
+                    first: first_variable,
+                    list: config
+                        .setup
+                        .variables
+                        .iter()
+                        .copied()
+                        .map(Variable::new)
+                        .collect(),
                 },
                 settings,
                 tracker: Tracker::new(outputs.len()),
@@ -564,7 +622,7 @@ impl Router {
                 notes: Vec::with_capacity(if arpeggiators.is_empty() { 0 } else { NOTES }),
                 arpeggiators,
                 motions,
-                param_motions,
+                setter_motions,
                 tempo,
                 tempo_control,
                 play,
@@ -574,7 +632,9 @@ impl Router {
             inputs,
             outputs,
             panic,
-        }
+        };
+        router.flows.start();
+        router
     }
 
     #[must_use]
@@ -699,14 +759,9 @@ impl Router {
             switch.reset(closed);
             let state = Event::Initial(closed);
             self.flows.read_selectors(input, state);
-            self.flows.set_params(0, Some((input, (0, 0), state)));
-            for flow in &mut self.flows.list {
-                flow.follow(input, state, true);
-                for (id, event) in &self.flows.changed {
-                    flow.follow(*id, *event, true);
-                }
-                flow.receive(input, state, true);
-            }
+            self.flows.set_variables(0, Some((input, (0, 0), state)));
+            self.flows.changed.push((input, state));
+            self.flows.tell();
         }
     }
 
@@ -760,7 +815,7 @@ impl Router {
             arpeggiator.catch_up(now);
         }
         let motions = self.flows.motions.iter_mut();
-        for motion in motions.chain(&mut self.flows.param_motions) {
+        for motion in motions.chain(&mut self.flows.setter_motions) {
             motion.catch_up(now);
         }
         while let Some(deadline) = self.next_deadline().filter(|deadline| *deadline <= now) {
@@ -793,66 +848,12 @@ impl Router {
     /// Releases the notes, pedals, pitch bends and aftertouch that `input`
     /// holds, when its device is unplugged.
     pub fn unplug(&mut self, input: PortId, mut send: impl FnMut(PortId, &Message)) {
-        self.flows.agenda.forget(input);
         if self.flows.tempo.forget(input) {
             self.flows
                 .send_clock(&Message::RealTime(RealTime::Stop), &mut send);
             self.flows.move_steps(false);
         }
-        self.flows.tracker.release(input, &mut send);
-        self.flows.release_motions(input, &mut send);
-        for index in 0..self.flows.param_motions.len() {
-            if self.flows.param_motions[index].forget(input) {
-                self.flows.stop_param_motion(index);
-            }
-        }
-        for index in 0..self.flows.arpeggiators.len() {
-            let arpeggiator = &mut self.flows.arpeggiators[index];
-            if arpeggiator.forget(input) {
-                arpeggiator.cut();
-                let port = arpeggiator.port;
-                self.flows.agenda.forget(port);
-                self.flows.tracker.release(port, &mut send);
-                self.flows.release_motions(port, &mut send);
-            }
-        }
-        for flow in &mut self.flows.list {
-            if flow.origin.device == input {
-                flow.pressed.values.fill(None);
-                flow.rest();
-                // A pitch bend that was reset here must be able to come back.
-                flow.last = None;
-                // It may be turned while it is unplugged.
-                if let Some(pickup) = &mut flow.pickup {
-                    pickup.last = None;
-                }
-            }
-            if flow.origin.device == input
-                && let Some(combined) = &mut flow.combined
-            {
-                // A pedal that was released here must be able to go down again.
-                combined.last = None;
-            }
-        }
-        // Its buttons may be in another state when it comes back.
-        let flows = self.flows.list.iter_mut().chain(&mut self.flows.setters);
-        let flows = flows.flat_map(|flow| {
-            let live = flow.live.iter_mut().map(|live| &mut live.origin);
-            live.chain([&mut flow.origin])
-        });
-        let triggers = self.flows.triggers.iter_mut();
-        let selectors = self.flows.selectors.iter_mut();
-        let buttons = selectors.flat_map(|selector| &mut selector.buttons);
-        for origin in flows
-            .chain(&mut self.flows.play)
-            .chain(triggers.map(|trigger| &mut trigger.origin))
-            .chain(buttons.map(|(origin, _)| origin))
-        {
-            // An encoder has no state of its own.
-            if origin.device == input && origin.encoder.is_none() {
-                origin.state = None;
-            }
-        }
+        self.flows.unplug(input, &mut send);
     }
 
     /// Releases every note, pitch bend and aftertouch, then resets sustain and
@@ -870,7 +871,7 @@ impl Router {
         }
         self.flows.panic(&mut send);
         let motions = self.flows.motions.iter_mut();
-        for motion in motions.chain(&mut self.flows.param_motions) {
+        for motion in motions.chain(&mut self.flows.setter_motions) {
             motion.sleep();
         }
     }
@@ -952,7 +953,7 @@ impl Flow {
         }
     }
 
-    /// Gives an event to the motion that ends a flow which sets a parameter.
+    /// Gives an event to the motion that ends a flow which sets a variable.
     /// The state of a switch at startup is not a press.
     fn strike(&mut self, source: Source, event: Event<'_>, active: bool, motion: &mut Motion) {
         if self.origin.device != source.input || matches!(event, Event::Initial(_)) {
@@ -1035,6 +1036,27 @@ impl Flow {
             None => return false,
         };
         true
+    }
+
+    /// Whether an envelope or an LFO makes it run through a signal.
+    fn reads_motion(&self, variables: &Variables) -> bool {
+        let live = self.live.iter().map(|live| &live.origin);
+        live.chain([&self.origin]).any(|origin| {
+            let place = origin.device.0.checked_sub(variables.first);
+            let variable = place.and_then(|place| variables.list.get(place));
+            variable.is_some_and(|variable| variable.moves)
+        })
+    }
+
+    /// Calculates the value of the variable that the flow sets. Returns whether
+    /// it is new.
+    fn set(&self, variable: &mut Variable) -> bool {
+        let first = self.combined.as_ref().and_then(|combined| combined.first);
+        let mut is_new = false;
+        calculate(&self.through, first, &mut |signal| {
+            is_new |= variable.take(&signal);
+        });
+        is_new
     }
 
     /// The first `delay` from this position of the flow, and its setting when a
@@ -1182,13 +1204,14 @@ impl Flow {
         }
     }
 
-    /// Makes an encoder start from the value of the parameter that it sets, as
+    /// Makes an encoder start from the value of the variable that it sets, as
     /// [`Self::align`] does, when a beat lasts `beat`. In a calculation, it has
     /// its own value.
-    fn align_param(&mut self, target: Value, beat: Duration) {
-        if self.through.iter().any(Node::is_combined) {
+    fn align_setter(&mut self, variable: &Variable, beat: Duration) {
+        if self.through.iter().any(Node::is_combined) || !variable.known {
             return;
         }
+        let target = variable.value;
         if let Value::Position(position) = target {
             if self.origin.encoder.is_some() {
                 self.origin.state = Some(position);
@@ -1203,7 +1226,7 @@ impl Flow {
             let mut found = f64::INFINITY;
             let signal = Signal::numeric(position, bipolar);
             pass(&self.through, signal, &mut |signal| {
-                found = match (target, limited(&signal, target)) {
+                found = match (target, variable.read(&signal)) {
                     (Value::Number(target), Value::Number(value))
                     | (Value::Bipolar(target), Value::Bipolar(value)) => (value - target).abs(),
                     (Value::Duration(target), Value::Duration(value)) => {
@@ -1586,21 +1609,21 @@ impl Flows {
         }
     }
 
-    /// Runs the flows that set a parameter, and moves their motions. Nothing is
+    /// Runs the flows that set a variable, and moves their motions. Nothing is
     /// sent. They read what has changed from the place `known`, then this event
     /// with its key.
-    fn set_params(&mut self, known: usize, event: Option<(PortId, (u8, u8), Event<'_>)>) {
+    fn set_variables(&mut self, known: usize, event: Option<(PortId, (u8, u8), Event<'_>)>) {
         let given = event.map(|(input, _, event)| (input, event));
         let now = self.agenda.now;
         for index in 0..self.setters.len() {
-            let mut motions = self.param_motions.iter_mut();
+            let mut motions = self.setter_motions.iter_mut();
             // The flows before this one have told it which keys are down.
             let level = motions.find(|e| e.reader == index).and_then(|motion| {
                 let node = self.setters[motion.flow].through.last()?;
                 if !motion.is_due(node, now) {
                     return None;
                 }
-                let value = motion.advance_param(node, &self.tempo, now)?;
+                let value = motion.advance_setter(node, &self.tempo, now)?;
                 Some((motion.port, Event::Set(value)))
             });
             let setter = &mut self.setters[index];
@@ -1610,28 +1633,28 @@ impl Flows {
                 for (id, event) in changed {
                     setter.follow(*id, *event, active);
                 }
-                if let Some((input, key, event)) = event {
+                let signals = self.changed[known..].iter();
+                let signals = signals.map(|(id, event)| (*id, (0, 0), *event));
+                for (input, key, event) in signals.chain(event) {
                     let source = Source {
                         input,
                         flow: index,
                         key,
                         press: 0,
                     };
-                    setter.strike(source, event, active, &mut self.param_motions[motion]);
+                    setter.strike(source, event, active, &mut self.setter_motions[motion]);
                 }
                 continue;
             }
-            let param = setter.to.0 - self.params.first;
-            let value = &mut self.params.values[param];
-            let mover = &mut self.params.movers[param];
+            let variable = &mut self.variables.list[setter.to.0 - self.variables.first];
             if let Some((input, event)) = given
                 && setter.origin.device == input
                 && setter.origin.is_from(event)
             {
-                setter.align_param(*value, self.tempo.beat);
+                setter.align_setter(variable, self.tempo.beat);
             }
-            // The same for a toggle: the parameter may have changed since.
-            if let (Some(state), Value::OnOff(on)) = (&mut setter.origin.toggle, *value) {
+            // The same for a toggle: the variable may have changed since.
+            if let (Some(state), Value::OnOff(on)) = (&mut setter.origin.toggle, variable.value) {
                 *state = on;
             }
             let mut change = Change::Nothing;
@@ -1642,58 +1665,167 @@ impl Flows {
                 }
             }
             match change {
-                Change::Input => *mover = Some(index),
-                // Another control may have moved the parameter since.
-                Change::Settings if *mover == Some(index) => {}
+                Change::Input => variable.mover = Some(index),
+                // Another control may have moved the parameter since. A signal
+                // only moves with what it comes from, like what a flow sends.
+                Change::Settings if !variable.is_signal && variable.mover == Some(index) => {}
                 _ => continue,
             }
-            let last = *value;
-            let first = setter.combined.as_ref().and_then(|combined| combined.first);
-            calculate(&setter.through, first, &mut |signal| {
-                *value = limited(&signal, last);
-            });
-            if *value != last {
-                self.changed.push((setter.to, Event::Set(*value)));
+            if setter.set(variable) {
+                self.changed.push((setter.to, Event::Set(variable.value)));
             }
         }
     }
 
-    /// The same, outside of the flows that send: those that read a parameter only
-    /// take its value.
-    fn update_params(&mut self, event: Option<(PortId, (u8, u8), Event<'_>)>) {
-        let known = self.changed.len();
-        self.set_params(known, event);
-        for flow in &mut self.list {
-            let active = flow.scene.is_none() || flow.scene == self.scene;
-            for (id, event) in &self.changed[known..] {
-                flow.follow(*id, *event, active);
+    /// Gives a value to the signals that come from an envelope or an LFO, which
+    /// is at rest.
+    fn start(&mut self) {
+        for (index, setter) in self.setters.iter_mut().enumerate() {
+            let mut motions = self.setter_motions.iter();
+            let motion = motions.find(|motion| motion.reader == index);
+            let rest = motion.map(|motion| (motion.port, Event::Set(motion.rest())));
+            let mut moved = false;
+            for (id, event) in self.changed.iter().chain(&rest) {
+                moved |= setter.follow(*id, *event, true) == Change::Input;
+                moved |= setter.receive(*id, *event, true);
+            }
+            if !moved || setter.motion.is_some() {
+                continue;
+            }
+            let variable = &mut self.variables.list[setter.to.0 - self.variables.first];
+            // A parameter starts from the value of the route.
+            if variable.is_signal && setter.set(variable) {
+                variable.moves = true;
+                variable.mover = Some(index);
+                self.changed.push((setter.to, Event::Set(variable.value)));
             }
         }
+        self.tell();
+    }
+
+    /// Tells the flows that send what has changed, without sending anything.
+    fn tell(&mut self) {
+        for flow in &mut self.list {
+            for (id, event) in &self.changed {
+                flow.follow(*id, *event, true);
+                flow.receive(*id, *event, true);
+            }
+        }
+        self.changed.clear();
+    }
+
+    /// Runs the flows that a motion moves through a variable: those that read a
+    /// parameter only take its value.
+    fn update_variables(
+        &mut self,
+        event: Option<(PortId, (u8, u8), Event<'_>)>,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) {
+        let known = self.changed.len();
+        self.set_variables(known, event);
+        self.run(known, None, send);
         self.changed.truncate(known);
     }
 
-    /// Moves the motions that set a parameter. `false` if none is due.
-    fn move_params(&mut self) -> bool {
+    /// Moves together the motions that set a variable. `false` if none is due.
+    fn move_setters(&mut self, send: &mut dyn FnMut(PortId, &Message)) -> bool {
         let now = self.agenda.now;
-        let mut motions = self.param_motions.iter();
+        let mut motions = self.setter_motions.iter();
         let due = motions.any(|motion| {
             let node = self.setters[motion.flow].through.last();
             node.is_some_and(|node| motion.is_due(node, now))
         });
         if due {
-            self.update_params(None);
+            self.update_variables(None, send);
         }
         due
     }
 
-    /// Puts a motion that sets a parameter back to 0 at once.
-    fn stop_param_motion(&mut self, index: usize) {
-        let motion = &mut self.param_motions[index];
+    /// Puts a motion that sets a variable back to 0 at once.
+    fn stop_setter_motion(&mut self, index: usize, send: &mut dyn FnMut(PortId, &Message)) {
+        let motion = &mut self.setter_motions[index];
         if motion.stop() {
             let rest = Event::Set(motion.rest());
             let port = motion.port;
-            self.update_params(Some((port, (0, 0), rest)));
+            self.update_variables(Some((port, (0, 0), rest)), send);
         }
+    }
+
+    /// The signals that `input` moved last hold nothing any more.
+    fn unplug_signals(&mut self, input: PortId, send: &mut dyn FnMut(PortId, &Message)) {
+        for index in 0..self.variables.list.len() {
+            let variable = &mut self.variables.list[index];
+            let port = PortId(self.variables.first + index);
+            let comes_from = |flow: &Flow| flow.to == port && flow.origin.device == input;
+            let is_unplugged = match variable.mover {
+                Some(mover) => comes_from(&self.setters[mover]),
+                // A flow may already hold something with its other inputs.
+                None => self.setters.iter().any(comes_from),
+            };
+            if variable.is_signal && is_unplugged {
+                // Its next value is always new.
+                variable.known = false;
+                self.unplug(port, send);
+            }
+        }
+    }
+
+    /// Releases what `input` holds. It may be a signal that comes from the device.
+    fn unplug(&mut self, input: PortId, send: &mut dyn FnMut(PortId, &Message)) {
+        self.agenda.forget(input);
+        self.tracker.release(input, send);
+        self.release_motions(input, send);
+        for index in 0..self.setter_motions.len() {
+            if self.setter_motions[index].forget(input) {
+                self.stop_setter_motion(index, send);
+            }
+        }
+        for index in 0..self.arpeggiators.len() {
+            let arpeggiator = &mut self.arpeggiators[index];
+            if arpeggiator.forget(input) {
+                arpeggiator.cut();
+                let port = arpeggiator.port;
+                self.agenda.forget(port);
+                self.tracker.release(port, send);
+                self.release_motions(port, send);
+            }
+        }
+        for flow in &mut self.list {
+            if flow.origin.device == input {
+                flow.pressed.values.fill(None);
+                flow.rest();
+                // A pitch bend that was reset here must be able to come back.
+                flow.last = None;
+                // It may be turned while it is unplugged.
+                if let Some(pickup) = &mut flow.pickup {
+                    pickup.last = None;
+                }
+                // A pedal that was released here must be able to go down again.
+                if let Some(combined) = &mut flow.combined {
+                    combined.last = None;
+                }
+            }
+        }
+        // Its buttons may be in another state when it comes back.
+        let flows = self.list.iter_mut().chain(&mut self.setters);
+        let flows = flows.flat_map(|flow| {
+            let live = flow.live.iter_mut().map(|live| &mut live.origin);
+            live.chain([&mut flow.origin])
+        });
+        let triggers = self.triggers.iter_mut();
+        let selectors = self.selectors.iter_mut();
+        let buttons = selectors.flat_map(|selector| &mut selector.buttons);
+        for origin in flows
+            .chain(&mut self.play)
+            .chain(triggers.map(|trigger| &mut trigger.origin))
+            .chain(buttons.map(|(origin, _)| origin))
+        {
+            // An encoder has no state of its own.
+            if origin.device == input && origin.encoder.is_none() {
+                origin.state = None;
+            }
+        }
+        self.unplug_signals(input, send);
     }
 
     /// Moves the time, which never goes back.
@@ -1706,9 +1838,9 @@ impl Flows {
             self.motions[index].clear();
             self.stop_motion(index, send);
         }
-        for index in 0..self.param_motions.len() {
-            self.param_motions[index].clear();
-            self.stop_param_motion(index);
+        for index in 0..self.setter_motions.len() {
+            self.setter_motions[index].clear();
+            self.stop_setter_motion(index, send);
         }
         self.agenda.clear();
         self.arpeggiators.iter_mut().for_each(Arpeggiator::clear);
@@ -1799,14 +1931,24 @@ impl Flows {
                         self.stop_motion(index, send);
                     }
                 }
-                for index in 0..self.param_motions.len() {
-                    let motion = &mut self.param_motions[index];
+                // The settings of another scene may have changed what these send.
+                let variables = &self.variables;
+                for flow in &mut self.list {
+                    if flow.scene.is_some()
+                        && flow.scene == selected
+                        && flow.reads_motion(variables)
+                    {
+                        flow.combined.iter_mut().for_each(|c| c.last = None);
+                    }
+                }
+                for index in 0..self.setter_motions.len() {
+                    let motion = &mut self.setter_motions[index];
                     let scene = self.setters[motion.flow].scene;
                     if scene.is_some() && scene == selected {
                         motion.wake();
                     } else if scene.is_some() {
                         motion.sleep();
-                        self.stop_param_motion(index);
+                        self.stop_setter_motion(index, send);
                     }
                 }
             }
@@ -1814,22 +1956,23 @@ impl Flows {
             self.send_settings(|settings| settings.scene == selected, send);
         }
         self.control_clock(input, event, send);
-        self.set_params(0, Some((input, key, event)));
-        self.run(input, key, event, send);
+        self.set_variables(0, Some((input, key, event)));
+        self.run(0, Some((input, key, event)), send);
         // A `delay` of 0 holds nothing back.
         self.resume(send);
     }
 
-    /// Runs the flows that send, once the scene and the parameters are set.
+    /// Runs the flows that send, once the scene and the variables are set. They
+    /// read what has changed from the place `known`, then this event with its
+    /// key.
     fn run(
         &mut self,
-        input: PortId,
-        key: (u8, u8),
-        event: Event<'_>,
+        known: usize,
+        event: Option<(PortId, (u8, u8), Event<'_>)>,
         send: &mut dyn FnMut(PortId, &Message),
     ) {
         let current = self.scene;
-        let changed = &self.changed;
+        let changed = &self.changed[known..];
         let active = |scene: Option<usize>| scene.is_none() || scene == current;
         let (tracker, agenda) = (&mut self.tracker, &mut self.agenda);
         let arpeggiators = &mut self.arpeggiators;
@@ -1838,14 +1981,19 @@ impl Flows {
         let served = &mut self.served;
         served.clear();
         // These outputs receive no other clock.
-        if matches!(event, Event::Midi(message) if is_clock(message)) {
+        if matches!(event, Some((_, _, Event::Midi(message))) if is_clock(message)) {
             served.extend_from_slice(&self.tempo.to);
         }
         let waiting = &mut self.waiting;
-        waiting.clear();
+        if event.is_some() {
+            waiting.clear();
+        }
         // A key or pedal pressed in another scene is released there only.
         let elsewhere = |source: Source| {
-            (source.input, source.key) == (input, key) && !active(self.list[source.flow].scene)
+            let is_from = event
+                .is_some_and(|(input, key, _)| (source.input, source.key) == (input, key))
+                || changed.iter().any(|(id, _)| *id == source.input);
+            is_from && !active(self.list[source.flow].scene)
         };
         let key_elsewhere = tracker.holds_note(elsewhere)
             || agenda.holds_key(elsewhere)
@@ -1859,8 +2007,9 @@ impl Flows {
                 served,
                 waiting,
             };
-            let mut moved = flow.follow(input, event, active) == Change::Input;
-            for (id, event) in changed {
+            let given = event.map(|(input, _, event)| (input, event));
+            let mut moved = false;
+            for (id, event) in given.iter().chain(changed) {
                 moved |= flow.follow(*id, *event, active) == Change::Input;
             }
             if let Some(arpeggiator) = flow.arpeggiator
@@ -1871,8 +2020,7 @@ impl Flows {
                 arpeggiator.set_hold(settings.hold);
             }
             if flow.combined.is_some() {
-                moved |= flow.receive(input, event, active);
-                for (id, event) in changed {
+                for (id, event) in given.iter().chain(changed) {
                     moved |= flow.receive(*id, *event, active);
                 }
                 if moved {
@@ -1880,12 +2028,13 @@ impl Flows {
                 }
                 continue;
             }
-            // A flow that reads a selector gets its position instead.
+            // A flow that reads a selector or a signal gets its value instead.
             let device = flow.origin.device;
-            let (input, key, event) = match changed.iter().find(|(id, _)| *id == device) {
-                Some((id, position)) => (*id, (0, 0), *position),
-                None if device == input => (input, key, event),
-                None => continue,
+            let read = changed.iter().find(|(id, _)| *id == device);
+            let read = read.map(|(id, value)| (*id, (0, 0), *value));
+            let given = event.filter(|(input, ..)| *input == device);
+            let Some((input, key, event)) = read.or(given) else {
+                continue;
             };
             let delay = flow.next_delay(0, beat);
             if flow.origin.encoder.is_some() {
@@ -1979,7 +2128,7 @@ impl Flows {
         }
     }
 
-    /// Moves the motions that set a parameter, sends what `delay` nodes held
+    /// Moves the motions that set a variable, sends what `delay` nodes held
     /// back and is now due, plays the steps of the arpeggios, then moves the other
     /// motions. A note ends before another begins.
     fn resume(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
@@ -1989,7 +2138,7 @@ impl Flows {
                     self.end_step(index, ended, send);
                 }
             }
-            let moved = self.move_params()
+            let moved = self.move_setters(send)
                 || self.leave_delay(send)
                 || self.play_step(send)
                 || self.move_motion(send);
@@ -2129,9 +2278,9 @@ impl Flows {
         let steps = arpeggiators.filter_map(|a| a.next(&self.tempo));
         let motions = self.motions.iter();
         let moves = motions.filter_map(|m| m.next(self.list[m.flow].through.last()?));
-        let motions = self.param_motions.iter();
-        let params = motions.filter_map(|m| m.next(self.setters[m.flow].through.last()?));
-        steps.chain(moves).chain(params).min()
+        let motions = self.setter_motions.iter();
+        let variables = motions.filter_map(|m| m.next(self.setters[m.flow].through.last()?));
+        steps.chain(moves).chain(variables).min()
     }
 
     /// Moves the first motion that is due. `false` if there is none.
@@ -2616,17 +2765,23 @@ fn pass_others<'a>(
     );
 }
 
-/// The value that a flow gives to a parameter of the type of `last`, within the
-/// range of this type.
-fn limited(signal: &Signal<'_>, last: Value) -> Value {
+/// The value that a flow gives to a variable of the type of `last`.
+fn converted(signal: &Signal<'_>, last: Value) -> Value {
     match (last, signal) {
-        (Value::Bipolar(_), Signal::Bipolar(value)) => Value::Bipolar(value.clamp(-1.0, 1.0)),
+        (Value::Bipolar(_), Signal::Bipolar(value)) => Value::Bipolar(*value),
         (Value::OnOff(_), Signal::OnOff(on)) => Value::OnOff(*on),
         (Value::Position(_), Signal::Position(position)) => Value::Position(*position),
         (Value::Duration(_), Signal::Duration(duration)) => Value::Duration(*duration),
-        (Value::Number(_), signal) => signal
-            .number()
-            .map_or(last, |value| Value::Number(value.clamp(0.0, 1.0))),
+        (Value::Number(_), signal) => signal.number().map_or(last, Value::Number),
         _ => last,
+    }
+}
+
+/// The value within the limits of its type.
+const fn limited(value: Value) -> Value {
+    match value {
+        Value::Number(value) => Value::Number(value.clamp(0.0, 1.0)),
+        Value::Bipolar(value) => Value::Bipolar(value.clamp(-1.0, 1.0)),
+        value => value,
     }
 }
