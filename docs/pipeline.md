@@ -21,7 +21,7 @@ flowchart LR
   check --> out[Send]
 ```
 
-Everything after the queue is done by a single thread, the *engine*. It takes one event, finishes with it, then takes the next. Before each event, it finishes what the [agenda and the arpeggios](#time) have for an earlier time. Two events never mix, and the same events at the same times always give the same result.
+Everything after the queue is done by a single thread, the *engine*. It takes one event, finishes with it, then takes the next. Before each event, it finishes what the [agenda, the arpeggios and the envelopes](#time) have for an earlier time. Two events never mix, and the same events at the same times always give the same result.
 
 ## 1. Receive
 Each source waits for its device on its own, and adds what it receives to the same queue:
@@ -52,7 +52,7 @@ Routes disappear when the files are read: each becomes a list of flows, one per 
 1. **Settings.** If the event moves a control that a parameter follows, or changes a parameter that [another flow sets](#flows-that-set-a-parameter), the nodes take the new value. Nothing is sent.
 2. **Entry.** If the flow does not read this device or this control, it is finished. Otherwise it gets its own copy of the event, converted into the [type](concepts.md#types) that it reads: CC 74 = 127 becomes 1.0.
 3. **Release.** When a key goes up, the notes that it started are released directly, as they were played, or after the same delay if the flow has one. If an `arpeggiator` holds the key, it only forgets it. They do not go through the nodes, whose settings may have changed since.
-4. **Nodes.** The event goes through the nodes in the order of `through`. Each may let it pass, change it, drop it, or give several. A result goes all the way to the output before the next one starts. Two nodes interrupt the way: a [`delay`](nodes/delay.md) puts the event in the [agenda](#time), and an [`arpeggiator`](nodes/arpeggiator.md) keeps the notes [for its steps](#the-arpeggios).
+4. **Nodes.** The event goes through the nodes in the order of `through`. Each may let it pass, change it, drop it, or give several. A result goes all the way to the output before the next one starts. Three nodes interrupt the way: a [`delay`](nodes/delay.md) puts the event in the [agenda](#time), an [`arpeggiator`](nodes/arpeggiator.md) keeps the notes [for its steps](#the-arpeggios), and an [`envelope`](nodes/envelope.md) only keeps [which keys are down](#the-envelopes).
 
 The flows of the other scenes also do steps 1 and 2 for their controls, without sending. They are then up to date when their scene comes back. Encoders are the exception: they only move what is active.
 
@@ -97,11 +97,12 @@ The example `05-live` plays chords, and a knob selects the kind of chord:
 Note 64, the major third of the first chord, is released although the knob now says minor. `midiweaver run <folder> --log-events` shows this for your own configuration: `in` is step 1, `out` is step 6.
 
 ## Time
-The engine sleeps until an event arrives. It wakes up by itself in four cases:
+The engine sleeps until an event arrives. It wakes up by itself in five cases:
 
 - the end of a `debounce_ms`, to check whether the switch has changed meanwhile;
 - the time of an event held by a [`delay`](nodes/delay.md);
 - the next step of an [arpeggio](#the-arpeggios), or the end of its note;
+- the next value of an [envelope](#the-envelopes) that moves;
 - the next tick of the [clock that it sends](#sending-the-clock).
 
 Everything else is the immediate result of an event.
@@ -175,6 +176,30 @@ At each step, the engine first plans the next one, from `step` and `swing`. If t
 **Who holds the notes.** The notes of a step belong to the arpeggio, not to a key: releasing a key never cuts them. When a device is unplugged, its keys are removed; if none is left, the notes of the arpeggio are released too. When the scene changes, the keys stay known, so that their release is recognised, but they play nothing more.
 
 Flows made from the same list of devices and going to the same output share one arpeggio. The memory of each has a fixed size, reserved at startup.
+
+### The envelopes
+When the files are read, a flow with an [`envelope`](nodes/envelope.md) is cut in two after this node:
+
+```mermaid
+flowchart LR
+  keys[Keyboard] --> before[Nodes before]
+  before -- key down or up --> envelope[Envelope]
+  clock[Every 5 ms while it moves] --> envelope
+  envelope -- 0 to 1 --> after[Nodes after]
+  knob[Knob of a calculation] --> after
+  after --> out[Output]
+```
+
+- **The first part** runs like any flow, but sends nothing: it tells the envelope which keys go down and up.
+- **The second part** reads the envelope as a control that turns by itself. It is a flow that [calculates with several controls](guides/combine-controls.md): it keeps the last value of each, runs again when one of them moves, and only sends a message that differs from its last one.
+
+**The value** is worked out from the time: how much of the phase has gone by, between the level where it began and the level where it goes. It is not added up from one value to the next. A late wake-up therefore changes nothing to what follows, and the values that were missed are left out. A phase begins exactly when the last one ends, and keeps the length that it had when it began.
+
+**At the same time**, the notes go out first: the envelopes move after the agenda and the arpeggios. An arpeggio whose notes touch each other releases and presses the envelope at the same instant, which only starts a new attack.
+
+**When it stops at once**, because of a new scene, a panic or an unplugged device, the second part runs one last time with 0. For a new scene, this comes before its settings are sent, and so does not replace them.
+
+The flows made from the same list of devices and going to the same output share one envelope, like an arpeggio.
 
 ### The tempo
 A tempo is kept as the duration of a beat. When an event reaches a `delay` whose time is a note value, the engine calculates how long this is at that moment, then writes the result in the agenda. What waits there is therefore a time, which a new tempo does not change.

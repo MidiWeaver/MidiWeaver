@@ -232,6 +232,26 @@ impl Arpeggio {
     }
 }
 
+/// The settings of an envelope: how long its movements last, and the level at
+/// which it stays while a key is down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Adsr {
+    /// The flows with the same `id` and the same output share it, as for an
+    /// [`Arpeggio`].
+    pub id: usize,
+    pub attack: Time,
+    pub decay: Time,
+    /// 0 to 1.
+    pub sustain: f64,
+    pub release: Time,
+    /// How much a soft note lowers the envelope, 0 to 1.
+    pub velocity: f64,
+    /// Each key starts it again, even if others are down.
+    pub retrigger: bool,
+    /// It goes on to its end whenever the key is released.
+    pub one_shot: bool,
+}
+
 /// Channels are 1 to 16, as in the files.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
@@ -319,6 +339,9 @@ pub enum Node {
     },
     /// Plays the notes of the keys that are down one after the other.
     Arpeggiator(Arpeggio),
+    /// Its notes and buttons give a value that moves with time. Nothing else
+    /// goes through.
+    Envelope(Adsr),
     /// The longest and the shortest are at both ends of the travel, in either
     /// order. Neither is zero, because the progression follows their ratio.
     ToDuration {
@@ -387,6 +410,12 @@ pub enum Slot {
     Hits,
     Steps,
     Offset,
+    Attack,
+    Decay,
+    Sustain,
+    Release,
+    Retrigger,
+    OneShot,
     Out(usize),
     Channels(usize),
     Ccs(usize),
@@ -420,6 +449,12 @@ impl Slot {
             ("hits", None) => Self::Hits,
             ("steps", None) => Self::Steps,
             ("offset", None) => Self::Offset,
+            ("attack", None) => Self::Attack,
+            ("decay", None) => Self::Decay,
+            ("sustain", None) => Self::Sustain,
+            ("release", None) => Self::Release,
+            ("retrigger", None) => Self::Retrigger,
+            ("one_shot", None) => Self::OneShot,
             ("out", Some(i)) => Self::Out(i),
             ("channels", Some(i)) => Self::Channels(i),
             ("cc", Some(i)) => Self::Ccs(i),
@@ -559,6 +594,27 @@ impl Node {
             (Setting::OnOff(new), Slot::Hold, Self::Arpeggiator(settings)) => {
                 settings.hold = *new;
             }
+            (Setting::Duration(new), Slot::Attack, Self::Envelope(settings)) => {
+                settings.attack = *new;
+            }
+            (Setting::Duration(new), Slot::Decay, Self::Envelope(settings)) => {
+                settings.decay = *new;
+            }
+            (Setting::Duration(new), Slot::Release, Self::Envelope(settings)) => {
+                settings.release = *new;
+            }
+            (Setting::Number(new), Slot::Sustain, Self::Envelope(settings)) => {
+                settings.sustain = *new;
+            }
+            (Setting::Number(new), Slot::Velocity, Self::Envelope(settings)) => {
+                settings.velocity = *new;
+            }
+            (Setting::OnOff(new), Slot::Retrigger, Self::Envelope(settings)) => {
+                settings.retrigger = *new;
+            }
+            (Setting::OnOff(new), Slot::OneShot, Self::Envelope(settings)) => {
+                settings.one_shot = *new;
+            }
             _ => debug_assert!(false, "{slot:?} does not fit"),
         }
     }
@@ -609,6 +665,7 @@ impl Node {
             Self::Chord { .. } | Self::Velocity { .. } | Self::Arpeggiator(_) => {
                 TypeSet::of(&[ValueType::Note])
             }
+            Self::Envelope(_) => TypeSet::of(&[ValueType::Note, ValueType::OnOff]),
             Self::Delay { .. } => NUMERIC
                 .union(TypeSet::MIDI)
                 .union(TypeSet::of(&[ValueType::Selector])),
@@ -618,6 +675,11 @@ impl Node {
     /// The types after this node, which passes what it does not accept.
     pub(super) fn output(&self, input: TypeSet) -> TypeSet {
         let accepted = input.intersection(self.accepts());
+        // The other messages would be sent twice, since the notes need a flow of
+        // their own.
+        if let Self::Envelope(_) = self {
+            return TypeSet::of(&[ValueType::Unipolar]);
+        }
         let passed = input.difference(self.accepts());
         let produced = match self {
             Self::Filter { keep, except } => {
@@ -641,6 +703,7 @@ impl Node {
             | Self::Velocity { .. }
             | Self::Scale { .. }
             | Self::Arpeggiator(_)
+            | Self::Envelope(_)
             | Self::Delay { .. } => accepted,
             Self::ToDuration { .. } => TypeSet::of(&[ValueType::Duration]),
             Self::Curve {
@@ -674,7 +737,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 23] = [
+const NODES: [(&str, Read); 24] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -700,6 +763,7 @@ const NODES: [(&str, Read); 23] = [
         found.ok().map(|time| Node::Delay { time })
     }),
     ("arpeggiator", |fields, _| arpeggiator(fields)),
+    ("envelope", |fields, _| envelope(fields)),
     ("range", |fields, _| {
         range(fields).map(|out| Node::Range { out })
     }),
@@ -933,31 +997,9 @@ fn arpeggiator(fields: &mut Fields) -> Option<Node> {
         None => Some(1),
         Some(value) => fields.integer("octaves", Some(value), OCTAVES),
     };
-    let mut share = |key: &str, default| {
-        let Some(value) = fields.optional(key) else {
-            return Some(default);
-        };
-        let share = unit(value.get_ref());
-        if share.is_none() {
-            fields.error(
-                value.span(),
-                format!("`{key}` must be a number from 0 to 1"),
-            );
-        }
-        share
-    };
-    let gate = share("gate", 0.5);
-    let swing = share("swing", 0.0);
-    let hold = match fields.optional("hold") {
-        None => Some(false),
-        Some(value) => {
-            let hold = value.get_ref().as_bool();
-            if hold.is_none() {
-                fields.error(value.span(), "`hold` must be true or false");
-            }
-            hold
-        }
-    };
+    let gate = share(fields, "gate", 0.5);
+    let swing = share(fields, "swing", 0.0);
+    let hold = flag(fields, "hold", false);
     let rhythm = rhythm(fields);
     Some(Node::Arpeggiator(Arpeggio {
         id: 0,
@@ -969,6 +1011,58 @@ fn arpeggiator(fields: &mut Fields) -> Option<Node> {
         hold: hold?,
         rhythm: rhythm?,
     }))
+}
+
+fn envelope(fields: &mut Fields) -> Option<Node> {
+    let mut time = |key: &str| {
+        let Some(value) = fields.optional(key) else {
+            return Some(Time::Fixed(Duration::ZERO));
+        };
+        let time = duration(value.get_ref());
+        if let Err(expected) = time {
+            fields.error(value.span(), format!("`{key}` must be {expected}"));
+        }
+        time.ok()
+    };
+    let [attack, decay, release] = ["attack", "decay", "release"].map(&mut time);
+    let sustain = share(fields, "sustain", 1.0);
+    let velocity = share(fields, "velocity", 0.0);
+    let retrigger = flag(fields, "retrigger", true);
+    let one_shot = flag(fields, "one_shot", false);
+    Some(Node::Envelope(Adsr {
+        id: 0,
+        attack: attack?,
+        decay: decay?,
+        sustain: sustain?,
+        release: release?,
+        velocity: velocity?,
+        retrigger: retrigger?,
+        one_shot: one_shot?,
+    }))
+}
+
+/// An optional number from 0 to 1.
+fn share(fields: &mut Fields, key: &str, default: f64) -> Option<f64> {
+    let Some(value) = fields.optional(key) else {
+        return Some(default);
+    };
+    let share = unit(value.get_ref());
+    if share.is_none() {
+        let reason = format!("`{key}` must be a number from 0 to 1");
+        fields.error(value.span(), reason);
+    }
+    share
+}
+
+fn flag(fields: &mut Fields, key: &str, default: bool) -> Option<bool> {
+    let Some(value) = fields.optional(key) else {
+        return Some(default);
+    };
+    let flag = value.get_ref().as_bool();
+    if flag.is_none() {
+        fields.error(value.span(), format!("`{key}` must be true or false"));
+    }
+    flag
 }
 
 /// The optional keys `hits`, `steps` and `offset` of an arpeggiator.

@@ -6,6 +6,7 @@ MidiWeaver runs on a Raspberry Pi. It takes MIDI streams and physical controls, 
 - turn a potentiometer into a CC, or a switch into a note;
 - play a whole chord from one key, and change the kind of chord with a knob;
 - play arpeggios in time with a drum machine;
+- make a filter or a volume move with each key;
 - change everything at once with a button, between two parts of a song.
 
 You describe this in a few text files, without programming.
@@ -22,6 +23,7 @@ You describe this in a few text files, without programming.
 - [Use endless encoders](guides/encoders.md)
 - [Follow a tempo](guides/tempo.md)
 - [Play arpeggios](guides/arpeggios.md)
+- [Make a sound move](guides/envelopes.md)
 - [Combine several controls](guides/combine-controls.md)
 - [Use scenes](guides/scenes.md)
 - [Start with the Pi](guides/start-with-the-pi.md)

@@ -320,6 +320,7 @@ impl Patch {
 
         let mut delayed = false;
         let mut arpeggiated = false;
+        let mut enveloped = false;
         for raw in &flow.through {
             let mut raw = raw.clone();
             let span = raw.span();
@@ -354,7 +355,13 @@ impl Patch {
                 (Node::Delay { .. }, Target::Param(_)) => {
                     Some("cannot be used in a flow that sets a parameter")
                 }
-                (node, _) if delayed && node.with().next().is_some() => {
+                (Node::Delay { .. }, _) if enveloped => {
+                    Some("must come before `envelope`: it then delays the whole movement")
+                }
+                (Node::Envelope(_), Target::Param(_)) => {
+                    Some("cannot set a parameter yet, only make MIDI")
+                }
+                (node, _) if delayed && !enveloped && node.with().next().is_some() => {
                     Some("must come before `delay`, because it reads other inputs")
                 }
                 (Node::Arpeggiator(_), _) if arpeggiated => Some("can only be used once in a flow"),
@@ -365,6 +372,7 @@ impl Patch {
             }
             delayed |= matches!(node, Node::Delay { .. });
             arpeggiated |= matches!(node, Node::Arpeggiator(_));
+            enveloped |= matches!(node, Node::Envelope(_));
             if let Err(reason) = node.connect(types.unwrap_or_default(), |name| self.input(name)) {
                 problems.add(span, format!("node `{name}`: {reason}"));
                 types = None;

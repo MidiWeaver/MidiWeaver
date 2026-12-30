@@ -10,7 +10,7 @@ use toml::{Spanned, Value};
 use super::Library;
 use super::fields::{Fields, Problem, Problems, RawTable, table};
 use super::hardware::{ENCODER, Input, Names, Reads};
-use super::node::{Arpeggio, Node, Setting, Slot};
+use super::node::{Adsr, Arpeggio, Node, Setting, Slot};
 use super::params::{duration, number};
 use super::patch::{Instance, Patch, Port, PortType, Target};
 use super::send::{RawSend, Send, outputs, send};
@@ -113,15 +113,18 @@ impl Flow {
         let is_beats = |setting: &Setting| matches!(setting, Setting::Duration(Time::Beats(_)));
         options.flatten().any(is_beats)
             || self.through.iter().any(|node| {
-                matches!(
-                    node,
-                    Node::Delay {
-                        time: Time::Beats(_)
-                    } | Node::Arpeggiator(Arpeggio {
-                        step: Time::Beats(_),
+                let is_beats = |time: &Time| matches!(time, Time::Beats(_));
+                match node {
+                    Node::Delay { time } => is_beats(time),
+                    Node::Arpeggiator(Arpeggio { step, .. }) => is_beats(step),
+                    Node::Envelope(Adsr {
+                        attack,
+                        decay,
+                        release,
                         ..
-                    })
-                )
+                    }) => [attack, decay, release].into_iter().any(is_beats),
+                    _ => false,
+                }
             })
     }
 
@@ -787,10 +790,12 @@ fn route(
             continue;
         };
         let live = live(&flow);
-        // Every device of a list plays the same arpeggio.
+        // Every device of a list plays the same arpeggio or envelope.
         for node in &mut flow.through {
-            if let Node::Arpeggiator(settings) = node {
-                settings.id = all.flows.len();
+            match node {
+                Node::Arpeggiator(settings) => settings.id = all.flows.len(),
+                Node::Envelope(settings) => settings.id = all.flows.len(),
+                _ => {}
             }
         }
         let instance = |from: &String, to: &str| Flow {
