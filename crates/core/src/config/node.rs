@@ -277,6 +277,8 @@ pub enum Node {
         /// `None` keeps the type received.
         gives: Option<CurveType>,
     },
+    /// Makes a negative value positive.
+    Abs,
     /// Calculates with the value received and other inputs.
     Combine {
         operation: Operation,
@@ -656,6 +658,8 @@ impl Node {
             | Self::Combine { .. }
             | Self::ToCc { .. }
             | Self::ToPitchBend { .. } => NUMERIC,
+            // Subtracting from a unipolar can make it negative.
+            Self::Abs => TypeSet::of(&[ValueType::Unipolar, ValueType::Bipolar]),
             // They have no centre, so half of a bipolar value would be lost.
             Self::ToAftertouch { .. } | Self::ToDuration { .. } => {
                 TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar])
@@ -706,7 +710,8 @@ impl Node {
             | Self::Envelope(_)
             | Self::Delay { .. } => accepted,
             Self::ToDuration { .. } => TypeSet::of(&[ValueType::Duration]),
-            Self::Curve {
+            Self::Abs
+            | Self::Curve {
                 gives: Some(CurveType::Unipolar),
                 ..
             } => TypeSet::of(&[ValueType::Unipolar]),
@@ -737,7 +742,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 24] = [
+const NODES: [(&str, Read); 25] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -768,6 +773,7 @@ const NODES: [(&str, Read); 24] = [
         range(fields).map(|out| Node::Range { out })
     }),
     ("curve", |fields, _| curve(fields)),
+    ("abs", |_, _| Some(Node::Abs)),
     ("sum", |fields, _| combine(fields, Operation::Sum)),
     ("diff", |fields, _| combine(fields, Operation::Diff)),
     ("avg", |fields, _| combine(fields, Operation::Avg)),

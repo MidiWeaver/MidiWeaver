@@ -41,4 +41,5 @@ to = "out"
 ## Good to know
 - Nothing is sent until the value received is known: there is nothing to subtract from.
 - The difference of two `unipolar` values is `unipolar`, even when it is negative. It is limited to 0 when it becomes MIDI.
+- For the distance between two controls, whichever is the higher, add [`abs`](abs.md) after it.
 - To reduce in proportion instead, reverse the pedal and use [`mul`](mul.md).

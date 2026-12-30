@@ -109,6 +109,10 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
                 _ => Signal::Number(result),
             });
         }
+        Node::Abs => next(match signal {
+            Signal::Bipolar(value) | Signal::Number(value) => Signal::Number(value.abs()),
+            _ => signal,
+        }),
         Node::Combine {
             operation,
             with,
