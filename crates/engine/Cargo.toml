@@ -65,6 +65,8 @@ assets = [
     ["../../examples/19-clock/*.toml", "usr/share/doc/midiweaver/examples/19-clock/", "644"],
     ["../../examples/20-arpeggiator/*.toml", "usr/share/doc/midiweaver/examples/20-arpeggiator/", "644"],
     ["../../examples/20-arpeggiator/patches/*.toml", "usr/share/doc/midiweaver/examples/20-arpeggiator/patches/", "644"],
+    ["../../examples/21-rhythms/*.toml", "usr/share/doc/midiweaver/examples/21-rhythms/", "644"],
+    ["../../examples/21-rhythms/patches/*.toml", "usr/share/doc/midiweaver/examples/21-rhythms/patches/", "644"],
     ["../../examples/latency/*.toml", "usr/share/doc/midiweaver/examples/latency/", "644"],
 ]
 

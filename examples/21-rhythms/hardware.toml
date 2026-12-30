@@ -1,0 +1,37 @@
+# Switch off the arpeggiator of the keyboard itself, if it has one.
+[inputs.keyboard]
+type = "midi"
+device = "KeyStep"
+
+[inputs.controller]
+type = "midi"
+device = "nanoKONTROL"
+
+# It gives the tempo. Turn on its MIDI clock.
+[inputs.drums]
+type = "midi"
+device = "BeatStep"
+
+# To see the channel and CC numbers your controller sends:
+# midiweaver monitor
+[inputs.density_knob]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 16
+as = "selector"
+
+# On at one press, off at the next.
+[inputs.hold_button]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 35
+as = "on_off"
+toggle = true
+
+# It receives a bass on channel 1, chords on channel 2 and high notes on
+# channel 3.
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"
