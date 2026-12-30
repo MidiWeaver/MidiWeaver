@@ -1,0 +1,6 @@
+# A controller does not tell the position of its knobs at startup: turn this one
+# once, or the filter stays almost closed.
+[[routes]]
+use = "moving-filter"
+inputs = { keys = "keyboard", cutoff = "filter_knob" }
+to = "synth"

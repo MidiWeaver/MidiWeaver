@@ -27,6 +27,8 @@ pub(crate) struct Motion {
     /// Stands for the input of this flow.
     pub port: PortId,
     bipolar: bool,
+    /// It has been stopped, and what reads it does not know yet.
+    pub halted: bool,
     /// What starts it. Always empty for an `lfo` that runs by itself.
     keys: Keys,
     kind: Kind,
@@ -55,6 +57,7 @@ impl Motion {
             reader: flow,
             port,
             bipolar,
+            halted: false,
             keys: Keys::new(),
             kind,
         })
@@ -131,6 +134,11 @@ impl Motion {
             Kind::Envelope(envelope) => envelope.stop(),
             Kind::Lfo(lfo) => lfo.stop(),
         }
+    }
+
+    /// Goes to rest, for a motion that others may accompany.
+    pub const fn halt(&mut self) {
+        self.halted |= self.stop();
     }
 
     /// When [`Self::advance`] must next be called. `node` has the settings.
