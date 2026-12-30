@@ -18,6 +18,9 @@ pub(crate) struct Source {
     pub flow: usize,
     /// Channel, and note or controller number, before the nodes.
     pub key: (u8, u8),
+    /// Tells apart the notes that a `delay` holds back, if the same key is
+    /// pressed again before they come out. 0 for all the others.
+    pub press: u32,
 }
 
 /// A note on an output.
@@ -202,6 +205,11 @@ impl Tracker {
     /// Whether a matching pedal is down.
     pub fn holds_pedal(&self, matches: impl Fn(Source) -> bool) -> bool {
         self.sustain.iter().any(|(_, _, source)| matches(*source))
+    }
+
+    /// Whether this control holds a pedal, a pitch bend or an aftertouch.
+    pub fn holds(&self, control: Source) -> bool {
+        self.holds_pedal(|held| held == control) || self.bent.contains(&Some(control))
     }
 
     /// Releases what `input` holds and nothing else holds.

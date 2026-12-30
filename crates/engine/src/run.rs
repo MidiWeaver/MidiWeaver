@@ -171,7 +171,8 @@ pub fn wait(stopped: &Receiver<()>, end: Option<Instant>) -> bool {
         && end.is_none_or(|end| Instant::now() < end)
 }
 
-/// The real-time loop: it sleeps until an event or the end of a debounce.
+/// The real-time loop: it sleeps until an event, the end of a debounce or of a
+/// `delay`.
 fn route(engine: &mut Engine, events: &Receiver<Event>) {
     let clock = Instant::now();
     loop {
@@ -185,10 +186,9 @@ fn route(engine: &mut Engine, events: &Receiver<Event>) {
                     break;
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => engine.poll(clock.elapsed()),
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        engine.poll(clock.elapsed());
     }
 }
 
@@ -263,6 +263,10 @@ impl Names {
                 format!("    {name}: waiting for {target} (now {value})")
             }
             Log::Scene(scene) => format!("scene {}", self.scenes[scene]),
+            Log::Full => {
+                let reason = "too many notes wait in `delay` nodes: new ones are ignored";
+                return Some(Err(reason.into()));
+            }
             Log::Silent(id) => {
                 let name = &self.inputs[id.index()].0;
                 format!("input {name}: the device is off or unplugged")
@@ -336,6 +340,12 @@ mod tests {
                 value: 114
             })),
             ok("    pot: waiting for cc 74 = 38, channel 1 (now 114)")
+        );
+        assert_eq!(
+            line(Log::Full),
+            Some(Err(
+                "too many notes wait in `delay` nodes: new ones are ignored".into()
+            ))
         );
         // A clock would hide everything else.
         let tick = Message::parse(&[0xF8]).unwrap();

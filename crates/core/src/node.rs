@@ -1,11 +1,13 @@
 //! The nodes of a flow, applied to one signal at a time.
 
 use std::borrow::Cow;
+use std::time::Duration;
 
 use crate::config::{
     CurveType, Degrees, MessageType, Node, Operand, Operation, Outside, Selection,
 };
 use crate::midi::{Message, RealTime};
+use crate::value::Value;
 
 /// What travels between two nodes.
 #[derive(Debug)]
@@ -19,9 +21,33 @@ pub(crate) enum Signal<'a> {
     Bipolar(f64),
     /// Position of a selector, from 0.
     Position(u8),
+    Duration(Duration),
+}
+
+impl From<Value> for Signal<'_> {
+    fn from(value: Value) -> Self {
+        match value {
+            Value::Number(value) => Self::Number(value),
+            Value::Bipolar(value) => Self::Bipolar(value),
+            Value::Position(position) => Self::Position(position),
+            Value::Duration(duration) => Self::Duration(duration),
+        }
+    }
 }
 
 impl Signal<'_> {
+    /// Does not allocate for the messages that have a channel.
+    pub fn into_owned(self) -> Signal<'static> {
+        match self {
+            Self::Midi(message) => Signal::Midi(Cow::Owned(message.into_owned())),
+            Self::Number(value) => Signal::Number(value),
+            Self::OnOff(closed) => Signal::OnOff(closed),
+            Self::Bipolar(value) => Signal::Bipolar(value),
+            Self::Position(position) => Signal::Position(position),
+            Self::Duration(duration) => Signal::Duration(duration),
+        }
+    }
+
     pub const fn numeric(value: f64, bipolar: bool) -> Self {
         if bipolar {
             Self::Bipolar(value)
@@ -33,7 +59,7 @@ impl Signal<'_> {
     /// `None` for what is not a number from 0 to 1.
     pub const fn number(&self) -> Option<f64> {
         match self {
-            Self::Midi(_) | Self::Bipolar(_) | Self::Position(_) => None,
+            Self::Midi(_) | Self::Bipolar(_) | Self::Position(_) | Self::Duration(_) => None,
             Self::Number(value) => Some(*value),
             Self::OnOff(closed) => Some(if *closed { 1.0 } else { 0.0 }),
         }
@@ -205,6 +231,13 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             }
             _ => next(signal),
         },
+        // The agenda holds the signal back. When nothing is to be sent, it goes
+        // straight through.
+        Node::Delay { .. } => next(signal),
+        Node::ToDuration { out } => next(match signal.number() {
+            Some(value) => Signal::Duration(between(*out, value)),
+            None => signal,
+        }),
         Node::Transpose { semitones } => replace_note(|note| shift(note, *semitones), signal, next),
         Node::Scale {
             root,
@@ -257,6 +290,14 @@ fn interpolate(points: &[f64], out: &[f64], value: f64) -> f64 {
     let start = points[next - 1];
     let progress = (value - start) / (points[next] - start);
     out[next - 1] + progress * (out[next] - out[next - 1])
+}
+
+/// Equal movements multiply the duration by the same amount: half way from 10 ms
+/// to 1 s is 100 ms.
+fn between([first, last]: [Duration; 2], value: f64) -> Duration {
+    let first = first.as_secs_f64();
+    let ratio = last.as_secs_f64() / first;
+    Duration::from_secs_f64(first * ratio.powf(value.clamp(0.0, 1.0)))
 }
 
 /// 0 to 1 on the 7-bit scale of MIDI.

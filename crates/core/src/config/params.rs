@@ -1,13 +1,14 @@
 //! The parameters of a patch: their types, and their use in nodes as `"$name"`.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable, table};
 use super::node::{Setting, Slot};
 use super::patch::PortType;
-use crate::value;
+use crate::value::{self, TypeSet, ValueType};
 
 /// The type of a value that a node or a parameter takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,10 +23,11 @@ pub(super) enum Kind {
     Semitones,
     Intervals,
     Bank,
+    Duration,
 }
 
 impl Kind {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Unipolar,
         Self::Bipolar,
         Self::Channel,
@@ -34,6 +36,7 @@ impl Kind {
         Self::Semitones,
         Self::Intervals,
         Self::Bank,
+        Self::Duration,
     ];
 
     const fn name(self) -> &'static str {
@@ -47,6 +50,7 @@ impl Kind {
             Self::Semitones => "semitones",
             Self::Intervals => "intervals",
             Self::Bank => "bank",
+            Self::Duration => "duration",
         }
     }
 
@@ -60,6 +64,7 @@ impl Kind {
             Self::Semitones => "an integer from -127 to 127",
             Self::Intervals => "a list of different integers from -127 to 127",
             Self::Bank => "a number from 0 to 16383 or a pair such as [63, 2]",
+            Self::Duration => DURATION,
         }
     }
 
@@ -82,6 +87,7 @@ impl Kind {
                     && (1..items.len()).all(|i| !items[..i].contains(&items[i]))
             }),
             Self::Bank => bank(value).is_some(),
+            Self::Duration => duration(value).is_ok(),
         }
     }
 
@@ -95,6 +101,7 @@ impl Kind {
             Slot::Semitones => Self::Semitones,
             Slot::Intervals => Self::Intervals,
             Slot::Bank => Self::Bank,
+            Slot::Time => Self::Duration,
         }
     }
 
@@ -123,6 +130,7 @@ impl Kind {
                 .collect::<Option<_>>()
                 .map(Setting::Intervals),
             Self::Bank => bank(value).map(Setting::Bank),
+            Self::Duration => duration(value).ok().map(Setting::Duration),
         }
     }
 }
@@ -138,6 +146,32 @@ pub(super) fn bank(value: &Value) -> Option<u16> {
         Some([coarse, fine]) => Some(part(coarse, 1 << 7)? << 7 | part(fine, 1 << 7)?),
         Some(_) => None,
     }
+}
+
+const DURATION: &str = "a duration from 0 to 60 s, such as \"250ms\", \"1.5s\" or \"2Hz\"";
+const LONGEST: f64 = 60.0;
+
+/// A frequency gives the duration of one period. The error is what the value
+/// should have been.
+pub(super) fn duration(value: &Value) -> Result<Duration, &'static str> {
+    let text = value.as_str().ok_or(DURATION)?;
+    // An amount of digits and one point: `parse` also takes `1e3` or `inf`.
+    let amount = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    if !amount.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return Err(DURATION);
+    }
+    let unit = &text[amount.len()..];
+    let amount: f64 = amount.parse().map_err(|_| DURATION)?;
+    let seconds = match unit {
+        "ms" => amount / 1000.0,
+        "s" => amount,
+        "Hz" => 1.0 / amount,
+        _ => return Err(DURATION),
+    };
+    if seconds > LONGEST {
+        return Err(DURATION);
+    }
+    Duration::try_from_secs_f64(seconds).map_err(|_| DURATION)
 }
 
 /// A number from 0 to 1.
@@ -197,7 +231,7 @@ impl Param {
             Type::Plain(kind)
         } else {
             let reason = format!(
-                "unknown type `{name}` (expected unipolar, bipolar, selector, channel, note, cc, semitones, intervals or bank)"
+                "unknown type `{name}` (expected unipolar, bipolar, selector, channel, note, cc, semitones, intervals, bank or duration)"
             );
             fields.error(name_span, reason);
             return None;
@@ -234,11 +268,20 @@ impl Param {
         }
     }
 
+    /// The types that a flow may give to this parameter, if it can set it.
+    pub fn receives(&self) -> Option<TypeSet> {
+        match self.kind {
+            Type::Plain(Kind::Duration) => Some(TypeSet::of(&[ValueType::Duration])),
+            _ => self.follows().map(PortType::receives),
+        }
+    }
+
     /// What `value` gives, for a type that can change while playing.
     pub fn start(&self, value: &Value) -> Option<value::Value> {
         match self.kind {
             Type::Plain(Kind::Unipolar) => number(value).map(value::Value::Number),
             Type::Plain(Kind::Bipolar) => number(value).map(value::Value::Bipolar),
+            Type::Plain(Kind::Duration) => duration(value).ok().map(value::Value::Duration),
             Type::Selector(_) => {
                 let position = value.as_integer()?.try_into().ok()?;
                 Some(value::Value::Position(position))
@@ -292,6 +335,7 @@ impl Param {
             (Some(value), _) => value.clone(),
             (None, Type::Plain(Kind::Channel)) => Value::Integer(1),
             (None, Type::Plain(Kind::Intervals)) => Value::Array(vec![Value::Integer(0)]),
+            (None, Type::Plain(Kind::Duration)) => Value::String("100ms".into()),
             (None, _) => Value::Integer(0),
         }
     }

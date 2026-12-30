@@ -183,6 +183,7 @@ fn run(name: &str) {
         let (at, action) = input_event(table);
         let now = Duration::from_millis(at);
         poll_until(&mut router, now, &mut sent);
+        router.poll(now, |_, message| unreachable!("{message:?} is late"));
         let send = |to, message: &Message| sent.push((at, to, message.clone()));
         let port = |name: &str| router.input(name).expect("unknown input");
         match action {
@@ -293,4 +294,9 @@ fn wired_encoder() {
 #[test]
 fn dynamics() {
     run("dynamics.toml");
+}
+
+#[test]
+fn echo() {
+    run("echo.toml");
 }
