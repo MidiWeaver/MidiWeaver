@@ -60,10 +60,23 @@ The flows of an optional input or output that is not connected are ignored. At l
 | `semitones` | -127..127 | optional | no, but a `selector` of semitones can |
 | `intervals` | a list of semitones, such as `[0, 4, 7]` | optional | no, but a `selector` of lists can |
 | `bank` | 0..16383, or a pair such as `[63, 2]`: see [`to_program`](../nodes/to_program.md#banks) | optional | no, but a `selector` of banks can |
+| `duration` | 0 to 60 s, such as `"300ms"`: see [Durations](#durations) | optional | through a [flow](#flows-that-set-a-parameter) with [`to_duration`](../nodes/to_duration.md); a `selector` of durations can directly |
 
 Without a `default`, the route must give the value. `on_off` parameters do not exist yet: no node has such a setting.
 
-In a node, write `"$name"` in place of a value. The page of each [node](../nodes/README.md) says which keys accept it.
+### Durations
+A duration is a text: a number and a unit, without a space.
+
+| Written | Means |
+|---|---|
+| `"250ms"` | 250 milliseconds |
+| `"1.5s"` | 1.5 seconds |
+| `"4Hz"` | the time between two beats when there are 4 per second: 250 ms |
+
+It goes from 0 to 60 s. Values of notes, such as an eighth note, do not exist yet: they need a tempo.
+
+### In the nodes
+Write `"$name"` in place of a value. The page of each [node](../nodes/README.md) says which keys accept it.
 
 ## Flows: `[[flows]]`
 
@@ -106,6 +119,7 @@ to = "out"
 |---|---|
 | `unipolar` | a `unipolar` or an `on_off` |
 | `bipolar` | a `bipolar` |
+| `duration` | a `duration`, from [`to_duration`](../nodes/to_duration.md) |
 | `selector` | a `selector` with as many positions as the parameter has `options` |
 
 The other types cannot be set by a flow.

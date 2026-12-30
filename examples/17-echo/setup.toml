@@ -1,0 +1,5 @@
+# The knob sets how long the echo takes. It sends nothing by itself.
+[[routes]]
+use = "echo"
+inputs = { keys = "keyboard", knob = "time_knob" }
+to = "synth"

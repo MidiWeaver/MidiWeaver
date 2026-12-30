@@ -11,6 +11,7 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`split`](split.md) | keeps the keys of one zone of the keyboard | `midi` | `midi` |
 | [`scale`](scale.md) | keeps notes in a scale | `midi` | `midi` |
 | [`velocity`](velocity.md) | changes how hard notes are played | notes | notes |
+| [`delay`](delay.md) | holds everything back for a while | all but `duration` | the same |
 | [`range`](range.md) | narrows, stretches or reverses a movement | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` for a `bipolar` |
 | [`curve`](curve.md) | follows points: other response, neutral zone, change of type | `unipolar`, `on_off`, `bipolar` | the type received, or `as` |
 | [`sum`](sum.md) | adds other inputs | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` if one of the values is |
@@ -24,8 +25,9 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`to_pitchbend`](to_pitchbend.md) | makes a pitch bend | `unipolar`, `on_off`, `bipolar` | `midi` |
 | [`to_aftertouch`](to_aftertouch.md) | makes a channel aftertouch | `unipolar`, `on_off` | `midi` |
 | [`to_program`](to_program.md) | makes a program change | `selector` | `midi` |
+| [`to_duration`](to_duration.md) | makes a duration, for a parameter | `unipolar`, `on_off` | `duration` |
 
-A flow must end with MIDI: a control goes through one of the `to_` nodes.
+A flow that goes to an output must end with MIDI: a control goes through one of the `to_` nodes, except `to_duration`.
 
 `sum` to `max` calculate with several inputs of the patch: see [Combine several controls](../guides/combine-controls.md).
 
@@ -41,5 +43,6 @@ Every setting can be written as a value. Most also accept `"$name"`, the value o
 | any number, such as `out` | `unipolar`, `bipolar`, or `selector` of numbers |
 | a number of semitones | `semitones`, or `selector` of numbers of semitones |
 | intervals | `intervals`, or `selector` of lists of intervals |
+| a duration | `duration`, or `selector` of durations |
 
 Through a `unipolar`, `bipolar` or `selector` parameter, a setting can follow a knob: see [Change a setting while playing](../guides/live-control.md).

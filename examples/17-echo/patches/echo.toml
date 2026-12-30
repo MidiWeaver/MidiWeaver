@@ -1,0 +1,30 @@
+# Each note is played again later, softer.
+[inputs]
+keys = "midi"
+knob = { type = "unipolar", optional = true }
+
+[outputs]
+out = "midi"
+
+[params]
+time = { type = "duration", default = "300ms" }
+
+[[flows]]
+from = "knob"
+through = [{ node = "to_duration", out = ["50ms", "1s"] }]
+to = "$time"
+
+# What is played, at once
+[[flows]]
+from = "keys"
+to = "out"
+
+# The echo
+[[flows]]
+from = "keys"
+through = [
+  { node = "filter", type = "note" },
+  { node = "delay", time = "$time" },
+  { node = "velocity", out = [0, 0.6] },
+]
+to = "out"

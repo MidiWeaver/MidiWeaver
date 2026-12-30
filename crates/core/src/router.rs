@@ -1,11 +1,13 @@
 //! Sends what comes from each input along the flows of the setup, and keeps
 //! track of the notes that are held down.
 //!
-//! Time is given by the caller, as a duration since any fixed origin.
+//! Time is given by the caller, as a duration since any fixed origin:
+//! [`Router::poll`] moves it forward, and events happen at the last one given.
 
 use std::borrow::Cow;
 use std::time::Duration;
 
+use crate::agenda::{Agenda, Entry, Held, Place};
 use crate::config::{
     self, Config, Control, ControlMessage, Input, Node, Operation, Reads, Relative, Setting, Slot,
 };
@@ -70,6 +72,7 @@ struct Flows {
     changed: Vec<(PortId, Event<'static>)>,
     settings: Vec<Settings>,
     tracker: Tracker,
+    agenda: Agenda,
     /// The outputs that have received the message being handled, if it has no
     /// channel.
     served: Vec<PortId>,
@@ -465,6 +468,7 @@ impl Router {
                 },
                 settings,
                 tracker: Tracker::new(outputs.len()),
+                agenda: Agenda::new(),
                 served: Vec::with_capacity(outputs.len()),
                 waiting: Vec::with_capacity(config.setup.flows.len()),
             },
@@ -569,6 +573,12 @@ impl Router {
         self.flows.waiting.drain(..)
     }
 
+    /// Whether notes have been ignored because too many events wait in `delay`
+    /// nodes. Reported once, until there is room again.
+    pub fn take_full(&mut self) -> bool {
+        self.flows.agenda.take_full()
+    }
+
     /// The state of a switch at startup: nothing is sent, but the settings that
     /// follow it take its state, and so do the calculations.
     pub fn init_switch(&mut self, input: PortId, closed: bool) {
@@ -594,6 +604,7 @@ impl Router {
         now: Duration,
         mut send: impl FnMut(PortId, &Message),
     ) {
+        self.flows.advance(now);
         if let Some((_, Kind::Switch(switch))) = self.inputs.get_mut(input.0)
             && let Some(closed) = switch.read(closed, now)
         {
@@ -613,24 +624,30 @@ impl Router {
     /// When [`Self::poll`] must next be called.
     #[must_use]
     pub fn next_deadline(&self) -> Option<Duration> {
-        self.inputs
-            .iter()
-            .filter_map(|(_, kind)| match kind {
-                Kind::Switch(switch) => switch.deadline(),
-                _ => None,
-            })
-            .min()
+        let switches = self.inputs.iter().filter_map(|(_, kind)| match kind {
+            Kind::Switch(switch) => switch.deadline(),
+            _ => None,
+        });
+        switches.chain(self.flows.agenda.next()).min()
     }
 
-    /// Reports the switches that changed while they were being debounced.
+    /// Moves the time to `now`: sends what `delay` nodes held back until then,
+    /// and reports the switches that changed while they were being debounced.
+    /// To be called before each event, and at [`Self::next_deadline`].
     pub fn poll(&mut self, now: Duration, mut send: impl FnMut(PortId, &Message)) {
-        for index in 0..self.inputs.len() {
-            if let Kind::Switch(switch) = &mut self.inputs[index].1
-                && let Some(closed) = switch.expire(now)
-            {
-                self.switched(PortId(index), closed, &mut send);
+        while let Some(deadline) = self.next_deadline().filter(|deadline| *deadline <= now) {
+            self.flows.advance(deadline);
+            self.flows.resume(&mut send);
+            for index in 0..self.inputs.len() {
+                if let Kind::Switch(switch) = &mut self.inputs[index].1
+                    && switch.deadline().is_some_and(|until| until <= deadline)
+                    && let Some(closed) = switch.expire(now)
+                {
+                    self.switched(PortId(index), closed, &mut send);
+                }
             }
         }
+        self.flows.advance(now);
     }
 
     fn switched(&mut self, input: PortId, closed: bool, send: &mut dyn FnMut(PortId, &Message)) {
@@ -644,6 +661,7 @@ impl Router {
     /// Releases the notes, pedals, pitch bends and aftertouch that `input`
     /// holds, when its device is unplugged.
     pub fn unplug(&mut self, input: PortId, mut send: impl FnMut(PortId, &Message)) {
+        self.flows.agenda.forget(input);
         self.flows.tracker.release(input, &mut send);
         for flow in &mut self.flows.list {
             if flow.origin.device == input {
@@ -753,6 +771,8 @@ impl Flow {
                 node.set(live.slot, &options[usize::from(*position)]);
             } else if let Signal::Bipolar(number) = signal {
                 node.set(live.slot, &Setting::Number(number));
+            } else if let Signal::Duration(duration) = signal {
+                node.set(live.slot, &Setting::Duration(duration));
             } else if let Some(number) = signal.number() {
                 node.set(live.slot, &Setting::Number(number));
             }
@@ -784,82 +804,78 @@ impl Flow {
         true
     }
 
-    /// Runs a flow that combines several inputs, with their current values.
-    fn calculate(&self, give: &mut dyn FnMut(Signal<'_>)) {
-        let first = self.combined.as_ref().and_then(|combined| combined.first);
-        if let Some(first) = first {
-            let signal = match first {
-                Value::Number(value) => Signal::Number(value),
-                Value::Bipolar(value) => Signal::Bipolar(value),
-                Value::Position(position) => Signal::Position(position),
-            };
-            return pass(&self.through, signal, give);
-        }
-        // The nodes before the first calculation have nothing to work on.
-        for (i, node) in self.through.iter().enumerate() {
-            let Node::Combine {
-                operation,
-                with,
-                bipolar,
-            } = node
-            else {
-                continue;
-            };
-            match node::combine(*operation, None, with) {
-                Some(value) => {
-                    return pass(
-                        &self.through[i + 1..],
-                        Signal::numeric(value, *bipolar),
-                        give,
-                    );
-                }
-                None if *operation == Operation::Diff => return,
-                None => {}
-            }
-        }
+    /// The first `delay` from this position of the flow, and its setting.
+    fn next_delay(&self, from: usize) -> Option<(usize, Duration)> {
+        let mut nodes = self.through.iter().enumerate().skip(from);
+        nodes.find_map(|(i, node)| match node {
+            Node::Delay { time } => Some((i, *time)),
+            _ => None,
+        })
     }
 
-    /// Sends the result of the calculation if it has changed. What positions
-    /// give is always sent: they only move when they change, and a bank has no
-    /// effect without its program.
+    /// The nodes, and what checks the messages that come out of them.
+    fn exit<'a>(
+        &'a mut self,
+        mode: Mode,
+        source: Source,
+        shared: Shared<'a>,
+    ) -> (&'a [Node], Exit<'a>) {
+        // What positions give is always sent: they only move when they change,
+        // and a bank has no effect without its program.
+        let unique = self.origin.positions.is_none();
+        let encoder = self.origin.encoder.is_some() && self.combined.is_none();
+        let combined = self.combined.as_mut().filter(|_| unique);
+        let exit = Exit {
+            mode,
+            source,
+            to: self.to,
+            ends: self.ends,
+            fine: None,
+            encoder,
+            in_scene: self.scene.is_some(),
+            key_elsewhere: false,
+            pedal_elsewhere: false,
+            last: &mut self.last,
+            combined: combined.map(|combined| &mut combined.last),
+            pickup: self.pickup.as_mut(),
+            pedal_up: false,
+            at_rest: None,
+            shared,
+        };
+        (&self.through, exit)
+    }
+
+    /// Sends the result of the calculation if it has changed.
     fn send_combined(
         &mut self,
         index: usize,
         active: bool,
-        tracker: &mut Tracker,
+        agenda: &mut Agenda,
+        shared: Shared<'_>,
         send: &mut dyn FnMut(PortId, &Message),
     ) {
-        let last = self.combined.as_mut().and_then(|c| c.last.take());
-        let positions = self.origin.positions.is_some();
-        let to = self.to;
         // Whichever input moves, the flow holds the pedal in the same way.
         let source = Source {
             input: self.origin.device,
             flow: index,
             key: self.origin.key(),
+            press: 0,
         };
-        let mut new = None;
-        self.calculate(&mut |signal| {
-            let Signal::Midi(message) = &signal else {
-                return;
-            };
-            let message = &**message;
-            if !positions && last.as_ref() == Some(message) {
-                return;
+        let delay = self.next_delay(0);
+        let first = self.combined.as_ref().and_then(|combined| combined.first);
+        let place = delay.map(|(node, time)| Place::new(source, node, agenda.now, time));
+        let mode = if active { Mode::Send } else { Mode::Follow };
+        let (through, mut exit) = self.exit(mode, source, shared);
+        match place {
+            Some(place) if active => {
+                calculate(&through[..place.node], first, &mut |signal| {
+                    agenda.hold(place, signal.into_owned());
+                });
             }
-            if active && tracker.record(to, source, message) {
-                send(to, message);
+            _ => {
+                calculate(through, first, &mut |signal| exit.give(&signal, send));
+                exit.finish(place, agenda, send);
             }
-            if is_pedal_up(message) {
-                tracker.release_pedal(source, send);
-            }
-            if let Some((spring, 0)) = Spring::of(message) {
-                tracker.release_spring(spring, source, send);
-            }
-            new = Some(message.clone());
-        });
-        if let Some(combined) = &mut self.combined {
-            combined.last = new.or(last);
         }
     }
 
@@ -951,12 +967,14 @@ impl Flow {
             let mut found = f64::INFINITY;
             let signal = Signal::numeric(position, bipolar);
             pass(&self.through, signal, &mut |signal| {
-                if let (Value::Number(target), Value::Number(value))
-                | (Value::Bipolar(target), Value::Bipolar(value)) =
-                    (target, limited(&signal, target))
-                {
-                    found = (value - target).abs();
-                }
+                found = match (target, limited(&signal, target)) {
+                    (Value::Number(target), Value::Number(value))
+                    | (Value::Bipolar(target), Value::Bipolar(value)) => (value - target).abs(),
+                    (Value::Duration(target), Value::Duration(value)) => {
+                        value.abs_diff(target).as_secs_f64()
+                    }
+                    _ => f64::INFINITY,
+                };
             });
             found
         };
@@ -1224,8 +1242,7 @@ impl Origin {
             (Event::Set(value), _) => match value {
                 Value::Position(position) => (position < self.positions? && self.changed(position))
                     .then_some(Signal::Position(position)),
-                Value::Number(value) => Some(Signal::Number(value)),
-                Value::Bipolar(value) => Some(Signal::Bipolar(value)),
+                value => Some(value.into()),
             },
         }
     }
@@ -1326,14 +1343,23 @@ impl Flows {
                 _ => continue,
             }
             let last = *value;
-            setter.calculate(&mut |signal| *value = limited(&signal, last));
+            let first = setter.combined.as_ref().and_then(|combined| combined.first);
+            calculate(&setter.through, first, &mut |signal| {
+                *value = limited(&signal, last);
+            });
             if *value != last {
                 self.changed.push((setter.to, Event::Set(*value)));
             }
         }
     }
 
+    /// Moves the time, which never goes back.
+    fn advance(&mut self, now: Duration) {
+        self.agenda.now = self.agenda.now.max(now);
+    }
+
     fn panic(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
+        self.agenda.clear();
         self.tracker.panic(send);
         self.list.iter_mut().for_each(Flow::rest);
     }
@@ -1368,14 +1394,32 @@ impl Flows {
         }
         // Selecting the active scene again only sends its settings.
         if selected.is_some() {
+            if selected != self.scene {
+                let flows = &self.list;
+                let active = |flow: usize| flows[flow].scene.is_none_or(|s| Some(s) == selected);
+                self.agenda.outdate(active);
+            }
             self.scene = selected;
             self.send_settings(|settings| settings.scene == selected, send);
         }
         self.set_params(input, event);
+        self.run(input, key, event, send);
+        // A `delay` of 0 holds nothing back.
+        self.resume(send);
+    }
+
+    /// Runs the flows that send, once the scene and the parameters are set.
+    fn run(
+        &mut self,
+        input: PortId,
+        key: (u8, u8),
+        event: Event<'_>,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) {
         let current = self.scene;
         let changed = &self.changed;
         let active = |scene: Option<usize>| scene.is_none() || scene == current;
-        let tracker = &mut self.tracker;
+        let (tracker, agenda) = (&mut self.tracker, &mut self.agenda);
         let served = &mut self.served;
         served.clear();
         let waiting = &mut self.waiting;
@@ -1384,10 +1428,15 @@ impl Flows {
         let elsewhere = |source: Source| {
             (source.input, source.key) == (input, key) && !active(self.list[source.flow].scene)
         };
-        let key_elsewhere = tracker.holds_note(elsewhere);
+        let key_elsewhere = tracker.holds_note(elsewhere) || agenda.holds_key(elsewhere);
         let pedal_elsewhere = tracker.holds_pedal(elsewhere);
         for (index, flow) in self.list.iter_mut().enumerate() {
             let active = active(flow.scene);
+            let shared = Shared {
+                tracker,
+                served,
+                waiting,
+            };
             let mut moved = flow.follow(input, event, active) == Change::Input;
             for (id, event) in changed {
                 moved |= flow.follow(*id, *event, active) == Change::Input;
@@ -1398,7 +1447,7 @@ impl Flows {
                     moved |= flow.receive(*id, *event, active);
                 }
                 if moved {
-                    flow.send_combined(index, active, tracker, send);
+                    flow.send_combined(index, active, agenda, shared, send);
                 }
                 continue;
             }
@@ -1409,12 +1458,19 @@ impl Flows {
                 None if device == input => (input, key, event),
                 None => continue,
             };
-            let encoder = flow.origin.encoder.is_some();
-            if encoder {
+            let delay = flow.next_delay(0);
+            if flow.origin.encoder.is_some() {
                 if !active || !flow.origin.is_from(event) {
                     continue;
                 }
-                flow.align(tracker);
+                // What it has just sent may not have come out yet.
+                if delay.is_none() || !agenda.is_busy(index) {
+                    flow.align(shared.tracker);
+                }
+            }
+            // Noise must not fill the agenda.
+            if delay.is_some() && !flow.origin.has_moved(event) {
+                continue;
             }
             let Some(signal) = flow.origin.signal(event) else {
                 continue;
@@ -1423,7 +1479,9 @@ impl Flows {
                 input,
                 flow: index,
                 key,
+                press: 0,
             };
+            let mut place = delay.map(|(node, time)| Place::new(source, node, agenda.now, time));
             if let Event::Midi(Message::NoteOn { .. }) = event {
                 flow.remember(key, true);
             }
@@ -1438,7 +1496,8 @@ impl Flows {
                 _ => None,
             };
             if let Some(velocity) = released
-                && tracker.release_key(source, velocity, send)
+                && (place.is_some_and(|place| agenda.release(place, velocity))
+                    || shared.tracker.release_key(source, velocity, send))
             {
                 if let Event::Midi(_) = event {
                     flow.remember(key, false);
@@ -1452,16 +1511,6 @@ impl Flows {
                 Event::Midi(&Message::PolyPressure { channel, note, .. }) => Some((channel, note)),
                 _ => None,
             };
-            let mut pedal_up = match &signal {
-                Signal::Midi(message) => is_pedal_up(message),
-                Signal::OnOff(closed) => !closed,
-                _ => false,
-            };
-            // The pitch bend or aftertouch that is back to 0.
-            let mut at_rest = match &signal {
-                Signal::Midi(message) => Spring::of(message),
-                _ => None,
-            };
             // The reading and deadband of what is finer than most messages:
             // values that give the same one again are not sent.
             let fine = match event {
@@ -1473,98 +1522,18 @@ impl Flows {
                 }
                 _ => None,
             };
+            if let Some(place) = &mut place {
+                place.fine = fine.is_some();
+            }
             if let Some(key) = pressed {
                 flow.exchange(key);
             }
-            let (to, ends, last) = (flow.to, flow.ends, &mut flow.last);
-            let pickup = &mut flow.pickup;
-            let muted = !active;
-            let in_scene = flow.scene.is_some();
-            run(&flow.through, signal, &mut |message| {
-                if let Some((raw, deadband)) = fine
-                    && let Some(value) = control_value(message)
-                {
-                    if let Some((last_raw, last_value)) = *last {
-                        let moved = raw.abs_diff(last_raw) >= deadband;
-                        // The ends and the centre of a pitch bend stay reachable.
-                        let centred = matches!(message, Message::PitchBend { value: 0, .. });
-                        let exempt = centred || ends.contains(&Some(value));
-                        if value == last_value || !(moved || exempt) {
-                            return;
-                        }
-                    }
-                    *last = Some((raw, value));
-                }
-                // Clicks that change nothing, such as those beyond the ends.
-                if encoder && let Some(value) = control_value(message) {
-                    let known = if let Message::ControlChange {
-                        channel, number, ..
-                    } = *message
-                    {
-                        tracker.controller(to, channel, number).map(i16::from)
-                    } else {
-                        last.replace((0, value)).map(|(_, value)| value)
-                    };
-                    if known == Some(value) {
-                        return;
-                    }
-                }
-                pedal_up |= is_pedal_up(message);
-                at_rest = Spring::of(message).or(at_rest);
-                if let Some(pickup) = pickup
-                    && let Message::ControlChange {
-                        channel,
-                        number,
-                        value,
-                    } = *message
-                {
-                    let target = tracker.controller(to, channel, number);
-                    if pickup.reaches(value, target) || muted {
-                        pickup.waiting = None;
-                    } else {
-                        if let Some(target) = target
-                            && pickup.waiting.replace(target) != Some(target)
-                        {
-                            waiting.push(Waiting {
-                                input: pickup.input,
-                                target: Message::ControlChange {
-                                    channel,
-                                    number,
-                                    value: target,
-                                },
-                                value,
-                            });
-                        }
-                        return;
-                    }
-                }
-                // The flows of the other scenes only keep up with the controls.
-                if muted {
-                    return;
-                }
-                // This flow does not hold the key, or it would be released.
-                let useless = match message {
-                    Message::NoteOff { .. } => key_elsewhere,
-                    _ if is_pedal_up(message) => {
-                        pedal_elsewhere && !tracker.holds_pedal(|held| held == source)
-                    }
-                    _ => false,
-                };
-                if in_scene && useless {
-                    return;
-                }
-                // No node changes a message without a channel. A second copy
-                // from another flow would double the speed of a clock.
-                if message.channel().is_none() {
-                    if served.contains(&to) {
-                        return;
-                    }
-                    served.push(to);
-                }
-                if tracker.record(to, source, message) {
-                    send(to, message);
-                }
-            });
+            let mode = if active { Mode::Send } else { Mode::Follow };
+            let (through, mut exit) = flow.exit(mode, source, shared);
+            exit.fine = fine;
+            exit.key_elsewhere = key_elsewhere;
+            exit.pedal_elsewhere = pedal_elsewhere;
+            exit.run((through, 0), signal, place, agenda, send);
             if let Some(key) = pressed {
                 flow.exchange(key);
             }
@@ -1573,13 +1542,295 @@ impl Flows {
             {
                 flow.remember(key, false);
             }
-            // For the same reason, on another channel.
-            if pedal_up {
-                tracker.release_pedal(source, send);
+        }
+    }
+
+    /// Sends what `delay` nodes held back and is now due.
+    fn resume(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
+        while let Some(Entry { due, place, held }) = self.agenda.pop() {
+            let source = place.source;
+            let flow = &mut self.list[source.flow];
+            let active = flow.scene.is_none_or(|scene| Some(scene) == self.scene);
+            let stale = place.stale || !active;
+            let next = flow.next_delay(place.node + 1).map(|(node, time)| Place {
+                node,
+                at: due,
+                time,
+                stale,
+                ..place
+            });
+            let shared = Shared {
+                tracker: &mut self.tracker,
+                served: &mut self.served,
+                waiting: &mut self.waiting,
+            };
+            let mode = if stale { Mode::Leave } else { Mode::Send };
+            let (through, mut exit) = flow.exit(mode, source, shared);
+            exit.fine = place.fine.then_some((0, 0));
+            let signal = match held {
+                Held::Pass(signal) => signal,
+                Held::Release { velocity, switch } => {
+                    if next.is_some_and(|next| self.agenda.release(next, velocity))
+                        || exit.shared.tracker.release_key(source, velocity, send)
+                        || !switch
+                    {
+                        continue;
+                    }
+                    // It may move something else than a note.
+                    Signal::OnOff(false)
+                }
+                Held::Rest { pedal, spring } => {
+                    exit.pedal_up = pedal;
+                    exit.at_rest = spring.map(|spring| (spring, 0));
+                    exit.finish(next, &mut self.agenda, send);
+                    continue;
+                }
+            };
+            exit.run(
+                (through, place.node + 1),
+                signal,
+                next,
+                &mut self.agenda,
+                send,
+            );
+        }
+    }
+}
+
+/// What becomes of the messages that come out of a flow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Send,
+    /// The scene is not active: the flow only keeps up with the controls.
+    Follow,
+    /// They were held back when the scene changed: only notes are sent.
+    Leave,
+}
+
+/// What the flows have in common to send a message.
+struct Shared<'a> {
+    tracker: &'a mut Tracker,
+    served: &'a mut Vec<PortId>,
+    waiting: &'a mut Vec<Waiting>,
+}
+
+/// Checks what comes out of a flow before it is sent.
+struct Exit<'a> {
+    mode: Mode,
+    source: Source,
+    to: PortId,
+    ends: [Option<i16>; 2],
+    /// For what is finer than most messages: its reading and its deadband.
+    fine: Option<(u16, u16)>,
+    encoder: bool,
+    in_scene: bool,
+    /// The key or the pedal is held by another scene.
+    key_elsewhere: bool,
+    pedal_elsewhere: bool,
+    last: &'a mut Option<(u16, i16)>,
+    /// The last message of a calculation.
+    combined: Option<&'a mut Option<Message>>,
+    pickup: Option<&'a mut Pickup>,
+    /// What the control has just let go, even if no message says so.
+    pedal_up: bool,
+    at_rest: Option<(Spring, i16)>,
+    shared: Shared<'a>,
+}
+
+impl Exit<'_> {
+    /// Runs the nodes from a position, as far as `delay` if the flow has one.
+    fn run(
+        mut self,
+        (through, start): (&[Node], usize),
+        signal: Signal<'_>,
+        delay: Option<Place>,
+        agenda: &mut Agenda,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) {
+        match &signal {
+            Signal::Midi(message) => {
+                self.pedal_up = is_pedal_up(message);
+                // The pitch bend or aftertouch that is back to 0.
+                self.at_rest = Spring::of(message);
             }
-            if let Some((spring, 0)) = at_rest {
-                tracker.release_spring(spring, source, send);
+            Signal::OnOff(closed) => self.pedal_up = !closed,
+            _ => {}
+        }
+        let Some(place) = delay.filter(|_| self.mode != Mode::Follow) else {
+            pass(&through[start..], signal, &mut |signal| {
+                self.give(&signal, send)
+            });
+            return self.finish(delay, agenda, send);
+        };
+        let mut held = false;
+        pass(&through[start..place.node], signal, &mut |signal| {
+            match &signal {
+                // The clock cannot wait: another flow may bring it at once.
+                Signal::Midi(message) if message.channel().is_none() => self.give(&signal, send),
+                Signal::Midi(message) if self.is_useless(message) => {}
+                _ => {
+                    held = true;
+                    agenda.hold(place, signal.into_owned());
+                }
             }
+        });
+        // What is held will do it.
+        if !held {
+            self.finish(delay, agenda, send);
+        }
+    }
+
+    fn give(&mut self, signal: &Signal<'_>, send: &mut dyn FnMut(PortId, &Message)) {
+        // Only MIDI reaches an output: a valid configuration leaves nothing
+        // else.
+        let Signal::Midi(message) = signal else {
+            return;
+        };
+        let message = &**message;
+        if self.mode != Mode::Leave && self.is_repeated(message) {
+            return;
+        }
+        self.pedal_up |= is_pedal_up(message);
+        self.at_rest = Spring::of(message).or(self.at_rest);
+        if self.mode != Mode::Leave && self.must_wait(message) {
+            return;
+        }
+        let note = matches!(message, Message::NoteOn { .. } | Message::NoteOff { .. });
+        if self.mode == Mode::Follow
+            || self.mode == Mode::Leave && !note
+            || self.is_useless(message)
+        {
+            return;
+        }
+        // No node changes a message without a channel. A second copy from another
+        // flow would double the speed of a clock.
+        if message.channel().is_none() {
+            if self.shared.served.contains(&self.to) {
+                return;
+            }
+            self.shared.served.push(self.to);
+        }
+        if self.shared.tracker.record(self.to, self.source, message) {
+            send(self.to, message);
+        }
+    }
+
+    /// Whether a control gives the same value again, or only its noise.
+    fn is_repeated(&mut self, message: &Message) -> bool {
+        if let Some(last) = &mut self.combined {
+            if last.as_ref() == Some(message) {
+                return true;
+            }
+            **last = Some(message.clone());
+        }
+        let Some(value) = control_value(message) else {
+            return false;
+        };
+        if let Some((raw, deadband)) = self.fine {
+            if let Some((last_raw, last_value)) = *self.last {
+                let moved = raw.abs_diff(last_raw) >= deadband;
+                // The ends and the centre of a pitch bend stay reachable.
+                let centred = matches!(message, Message::PitchBend { value: 0, .. });
+                let exempt = centred || self.ends.contains(&Some(value));
+                if value == last_value || !(moved || exempt) {
+                    return true;
+                }
+            }
+            *self.last = Some((raw, value));
+        }
+        // Clicks that change nothing, such as those beyond the ends.
+        if self.encoder {
+            let known = if let Message::ControlChange {
+                channel, number, ..
+            } = *message
+            {
+                let known = self.shared.tracker.controller(self.to, channel, number);
+                known.map(i16::from)
+            } else {
+                self.last.replace((0, value)).map(|(_, value)| value)
+            };
+            return known == Some(value);
+        }
+        false
+    }
+
+    /// Whether `pickup` holds a CC back.
+    fn must_wait(&mut self, message: &Message) -> bool {
+        let Some(pickup) = &mut self.pickup else {
+            return false;
+        };
+        let Message::ControlChange {
+            channel,
+            number,
+            value,
+        } = *message
+        else {
+            return false;
+        };
+        let target = self.shared.tracker.controller(self.to, channel, number);
+        if pickup.reaches(value, target) || self.mode == Mode::Follow {
+            pickup.waiting = None;
+            return false;
+        }
+        if let Some(target) = target
+            && pickup.waiting.replace(target) != Some(target)
+            // Several may come out of a `delay` before they are reported.
+            && self.shared.waiting.len() < self.shared.waiting.capacity()
+        {
+            self.shared.waiting.push(Waiting {
+                input: pickup.input,
+                target: Message::ControlChange {
+                    channel,
+                    number,
+                    value: target,
+                },
+                value,
+            });
+        }
+        true
+    }
+
+    /// Whether another scene holds what this releases. This flow does not, or it
+    /// would be released.
+    fn is_useless(&self, message: &Message) -> bool {
+        let source = self.source;
+        self.in_scene
+            && match message {
+                Message::NoteOff { .. } => self.key_elsewhere,
+                _ if is_pedal_up(message) => {
+                    let tracker = &self.shared.tracker;
+                    self.pedal_elsewhere && !tracker.holds_pedal(|held| held == source)
+                }
+                _ => false,
+            }
+    }
+
+    /// Releases the pedal, the pitch bend or the aftertouch that the control
+    /// held elsewhere, because a setting such as the channel has changed. A
+    /// `delay` holds this back too.
+    fn finish(
+        self,
+        delay: Option<Place>,
+        agenda: &mut Agenda,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) {
+        let (tracker, source) = (self.shared.tracker, self.source);
+        let spring = self.at_rest.filter(|(_, value)| *value == 0);
+        let spring = spring.map(|(spring, _)| spring);
+        if !self.pedal_up && spring.is_none() {
+            return;
+        }
+        if let Some(place) = delay {
+            if tracker.holds(source) || agenda.is_busy(source.flow) {
+                agenda.rest(place, self.pedal_up, spring);
+            }
+            return;
+        }
+        if self.pedal_up {
+            tracker.release_pedal(source, send);
+        }
+        if let Some(spring) = spring {
+            tracker.release_spring(spring, source, send);
         }
     }
 }
@@ -1596,6 +1847,31 @@ fn control_value(message: &Message) -> Option<i16> {
         }
         Message::PitchBend { value, .. } => Some(*value),
         _ => None,
+    }
+}
+
+/// Runs a flow that combines several inputs, with their current values.
+fn calculate(through: &[Node], first: Option<Value>, give: &mut dyn FnMut(Signal<'_>)) {
+    if let Some(first) = first {
+        return pass(through, first.into(), give);
+    }
+    // The nodes before the first calculation have nothing to work on.
+    for (i, node) in through.iter().enumerate() {
+        let Node::Combine {
+            operation,
+            with,
+            bipolar,
+        } = node
+        else {
+            continue;
+        };
+        match node::combine(*operation, None, with) {
+            Some(value) => {
+                return pass(&through[i + 1..], Signal::numeric(value, *bipolar), give);
+            }
+            None if *operation == Operation::Diff => return,
+            None => {}
+        }
     }
 }
 
@@ -1622,6 +1898,7 @@ fn limited(signal: &Signal<'_>, last: Value) -> Value {
     match (last, signal) {
         (Value::Bipolar(_), Signal::Bipolar(value)) => Value::Bipolar(value.clamp(-1.0, 1.0)),
         (Value::Position(_), Signal::Position(position)) => Value::Position(*position),
+        (Value::Duration(_), Signal::Duration(duration)) => Value::Duration(*duration),
         (Value::Number(_), signal) => signal
             .number()
             .map_or(last, |value| Value::Number(value.clamp(0.0, 1.0))),

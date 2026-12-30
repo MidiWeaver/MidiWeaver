@@ -455,7 +455,7 @@ fn mistakes() {
         ),
         (
             "part = { type = \"channel\", default = 1 }\n".to_owned() + &flow("a", "", "$part"),
-            "15: a flow cannot set parameter `part`: its type must be unipolar, bipolar or selector"
+            "15: a flow cannot set parameter `part`: its type must be unipolar, bipolar, selector or duration"
                 .into(),
         ),
         (

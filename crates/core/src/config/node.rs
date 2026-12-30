@@ -1,11 +1,12 @@
 //! The nodes of a flow, as written in a patch.
 
 use std::ops::Range;
+use std::time::Duration;
 
 use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable};
-use super::params::{bank, number, signed_unit, unit};
+use super::params::{bank, duration, number, signed_unit, unit};
 use super::patch::{Port, PortType};
 use crate::value::{TypeSet, ValueType};
 
@@ -161,6 +162,15 @@ pub enum Node {
         points: Vec<f64>,
         out: Vec<f64>,
     },
+    /// Holds everything back.
+    Delay {
+        time: Duration,
+    },
+    /// The longest and the shortest are at both ends of the travel, in either
+    /// order. Neither is zero, because the progression follows their ratio.
+    ToDuration {
+        out: [Duration; 2],
+    },
 }
 
 /// The messages that a filter names. `None` when it does not give the setting.
@@ -214,6 +224,7 @@ pub enum Slot {
     Below,
     Root,
     Bank,
+    Time,
     Out(usize),
     Channels(usize),
     Ccs(usize),
@@ -237,6 +248,7 @@ impl Slot {
             ("below", None) => Self::Below,
             ("root", None) => Self::Root,
             ("bank", None) => Self::Bank,
+            ("time", None) => Self::Time,
             ("out", Some(i)) => Self::Out(i),
             ("channels", Some(i)) => Self::Channels(i),
             ("cc", Some(i)) => Self::Ccs(i),
@@ -257,6 +269,7 @@ pub enum Setting {
     Intervals(Vec<i8>),
     Semitones(i8),
     Bank(u16),
+    Duration(Duration),
 }
 
 impl Node {
@@ -345,6 +358,7 @@ impl Node {
             (Setting::Intervals(new), Slot::Intervals, Self::Scale { degrees, .. }) => {
                 *degrees = Degrees::new(new);
             }
+            (Setting::Duration(new), Slot::Time, Self::Delay { time }) => *time = *new,
             _ => debug_assert!(false, "{slot:?} does not fit"),
         }
     }
@@ -386,11 +400,16 @@ impl Node {
             | Self::Combine { .. }
             | Self::ToCc { .. }
             | Self::ToPitchBend { .. } => NUMERIC,
-            // It has no centre, so half of a bipolar value would be lost.
-            Self::ToAftertouch { .. } => TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar]),
+            // They have no centre, so half of a bipolar value would be lost.
+            Self::ToAftertouch { .. } | Self::ToDuration { .. } => {
+                TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar])
+            }
             Self::ToProgram { .. } => TypeSet::of(&[ValueType::Selector]),
             Self::ToNote { .. } => TypeSet::of(&[ValueType::OnOff]),
             Self::Chord { .. } | Self::Velocity { .. } => TypeSet::of(&[ValueType::Note]),
+            Self::Delay { .. } => NUMERIC
+                .union(TypeSet::MIDI)
+                .union(TypeSet::of(&[ValueType::Selector])),
         }
     }
 
@@ -418,7 +437,9 @@ impl Node {
             | Self::Transpose { .. }
             | Self::Split { .. }
             | Self::Velocity { .. }
-            | Self::Scale { .. } => accepted,
+            | Self::Scale { .. }
+            | Self::Delay { .. } => accepted,
+            Self::ToDuration { .. } => TypeSet::of(&[ValueType::Duration]),
             Self::Curve {
                 gives: Some(CurveType::Unipolar),
                 ..
@@ -450,7 +471,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 20] = [
+const NODES: [(&str, Read); 22] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -466,6 +487,14 @@ const NODES: [(&str, Read); 20] = [
     ("scale", |fields, _| scale(fields)),
     ("velocity", |fields, _| {
         points(fields, false).map(|(points, out)| Node::Velocity { points, out })
+    }),
+    ("delay", |fields, _| {
+        let time = fields.required("time")?;
+        let found = duration(time.get_ref());
+        if let Err(expected) = found {
+            fields.error(time.span(), format!("`time` must be {expected}"));
+        }
+        found.ok().map(|time| Node::Delay { time })
     }),
     ("range", |fields, _| {
         range(fields).map(|out| Node::Range { out })
@@ -486,6 +515,7 @@ const NODES: [(&str, Read); 20] = [
         channel(fields).map(|channel| Node::ToAftertouch { channel })
     }),
     ("to_program", |fields, _| to_program(fields)),
+    ("to_duration", |fields, _| to_duration(fields)),
 ];
 
 impl Node {
@@ -969,6 +999,24 @@ fn bank_choice(table: &toml::Table) -> Result<BankChoice, String> {
             "each of `options` must be a number from 0 to 16383 or a pair such as [63, 2]",
         )?,
     })
+}
+
+fn to_duration(fields: &mut Fields) -> Option<Node> {
+    let value = fields.required("out")?;
+    let items = value.get_ref().as_array().map(Vec::as_slice);
+    let found = match items {
+        Some([first, last]) => duration(first).and_then(|first| Ok([first, duration(last)?])),
+        _ => Err("two durations, such as [\"10ms\", \"2s\"]"),
+    };
+    let reason = match found {
+        Ok(out) if out.iter().all(|time| !time.is_zero()) => {
+            return Some(Node::ToDuration { out });
+        }
+        Ok(_) => "`out` must not contain 0: the progression follows the ratio of both ends".into(),
+        Err(expected) => format!("`out` must be {expected}"),
+    };
+    fields.error(value.span(), reason);
+    None
 }
 
 fn to_note(fields: &mut Fields) -> Option<Node> {

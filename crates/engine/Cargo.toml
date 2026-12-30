@@ -57,6 +57,8 @@ assets = [
     ["../../examples/15-midi-din/*.toml", "usr/share/doc/midiweaver/examples/15-midi-din/", "644"],
     ["../../examples/16-dynamics/*.toml", "usr/share/doc/midiweaver/examples/16-dynamics/", "644"],
     ["../../examples/16-dynamics/patches/*.toml", "usr/share/doc/midiweaver/examples/16-dynamics/patches/", "644"],
+    ["../../examples/17-echo/*.toml", "usr/share/doc/midiweaver/examples/17-echo/", "644"],
+    ["../../examples/17-echo/patches/*.toml", "usr/share/doc/midiweaver/examples/17-echo/patches/", "644"],
     ["../../examples/latency/*.toml", "usr/share/doc/midiweaver/examples/latency/", "644"],
 ]
 

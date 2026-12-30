@@ -1,0 +1,49 @@
+# Each note comes back softer, for as long as it was held.
+config = "examples/17-echo"
+events = [
+  # Until the knob moves: 300 ms.
+  { at = "0ms", from = "keyboard", note_on = [1, 60, 100] },
+  { at = "100ms", from = "keyboard", note_off = [1, 60, 0] },
+  # The echo of this one starts while it is held: it stops with the echo.
+  { at = "1000ms", from = "keyboard", note_on = [1, 62, 127] },
+  { at = "1500ms", from = "keyboard", note_off = [1, 62, 0] },
+  # The pedal and the clock have no echo.
+  { at = "2000ms", from = "keyboard", cc = [1, 64, 127] },
+  { at = "2001ms", from = "keyboard", realtime = "clock" },
+  { at = "2002ms", from = "keyboard", cc = [1, 64, 0] },
+  # The knob at its lowest while a note waits: it keeps its own delay.
+  { at = "3000ms", from = "keyboard", note_on = [1, 64, 100] },
+  { at = "3010ms", from = "controller", cc = [1, 16, 0] },
+  { at = "3020ms", from = "keyboard", note_on = [1, 65, 100] },
+  { at = "3030ms", from = "keyboard", note_off = [1, 65, 0] },
+  { at = "3040ms", from = "keyboard", note_off = [1, 64, 0] },
+  # At its highest: 1 s.
+  { at = "4000ms", from = "controller", cc = [1, 16, 127] },
+  { at = "4001ms", from = "keyboard", note_on = [1, 67, 100] },
+  { at = "4002ms", from = "keyboard", note_off = [1, 67, 0] },
+]
+expect = [
+  { at = "0ms", to = "synth", note_on = [1, 60, 100] },
+  { at = "100ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "300ms", to = "synth", note_on = [1, 60, 60] },
+  { at = "400ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "1000ms", to = "synth", note_on = [1, 62, 127] },
+  { at = "1300ms", to = "synth", note_on = [1, 62, 76] },
+  { at = "1800ms", to = "synth", note_off = [1, 62, 0] },
+  { at = "1800ms", to = "synth", note_off = [1, 62, 0] },
+  { at = "2000ms", to = "synth", cc = [1, 64, 127] },
+  { at = "2001ms", to = "synth", realtime = "clock" },
+  { at = "2002ms", to = "synth", cc = [1, 64, 0] },
+  { at = "3000ms", to = "synth", note_on = [1, 64, 100] },
+  { at = "3020ms", to = "synth", note_on = [1, 65, 100] },
+  { at = "3030ms", to = "synth", note_off = [1, 65, 0] },
+  { at = "3040ms", to = "synth", note_off = [1, 64, 0] },
+  { at = "3070ms", to = "synth", note_on = [1, 65, 60] },
+  { at = "3080ms", to = "synth", note_off = [1, 65, 0] },
+  { at = "3300ms", to = "synth", note_on = [1, 64, 60] },
+  { at = "3340ms", to = "synth", note_off = [1, 64, 0] },
+  { at = "4001ms", to = "synth", note_on = [1, 67, 100] },
+  { at = "4002ms", to = "synth", note_off = [1, 67, 0] },
+  { at = "5001ms", to = "synth", note_on = [1, 67, 60] },
+  { at = "5002ms", to = "synth", note_off = [1, 67, 0] },
+]

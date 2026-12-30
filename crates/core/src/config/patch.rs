@@ -64,7 +64,7 @@ impl PortType {
     }
 
     /// The types that a flow may give to a parameter of this type.
-    fn receives(self) -> TypeSet {
+    pub fn receives(self) -> TypeSet {
         Self::ALL
             .into_iter()
             .filter(|source| self.accepts(*source))
@@ -318,6 +318,7 @@ impl Patch {
             }
         };
 
+        let mut delayed = false;
         for raw in &flow.through {
             let mut raw = raw.clone();
             let span = raw.span();
@@ -348,6 +349,19 @@ impl Patch {
                 problems.warn(span.clone(), reason);
             }
             used_inputs.extend(node.with().map(str::to_owned));
+            let reason = match (&node, flow.target()) {
+                (Node::Delay { .. }, Target::Param(_)) => {
+                    Some("cannot be used in a flow that sets a parameter")
+                }
+                (node, _) if delayed && node.with().next().is_some() => {
+                    Some("must come before `delay`, because it reads other inputs")
+                }
+                _ => None,
+            };
+            if let Some(reason) = reason {
+                problems.add(span.clone(), format!("node `{name}` {reason}"));
+            }
+            delayed |= matches!(node, Node::Delay { .. });
             if let Err(reason) = node.connect(types.unwrap_or_default(), |name| self.input(name)) {
                 problems.add(span, format!("node `{name}`: {reason}"));
                 types = None;
@@ -397,9 +411,9 @@ impl Patch {
             .params
             .get(name)
             .ok_or_else(|| format!("unknown parameter `${name}`"))?;
-        let kind = param.follows().ok_or_else(|| {
+        let receives = param.receives().ok_or_else(|| {
             format!(
-                "a flow cannot set parameter `{name}`: its type must be unipolar, bipolar or selector"
+                "a flow cannot set parameter `{name}`: its type must be unipolar, bipolar, selector or duration"
             )
         })?;
         let from = flow.from.get_ref();
@@ -411,7 +425,7 @@ impl Patch {
                 "parameter `{name}` has {own} options, but input `{from}` has {given} positions"
             ));
         }
-        Ok(kind.receives())
+        Ok(receives)
     }
 
     fn input(&self, name: &str) -> Option<Port> {

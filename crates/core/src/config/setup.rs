@@ -920,7 +920,8 @@ fn values(
             continue;
         };
         let owner = format!("parameter `{}` of patch `{name}`", key.get_ref());
-        // No parameter has text as its value, so this is the name of a control.
+        // A parameter that can follow a control never has text as its value, so
+        // this is the name of one.
         if let Some(control) = value.get_ref().as_str()
             && let Some(kind) = param.follows()
         {
@@ -938,7 +939,13 @@ fn values(
         if let Err(expected) = param.check(value.get_ref()) {
             let control = match param.follows() {
                 Some(_) => ", or the name of a control",
-                None if value.get_ref().is_str() => ": it cannot follow a control",
+                None if value
+                    .get_ref()
+                    .as_str()
+                    .is_some_and(|text| !matches!(find_input(sources, text), Found::Unknown)) =>
+                {
+                    ": it cannot follow a control"
+                }
                 None => "",
             };
             problems.add(value.span(), format!("{owner} must be {expected}{control}"));

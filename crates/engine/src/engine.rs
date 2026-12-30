@@ -47,6 +47,8 @@ pub enum Log {
     Silent(PortId),
     /// The active scene changed.
     Scene(usize),
+    /// Too many notes wait in `delay` nodes.
+    Full,
 }
 
 struct Output {
@@ -98,12 +100,26 @@ impl Engine {
         self.router.next_deadline()
     }
 
-    /// Reports the switches that changed while they were being debounced.
+    /// Moves the time to `now`: sends what was held back until then, and reports
+    /// the switches that changed while they were being debounced.
     pub fn poll(&mut self, now: Duration) {
         let (router, send) = self.split();
         let before = router.scene();
         router.poll(now, send);
-        self.report_scene(before);
+        self.report(before);
+    }
+
+    /// What happened during an event.
+    fn report(&mut self, scene: Option<usize>) {
+        for waiting in self.router.take_waiting() {
+            if self.log_events {
+                let _ = self.log.try_send(Log::Waiting(waiting));
+            }
+        }
+        if self.router.take_full() {
+            let _ = self.log.try_send(Log::Full);
+        }
+        self.report_scene(scene);
     }
 
     fn report_scene(&self, before: Option<usize>) {
@@ -155,6 +171,7 @@ impl Engine {
     /// Handles an event at time `now`. Returns `false` once the engine has to
     /// stop.
     pub fn handle(&mut self, event: Event, now: Duration) -> bool {
+        self.poll(now);
         match event {
             Event::OutputConnected(id, sink) => {
                 self.outputs[id.index()] = Output {
@@ -185,12 +202,7 @@ impl Engine {
         }
         let before = self.router.scene();
         let running = self.route(event, now);
-        if self.log_events {
-            for waiting in self.router.take_waiting() {
-                let _ = self.log.try_send(Log::Waiting(waiting));
-            }
-        }
-        self.report_scene(before);
+        self.report(before);
         running
     }
 
@@ -250,6 +262,44 @@ mod tests {
             ]
         );
         assert!(logged.try_recv().is_err());
+    }
+
+    #[test]
+    fn what_is_due_goes_out_before_the_next_event() {
+        let ms = Duration::from_millis;
+        let router = Router::new(&config("17-echo"));
+        let input = router.input("keyboard").unwrap();
+        let output = router.output("synth").unwrap();
+        let (log, _logged) = sync_channel(64);
+        let mut engine = Engine::new(router, 1, log, false);
+        let sink = FakeSink::default();
+        engine.handle(Event::OutputConnected(output, Box::new(sink.clone())), NOW);
+
+        let note = |note| Event::Midi(input, Message::parse(&[0x90, note, 127]).unwrap());
+        engine.handle(note(60), ms(10));
+        assert_eq!(engine.next_deadline(), Some(ms(310)));
+        engine.poll(ms(309));
+        assert_eq!(sink.take(), [[0x90, 60, 127]]);
+        // The thread wakes up a little late, with another event in the queue.
+        engine.handle(note(62), ms(311));
+        assert_eq!(sink.take(), [[0x90, 60, 76], [0x90, 62, 127]]);
+        assert!(!engine.handle(Event::Stop, ms(320)));
+        assert_eq!(engine.next_deadline(), None);
+    }
+
+    #[test]
+    fn notes_that_a_delay_ignores_are_reported_once() {
+        let router = Router::new(&config("17-echo"));
+        let input = router.input("keyboard").unwrap();
+        let (log, logged) = sync_channel(64);
+        let mut engine = Engine::new(router, 1, log, false);
+        for note in (0..128).cycle().take(2000) {
+            for status in [0x90, 0x80] {
+                let message = Message::parse(&[status, note, 100]).unwrap();
+                engine.handle(Event::Midi(input, message), NOW);
+            }
+        }
+        assert_eq!(logged.try_iter().collect::<Vec<_>>(), [Log::Full]);
     }
 
     #[test]
