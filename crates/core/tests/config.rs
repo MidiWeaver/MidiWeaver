@@ -173,7 +173,7 @@ fn hardware_mistakes() {
         (
             "\"adc\"",
             "\"pot\"",
-            "5: input `pot`: unknown type `pot` (expected midi, adc, switch, encoder, cc, note, pitchbend, aftertouch or program)",
+            "5: input `pot`: unknown type `pot` (expected midi, midi_din, adc, switch, encoder, cc, note, pitchbend, aftertouch or program)",
         ),
         (
             "channel = 7",
@@ -471,6 +471,37 @@ fn din_outputs() {
 }
 
 #[test]
+fn din_inputs() {
+    let hardware = |more: &str| {
+        format!(
+            "{HARDWARE}[outputs.din]\ntype = \"midi_din\"\n[inputs.din]\ntype = \"midi_din\"\n\
+             [inputs.knob]\ntype = \"cc\"\nsource = \"din\"\nchannel = 1\ncc = 74\n{more}"
+        )
+    };
+    // The output has the same port.
+    let config = config::load(&write("din_input", &hardware(""), ROUTE, "")).unwrap();
+    let port = Input::Din {
+        port: "ttyAMA0".into(),
+    };
+    assert_eq!(config.hardware.inputs["din"], port);
+
+    let cases = [
+        (
+            "[inputs.other]\ntype = \"midi_din\"\n",
+            "28: input `other`: port `ttyAMA0` is already used by another input",
+        ),
+        (
+            "[inputs.other]\ntype = \"switch\"\npin = \"GPIO15\"\n",
+            "29: input `other`: `pin`: GPIO15 is already used by the serial port",
+        ),
+    ];
+    for (i, (more, expected)) in cases.into_iter().enumerate() {
+        let found = errors(&format!("din_input_{i}"), &hardware(more), ROUTE, "");
+        assert_eq!(found, [format!("hardware.toml:{expected}")]);
+    }
+}
+
+#[test]
 fn interrupt_belongs_to_one_chip() {
     for (address, interrupt, expected) in [
         ("0x20", "GPIO17", ""),
@@ -608,7 +639,7 @@ fn wiring_mistakes() {
         ),
         (
             switch("pin = \"GPIO15\""),
-            "`pin`: GPIO15 is already used by the MIDI DIN output".into(),
+            "`pin`: GPIO15 is already used by the serial port".into(),
         ),
         (
             switch("chip = \"mcp23017\"\nbus = \"i2c-1\"\npin = \"GPB6\"\ninterrupt = \"GPIO17\""),

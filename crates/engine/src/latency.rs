@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use midiweaver_io::midi::{Alsa, Backend, Port};
+use midiweaver_io::midi::{Alsa, Backend, Port, Received};
 
 use crate::devices::find;
 
@@ -19,8 +19,9 @@ pub fn latency(send_to: &str, receive_from: &str) -> ExitCode {
     let times = Alsa::new()
         .map_err(|error| error.to_string())
         .and_then(|mut alsa| {
-            let to = find(&alsa.outputs(), send_to)?;
-            let from = find(&alsa.inputs(), receive_from)?;
+            let (outputs, inputs) = (alsa.outputs(), alsa.inputs());
+            let to = find(&mut alsa, &outputs, send_to)?;
+            let from = find(&mut alsa, &inputs, receive_from)?;
             println!("sending to `{}`, receiving from `{}`", to.name, from.name);
             measure(&mut alsa, &to, &from, PROBES, INTERVAL, TIMEOUT)
         });
@@ -52,8 +53,10 @@ fn measure(
     let (arrivals, arrived) = mpsc::channel();
     let _input = backend.open_input(
         from,
-        Box::new(move |bytes| {
-            let _ = arrivals.send((Instant::now(), bytes.to_vec()));
+        Box::new(move |received| {
+            if let Received::Message(bytes) = received {
+                let _ = arrivals.send((Instant::now(), bytes.to_vec()));
+            }
         }),
     )?;
     let mut output = backend.open_output(to)?;
@@ -125,8 +128,8 @@ mod tests {
                 let mut wire = self.0.lock().unwrap();
                 let receive = wire.as_mut().ok_or("no input")?;
                 // Something else on the port is not taken for the probe.
-                receive(&[0xF8]);
-                receive(bytes);
+                receive(Received::Message(&[0xF8]));
+                receive(Received::Message(bytes));
             }
             Ok(())
         }
@@ -152,10 +155,6 @@ mod tests {
 
         fn serial(&mut self, _: &str) -> Option<Port> {
             None
-        }
-
-        fn open_serial(&mut self, port: &Port) -> Result<Box<dyn Sink>, String> {
-            self.open_output(port)
         }
     }
 

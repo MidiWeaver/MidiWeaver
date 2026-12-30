@@ -17,6 +17,8 @@ rustix.workspace = true
 spidev.workspace = true
 
 [dev-dependencies]
+midiweaver-core.workspace = true
+proptest.workspace = true
 rustix = { workspace = true, features = ["pty"] }
 
 [lints]

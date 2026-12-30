@@ -263,7 +263,7 @@ impl Router {
             .iter()
             .map(|(name, input)| {
                 let kind = match input {
-                    Input::Midi { .. } => Kind::Midi,
+                    Input::Midi { .. } | Input::Din { .. } => Kind::Midi,
                     Input::Control { .. } => Kind::Control,
                     Input::Adc { deadband, .. } => Kind::Adc {
                         deadband: *deadband,

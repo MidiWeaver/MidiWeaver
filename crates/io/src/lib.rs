@@ -5,4 +5,5 @@ pub mod gpio;
 pub mod midi;
 pub mod serial;
 pub mod spi;
+mod stream;
 pub mod usb;

@@ -26,6 +26,11 @@ pub enum Input {
         device: String,
         usb: UsbKeys,
     },
+    /// A DIN socket wired to a serial port of the Pi.
+    Din {
+        /// Such as `ttyAMA0`. An output can use the same one.
+        port: String,
+    },
     Adc {
         bus: SpiBus,
         channel: u8,
@@ -211,7 +216,7 @@ impl Input {
     #[must_use]
     pub const fn produces(&self) -> TypeSet {
         match self {
-            Self::Midi { .. } => TypeSet::MIDI,
+            Self::Midi { .. } | Self::Din { .. } => TypeSet::MIDI,
             Self::Adc {
                 selector: false, ..
             } => Reads::Unipolar.produces(),
@@ -341,7 +346,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
     // Once every input is known, since a source may come later in the file.
     for (owner, source) in sources {
         let reason = match inputs.get(source.get_ref()) {
-            Some(Some(Input::Midi { .. }) | None) => continue,
+            Some(Some(Input::Midi { .. } | Input::Din { .. }) | None) => continue,
             Some(Some(_)) => "is not a MIDI input",
             None => "is not an input",
         };
@@ -350,7 +355,6 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
     }
 
     let mut outputs = BTreeMap::new();
-    let mut serial_ports = Vec::new();
     let mut raw_outputs: Vec<_> = raw.outputs.into_iter().collect();
     raw_outputs.sort_by_key(|(name, _)| name.span().start);
     for (name, table) in raw_outputs {
@@ -360,13 +364,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
             format!("output `{}`", name.get_ref()),
             problems,
         );
-        outputs.insert(name.into_inner(), output(fields, &mut serial_ports));
-    }
-    if serial_ports
-        .iter()
-        .any(|port| HEADER_PORTS.contains(&port.as_str()))
-    {
-        wires.buses.push((vec![14, 15], "the MIDI DIN output"));
+        outputs.insert(name.into_inner(), output(fields, &mut wires));
     }
     wires.check(problems);
 
@@ -402,6 +400,7 @@ fn input(
     let kind = fields.string("type", value)?;
     let input = match kind.get_ref().as_str() {
         "midi" => port(&mut fields).map(|(device, usb)| Input::Midi { device, usb }),
+        "midi_din" => din(&mut fields, kind.span(), "input", wires).map(|port| Input::Din { port }),
         "adc" => adc(&mut fields, wires),
         "switch" => switch(&mut fields, wires),
         "encoder" => encoder(&mut fields, wires),
@@ -427,7 +426,7 @@ fn input(
         ),
         other => {
             let reason = format!(
-                "unknown type `{other}` (expected midi, adc, switch, encoder, cc, note, pitchbend, aftertouch or program)"
+                "unknown type `{other}` (expected midi, midi_din, adc, switch, encoder, cc, note, pitchbend, aftertouch or program)"
             );
             fields.error(kind.span(), reason);
             return None;
@@ -437,13 +436,14 @@ fn input(
     input
 }
 
-/// `serial_ports` holds those already used.
-fn output(mut fields: Fields, serial_ports: &mut Vec<String>) -> Option<Output> {
+fn output(mut fields: Fields, wires: &mut Wires) -> Option<Output> {
     let value = fields.required("type");
     let kind = fields.string("type", value)?;
     let output = match kind.get_ref().as_str() {
         "midi" => port(&mut fields).map(|(device, usb)| Output::Midi { device, usb }),
-        "midi_din" => din(&mut fields, kind.span(), serial_ports),
+        "midi_din" => {
+            din(&mut fields, kind.span(), "output", wires).map(|port| Output::Din { port })
+        }
         other => {
             let reason = format!("unknown type `{other}` (expected midi or midi_din)");
             fields.error(kind.span(), reason);
@@ -454,7 +454,13 @@ fn output(mut fields: Fields, serial_ports: &mut Vec<String>) -> Option<Output> 
     output
 }
 
-fn din(fields: &mut Fields, kind: Range<usize>, serial_ports: &mut Vec<String>) -> Option<Output> {
+/// The serial port of a DIN input or output, which is its `direction`.
+fn din(
+    fields: &mut Fields,
+    kind: Range<usize>,
+    direction: &'static str,
+    wires: &mut Wires,
+) -> Option<String> {
     let span = fields.span_of("port").unwrap_or(kind);
     let port = optional(fields, "port", "like \"ttyAMA0\"", |text| {
         let name = text.strip_prefix("tty")?;
@@ -463,13 +469,17 @@ fn din(fields: &mut Fields, kind: Range<usize>, serial_ports: &mut Vec<String>) 
         valid.then(|| text.to_owned())
     })?;
     let port = port.unwrap_or_else(|| "ttyAMA0".into());
-    if serial_ports.contains(&port) {
-        let reason = format!("port `{port}` is already used by another output");
+    if HEADER_PORTS.contains(&port.as_str()) {
+        wires.buses.push((vec![14, 15], "the serial port"));
+    }
+    let used = (direction, port.clone());
+    if wires.serial_ports.contains(&used) {
+        let reason = format!("port `{port}` is already used by another {direction}");
         fields.error(span, reason);
         return None;
     }
-    serial_ports.push(port.clone());
-    Some(Output::Din { port })
+    wires.serial_ports.push(used);
+    Some(port)
 }
 
 /// `device` and the optional USB keys.
@@ -890,6 +900,8 @@ fn spi_pins(bus: SpiBus) -> Vec<u8> {
 struct Wires {
     expanders: Vec<Expander>,
     pins: Vec<Wire>,
+    /// With the direction: an input and an output can share one.
+    serial_ports: Vec<(&'static str, String)>,
     /// The GPIOs that the buses and the serial port take.
     buses: Vec<(Vec<u8>, &'static str)>,
 }

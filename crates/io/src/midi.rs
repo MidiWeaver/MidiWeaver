@@ -4,8 +4,11 @@
 //! devices.
 
 use std::any::Any;
+use std::collections::BTreeMap;
 use std::fmt;
+use std::fs::File;
 use std::path::Path;
+use std::sync::{Arc, Weak};
 
 use alsa::seq::Seq;
 use midir::{MidiIO, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
@@ -14,6 +17,7 @@ use crate::serial;
 use crate::usb::{self, Usb};
 
 const CLIENT: &str = "midiweaver";
+const DEV: &str = "/dev/";
 
 /// A port present now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,31 +39,38 @@ pub trait Sink: Send {
     fn send(&mut self, bytes: &[u8]) -> Result<(), String>;
 }
 
-/// Called with each complete message that an input receives.
-pub type Receiver = Box<dyn FnMut(&[u8]) + Send>;
+/// What an input receives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Received<'a> {
+    /// One complete message.
+    Message(&'a [u8]),
+    /// The device is gone, although its port is still there: it no longer sends
+    /// the Active Sensing that it did.
+    Silence,
+}
+
+/// Called with each thing that an input receives.
+pub type Receiver = Box<dyn FnMut(Received<'_>) + Send>;
 
 pub trait Backend {
     fn inputs(&mut self) -> Vec<Port>;
     fn outputs(&mut self) -> Vec<Port>;
 
-    /// The port stays open until the returned value is dropped.
+    /// Opens a port of [`Self::inputs`] or [`Self::serial`]. It stays open until
+    /// the returned value is dropped.
     ///
     /// # Errors
     /// Fails if the port cannot be opened.
     fn open_input(&mut self, port: &Port, receive: Receiver) -> Result<Box<dyn Any>, String>;
 
+    /// Opens a port of [`Self::outputs`] or [`Self::serial`].
+    ///
     /// # Errors
     /// Fails if the port cannot be opened.
     fn open_output(&mut self, port: &Port) -> Result<Box<dyn Sink>, String>;
 
     /// The serial port with this name, such as `ttyAMA0`, if it exists.
     fn serial(&mut self, name: &str) -> Option<Port>;
-
-    /// Opens a port given by [`Self::serial`], to send MIDI.
-    ///
-    /// # Errors
-    /// Fails if the port cannot be opened.
-    fn open_serial(&mut self, port: &Port) -> Result<Box<dyn Sink>, String>;
 }
 
 #[derive(Debug)]
@@ -83,6 +94,8 @@ pub struct Alsa {
     seq: Seq,
     input: MidiInput,
     output: MidiOutput,
+    /// The serial ports in use, by path.
+    serial: BTreeMap<String, Weak<File>>,
 }
 
 impl Alsa {
@@ -94,7 +107,18 @@ impl Alsa {
             input: MidiInput::new(CLIENT).map_err(|error| unavailable(&error))?,
             output: MidiOutput::new(CLIENT).map_err(|error| unavailable(&error))?,
             seq: Seq::open(None, None, false).map_err(|error| unavailable(&error))?,
+            serial: BTreeMap::new(),
         })
+    }
+
+    /// The input and the output of a serial port share it.
+    fn share(&mut self, path: &str) -> Result<Arc<File>, String> {
+        if let Some(port) = self.serial.get(path).and_then(Weak::upgrade) {
+            return Ok(port);
+        }
+        let port = serial::open(Path::new(path))?;
+        self.serial.insert(path.into(), Arc::downgrade(&port));
+        Ok(port)
     }
 }
 
@@ -108,15 +132,26 @@ impl Backend for Alsa {
     }
 
     fn open_input(&mut self, port: &Port, mut receive: Receiver) -> Result<Box<dyn Any>, String> {
+        if is_serial(port) {
+            return Ok(Box::new(serial::input(self.share(&port.id)?, receive)));
+        }
         let input = MidiInput::new(CLIENT).map_err(|error| error.to_string())?;
         let found = find(&input, port)?;
         let connection: MidiInputConnection<()> = input
-            .connect(&found, "in", move |_, bytes, ()| receive(bytes), ())
+            .connect(
+                &found,
+                "in",
+                move |_, bytes, ()| receive(Received::Message(bytes)),
+                (),
+            )
             .map_err(|error| error.to_string())?;
         Ok(Box::new(connection))
     }
 
     fn open_output(&mut self, port: &Port) -> Result<Box<dyn Sink>, String> {
+        if is_serial(port) {
+            return Ok(Box::new(serial::output(self.share(&port.id)?)));
+        }
         let output = MidiOutput::new(CLIENT).map_err(|error| error.to_string())?;
         let found = find(&output, port)?;
         let connection = output
@@ -126,17 +161,18 @@ impl Backend for Alsa {
     }
 
     fn serial(&mut self, name: &str) -> Option<Port> {
-        let path = format!("/dev/{name}");
+        let path = format!("{DEV}{name}");
         Path::new(&path).exists().then(|| Port {
             id: path.clone(),
             name: path,
             usb: None,
         })
     }
+}
 
-    fn open_serial(&mut self, port: &Port) -> Result<Box<dyn Sink>, String> {
-        Ok(Box::new(serial::open(Path::new(&port.id))?))
-    }
+/// The other ports have the address of an ALSA client.
+fn is_serial(port: &Port) -> bool {
+    port.id.starts_with(DEV)
 }
 
 struct AlsaSink(MidiOutputConnection);
