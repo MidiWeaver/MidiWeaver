@@ -11,13 +11,15 @@ flowchart LR
   pots[Potentiometers] --> queue
   contacts[Switches and encoders] --> queue
   queue[/Queue/] --> prepare[Prepare]
+  flows -- delay --> agenda[/Agenda/]
+  agenda -- when due --> flows
   prepare --> scene[Choose the scene]
   scene --> flows[Run the flows]
   flows --> check[Check what comes out]
   check --> out[Send]
 ```
 
-Everything after the queue is done by a single thread, the *engine*. It takes one event, finishes with it, then takes the next. Two events never mix, and the same events at the same times always give the same result.
+Everything after the queue is done by a single thread, the *engine*. It takes one event, finishes with it, then takes the next. Before each event, it finishes what the [agenda](#time) holds for an earlier time. Two events never mix, and the same events at the same times always give the same result.
 
 ## 1. Receive
 Each source waits for its device on its own, and adds what it receives to the same queue:
@@ -46,8 +48,8 @@ Routes disappear when the files are read: each becomes a list of flows, one per 
 
 1. **Settings.** If the event moves a control that a parameter follows, or changes a parameter that [another flow sets](#flows-that-set-a-parameter), the nodes take the new value. Nothing is sent.
 2. **Entry.** If the flow does not read this device or this control, it is finished. Otherwise it gets its own copy of the event, converted into the [type](concepts.md#types) that it reads: CC 74 = 127 becomes 1.0.
-3. **Release.** When a key goes up, the notes that it started are released directly, as they were played. They do not go through the nodes, whose settings may have changed since.
-4. **Nodes.** The event goes through the nodes in the order of `through`. Each may let it pass, change it, drop it, or give several. A result goes all the way to the output before the next one starts.
+3. **Release.** When a key goes up, the notes that it started are released directly, as they were played, or after the same delay if the flow has one. They do not go through the nodes, whose settings may have changed since.
+4. **Nodes.** The event goes through the nodes in the order of `through`. Each may let it pass, change it, drop it, or give several. A result goes all the way to the output before the next one starts. A [`delay`](nodes/delay.md) interrupts the way: the event goes to the [agenda](#time).
 
 The flows of the other scenes also do steps 1 and 2 for their controls, without sending. They are then up to date when their scene comes back. Encoders are the exception: they only move what is active.
 
@@ -92,7 +94,40 @@ The example `05-live` plays chords, and a knob selects the kind of chord:
 Note 64, the major third of the first chord, is released although the knob now says minor. `midiweaver run <folder> --log-events` shows this for your own configuration: `in` is step 1, `out` is step 6.
 
 ## Time
-The engine sleeps until an event arrives. It wakes up by itself in one case only: the end of a `debounce_ms`, to check whether the switch has changed meanwhile. Everything else is the immediate result of an event.
+The engine sleeps until an event arrives. It wakes up by itself in two cases:
+
+- the end of a `debounce_ms`, to check whether the switch has changed meanwhile;
+- the time of an event held by a [`delay`](nodes/delay.md).
+
+Everything else is the immediate result of an event.
+
+### The agenda
+When an event reaches a `delay`, the engine writes it in its agenda, with the time to resume it, and goes on. It does not wait there: other events pass meanwhile. At that time, the event leaves the agenda, goes through the nodes that are left with their settings of the moment, then through [step 5](#5-check-what-comes-out).
+
+```mermaid
+sequenceDiagram
+  participant K as Keyboard
+  participant E as Engine
+  participant A as Agenda
+  participant S as Synthesizer
+  K->>E: key 60 down, at 0 ms
+  E->>S: note 60 on (flow without delay)
+  E->>A: note 60 on, for 300 ms
+  K->>E: key 60 up, at 100 ms
+  E->>A: release of key 60, for 400 ms
+  A->>E: 300 ms
+  E->>S: note 60 on, softer
+  A->>E: 400 ms
+  E->>S: note 60 off
+```
+
+- **Order.** What is due goes out before the next event of the queue. Two events due at the same time go out in the order they came.
+- **Keys.** The agenda remembers the delay that each key was pressed with, and applies it to its release. Changing the time therefore changes no note already played. If a key is pressed again before its first note comes out, each press has its own release.
+- **Values.** A CC, a pitch bend, a pedal or a number never comes out before the previous one of the same `delay`.
+- **Late wake-ups do not add up.** With several `delay` in a flow, each counts from the time planned by the one before, not from the time it really ran.
+- **Scenes.** When the scene changes, what waits for the old one is marked as out of date. Only its notes go on, and what returns to 0. The mark stays if the old scene comes back, so an old value never replaces a setting of `send`.
+- **Panic and unplugged devices** remove what they concern.
+- **Size.** The agenda has room for 1024 events, reserved at startup. The room for the release of a note is taken when the note comes in, so a release always fits.
 
 In the core, time is always given by the caller. The tests use a simulated clock, so they are exact and do not wait.
 
@@ -109,5 +144,5 @@ The engine does nothing that could make a note wait: it does not read or write f
 |---|---|
 | Receive | `crates/io`, then `devices.rs`, `pots.rs` and `contacts.rs` in `crates/engine` |
 | The queue and its loop | `crates/engine/src/run.rs` |
-| Prepare to check | `crates/core/src/router.rs`; nodes in `node.rs`, held notes in `notes.rs` |
+| Prepare to check | `crates/core/src/router.rs`; nodes in `node.rs`, held notes in `notes.rs`, agenda in `agenda.rs` |
 | Send | `crates/engine/src/engine.rs` |

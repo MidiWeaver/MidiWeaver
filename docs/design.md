@@ -52,8 +52,8 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
 2. **DIN input**, with its schematic and guide. Done.
 3. **Time.**
    - Flows that end in a parameter, so that a control goes through nodes before it changes a setting. Done.
-   - Durations and tempo, which have no natural maximum and so do not fit in 0..1. To be settled with the first node that needs one.
-   - Clock (internal and external), then the nodes delay, arpeggiator, envelope and lfo.
+   - Durations, which have no natural maximum and so do not fit in 0..1, with the nodes `to_duration` and `delay`. Done.
+   - Tempo and clock (internal and external), which bring durations written as note values, then the nodes arpeggiator, envelope and lfo.
    - Intermediate points: naming a point in a patch so that several flows share the nodes before it. Copying those nodes gives the same result today. It will not with nodes that have memory or randomness, and the engine will then need to run them only once. Existing patches will stay valid.
 4. **Web UI.**
    - Scene tabs, block flows, CodeMirror editor, live monitor, MIDI learn, validation and rollback. Reachable from an existing network or the Pi's own Wi-Fi.

@@ -139,8 +139,11 @@ Every value has a type, which says what it means. A connection is accepted only 
 | `bipolar` | -1.0..1.0, with a neutral position | a pan knob |
 | `on_off` | two states | a switch, a button, a pedal |
 | `selector` | one position out of several, counted from 0 | a knob declared as a selector |
+| `duration` | a length of time, such as 300 ms or 4 Hz | a knob, through [`to_duration`](nodes/to_duration.md) |
 
 `unipolar` and `bipolar` are the two **numeric** types: they say how much. A `unipolar` starts from nothing, like a volume; a `bipolar` goes both ways from a neutral position, like a pan or a pitch wheel.
+
+A **`duration`** has no natural maximum, so it is not a number from 0 to 1. It never leaves a patch: it only sets [parameters](reference/patch-toml.md#durations), such as the time of a [`delay`](nodes/delay.md).
 
 There is one automatic conversion: an `on_off` connected to a `unipolar` gives 0 or 1. A `unipolar` never becomes a `selector` by itself: declare the knob with `as = "selector"`. In a patch, the [`curve`](nodes/curve.md) node turns a `unipolar` into a `bipolar`, or the reverse.
 

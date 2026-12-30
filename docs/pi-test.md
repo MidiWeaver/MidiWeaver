@@ -43,6 +43,7 @@ Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
 | `14-wired-encoder` | follow [Check](hardware/encoders.md#check); then turn slowly, turn as fast as you can, and press the button | CC 74 starts at 38, goes the right way and stops at 0 and 127; one note on channel 10 per press |
 | `15-midi-din` | with both sockets wired, play a DIN keyboard into the Pi | the synth reacts as if wired directly |
 | `16-dynamics` | turn the knob to its end, then play softly and hard | all the notes have the same velocity; with the knob at 0, they follow your touch |
+| `17-echo` | play short and long notes, then turn the knob while you play; stop with Ctrl-C during an echo | each note comes back softer and as long as it was held, sooner or later with the knob; nothing stays stuck, even after Ctrl-C |
 
 ### Pots and switches
 With `02-gpio`, check the two default filters. First stop `run` and use [`midiweaver monitor`](reference/commands.md#monitor) on the folder: press the switch 50 times, leave the pot still for the last 5 seconds, then press Ctrl-C. Report its last lines. Then, with `run`:
