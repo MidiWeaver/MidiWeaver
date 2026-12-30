@@ -2,13 +2,14 @@
 //!
 //! While the clock plays, cycles whose length is a note value are counted from
 //! Start. Otherwise, they are counted from the moment when it began, and go on
-//! from where they are when their length changes.
+//! from where they are when their length changes. Keys always begin a new one.
 
 use std::f64::consts::TAU;
 use std::time::Duration;
 
 use crate::arpeggiator::draw;
 use crate::config::{Oscillation, Shape};
+use crate::keys::Keys;
 use crate::motion::STEP;
 use crate::tempo::{TICKS, Tempo};
 use crate::value::Time;
@@ -21,12 +22,17 @@ const SAME: f64 = 1e-7;
 pub(crate) struct Lfo {
     /// Makes its random values different from those of the others.
     seed: u64,
-    /// Whether its scene is active.
-    awake: bool,
-    /// How many cycles have gone by.
+    /// Whether keys start it. Otherwise, it runs as long as its scene is active.
+    by_keys: bool,
+    running: bool,
+    /// How many cycles have gone by since it began.
     cycles: f64,
-    /// When this was. `None` before the first value.
+    /// How many there were before: each key has its own random values.
+    before: f64,
+    /// When `cycles` was counted. `None` before the first value.
     last: Option<Duration>,
+    /// The keys are up: the place where it stops, which is the end of a cycle.
+    end: Option<f64>,
     /// When the next value comes.
     pub next: Duration,
     /// The last value given.
@@ -34,38 +40,83 @@ pub(crate) struct Lfo {
 }
 
 impl Lfo {
-    /// Two with the same `seed` give the same random values.
-    pub const fn new(seed: usize, awake: bool) -> Self {
+    /// `active` says whether its scene is.
+    pub const fn new(settings: &Oscillation, active: bool) -> Self {
         Self {
-            seed: seed as u64,
-            awake,
+            seed: settings.id as u64,
+            by_keys: settings.by_keys,
+            running: active && !settings.by_keys,
             cycles: 0.0,
+            before: 0.0,
             last: None,
+            end: None,
             next: Duration::ZERO,
             level: 0.0,
         }
     }
 
-    pub const fn set_awake(&mut self, awake: bool) {
-        self.awake = awake;
+    /// Its scene begins.
+    pub const fn wake(&mut self) {
+        self.running = !self.by_keys;
     }
 
-    /// Goes to 0, and begins again. Returns whether it was elsewhere.
-    pub fn stop(&mut self) -> bool {
+    /// Its scene ends.
+    pub const fn sleep(&mut self) {
+        self.running = false;
+    }
+
+    /// Goes to 0. Without keys, it begins again. Returns whether it was
+    /// elsewhere.
+    pub const fn stop(&mut self) -> bool {
+        self.running &= !self.by_keys;
         self.last = None;
         self.next = Duration::ZERO;
         std::mem::replace(&mut self.level, 0.0) != 0.0
     }
 
-    pub fn next(&self) -> Option<Duration> {
-        self.awake.then_some(self.next)
+    /// The last value given.
+    pub const fn level(&self) -> f64 {
+        self.level
+    }
+
+    pub fn next(&self, keys: &Keys) -> Option<Duration> {
+        if keys.have_moved() {
+            Some(Duration::ZERO)
+        } else {
+            self.running.then_some(self.next)
+        }
     }
 
     /// Moves to `now`. Returns the value if it is the first one or has changed.
-    pub fn advance(&mut self, settings: &Oscillation, tempo: &Tempo, now: Duration) -> Option<f64> {
+    pub fn advance(
+        &mut self,
+        settings: &Oscillation,
+        keys: &mut Keys,
+        tempo: &Tempo,
+        now: Duration,
+    ) -> Option<f64> {
+        let mut due = self.running && self.next <= now;
+        if let Some(strike) = keys.settle()
+            && (strike.first || settings.retrigger)
+        {
+            // The cycle in progress may already use the value of the next one.
+            self.before += self.cycles.floor() + 2.0;
+            self.last = None;
+            self.running = true;
+            self.end = None;
+            due = true;
+        }
+        let ends = self.running && self.by_keys && self.end.is_none() && !keys.is_held();
+        // Another key has gone up, without any effect.
+        if !due && !ends {
+            return None;
+        }
+
         let period = settings.period.at(tempo.beat).max(Oscillation::SHORTEST);
         self.cycles = match (settings.period, tempo.position(now)) {
-            (Time::Beats(beats), Some(ticks)) => ticks / (beats * f64::from(TICKS)),
+            (Time::Beats(beats), Some(ticks)) if !self.by_keys => {
+                ticks / (beats * f64::from(TICKS))
+            }
             _ => match self.last {
                 Some(last) => self.cycles + now.saturating_sub(last).div_duration_f64(period),
                 None => 0.0,
@@ -73,10 +124,27 @@ impl Lfo {
         };
         let is_first = self.last.replace(now).is_none();
         let place = self.cycles + settings.phase + SAME;
+        if ends {
+            // A key that goes up just when a cycle ends does not play another.
+            let is_over = place.fract() <= 2.0 * SAME && self.cycles > SAME;
+            self.end = Some(place.floor() + if is_over { 0.0 } else { 1.0 });
+        }
+        let left = match self.end {
+            Some(end) if place >= end => {
+                self.running = false;
+                0.0
+            }
+            Some(end) => end - place + SAME,
+            None => 1.0,
+        };
         // Its corners must not fall between two values.
-        let left = period.mul_f64(settings.next_corner(place));
+        let left = period.mul_f64(left.min(settings.next_corner(place)));
         self.next = now.saturating_add(left.min(STEP));
-        let level = settings.depth.clamp(0.0, 1.0) * settings.value(place, self.seed);
+        let level = if self.running {
+            settings.depth.clamp(0.0, 1.0) * settings.value(place + self.before, self.seed)
+        } else {
+            0.0
+        };
         let changed = std::mem::replace(&mut self.level, level) != level;
         (is_first || changed).then_some(level)
     }

@@ -349,3 +349,8 @@ fn fading_arpeggio() {
 fn lfo() {
     run("lfo.toml");
 }
+
+#[test]
+fn vibrato() {
+    run("vibrato.toml");
+}

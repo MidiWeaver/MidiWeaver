@@ -362,6 +362,12 @@ impl Patch {
                             ..
                         }) if symmetry != 0.5
                     );
+                if flow.from.is_none()
+                    && matches!(node, Node::Lfo(Oscillation { retrigger, .. }) if !retrigger)
+                {
+                    let reason = "node `lfo`: `retrigger` has no effect without `from`";
+                    problems.warn(span.clone(), reason);
+                }
                 if has_no_effect {
                     let reason = "node `lfo`: `symmetry` has no effect on this shape";
                     problems.warn(span.clone(), reason);
@@ -381,19 +387,20 @@ impl Patch {
                 problems.warn(span.clone(), reason);
             }
             used_inputs.extend(node.with().map(str::to_owned));
+            let moves = enveloped || oscillates;
             let needs_source = !has_source;
             has_source = true;
             let reason = match (&node, flow.target()) {
-                (Node::Lfo(_), _) if !needs_source => {
-                    Some("must be the first node of a flow without `from`")
-                }
-                (Node::Lfo(_), _) => None,
+                (Node::Lfo(_), _) if needs_source => None,
                 _ if needs_source => {
                     types = None;
                     Some("needs a value: only a flow that begins with `lfo` can leave out `from`")
                 }
-                (Node::Delay { .. }, _) if oscillates => {
+                (Node::Delay { .. }, _) if oscillates && flow.from.is_none() => {
                     Some("cannot come after `lfo`: use its setting `phase`")
+                }
+                (Node::Delay { .. }, _) if oscillates => {
+                    Some("must come before `lfo`: it then delays the whole movement")
                 }
                 (Node::Delay { .. } | Node::Arpeggiator(_), Target::Param(_)) => {
                     Some("cannot be used in a flow that sets a parameter")
@@ -401,7 +408,7 @@ impl Patch {
                 (Node::Delay { .. }, _) if enveloped => {
                     Some("must come before `envelope`: it then delays the whole movement")
                 }
-                (node, _) if delayed && !enveloped && node.with().next().is_some() => {
+                (node, _) if delayed && !moves && node.with().next().is_some() => {
                     Some("must come before `delay`, because it reads other inputs")
                 }
                 (Node::Arpeggiator(_), _) if arpeggiated => Some("can only be used once in a flow"),
@@ -422,7 +429,7 @@ impl Patch {
             let Some(input) = types else { continue };
             let output = node.output(input);
             types = None;
-            if !matches!(node, Node::Lfo(_)) && input.intersection(node.accepts()).is_empty() {
+            if !needs_source && input.intersection(node.accepts()).is_empty() {
                 let reason = format!(
                     "node `{name}` expects {} but receives {input}",
                     node.accepts()

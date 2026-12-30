@@ -57,8 +57,7 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
    - Sending the clock, with a button for Start and Stop, and a tempo set by a knob. Done.
    - Node `arpeggiator`: steps, orders, octaves, gate, swing, hold and rhythms (hits spread over a number of steps). Done.
    - Node `envelope`, from a key or a button to a CC, a pitch bend, an aftertouch or a parameter. Done.
-   - Node `lfo`, running all the time, to the same destinations. Done.
-   - Node `lfo` that a key starts.
+   - Node `lfo`, running all the time or started by a key, to the same destinations. Done.
    - Intermediate points: naming a point in a patch so that several flows share the nodes before it. Copying those nodes gives the same result today. It will not with nodes that have memory or randomness, and the engine will then need to run them only once. Existing patches will stay valid.
 4. **Web UI.**
    - Scene tabs, block flows, CodeMirror editor, live monitor, MIDI learn, validation and rollback. Reachable from an existing network or the Pi's own Wi-Fi.

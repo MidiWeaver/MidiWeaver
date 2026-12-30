@@ -1,8 +1,11 @@
 # lfo
 
-Gives a movement that repeats by itself: a filter that opens and closes, a sound that goes from left to right, a vibrato. LFO means *low-frequency oscillator*.
+Gives a movement that repeats: a filter that opens and closes, a sound that goes from left to right, a vibrato. LFO means *low-frequency oscillator*. There are two ways to use it:
 
-**Handles** nothing: it is the first node of a flow **without `from`**. **Gives** `unipolar`, or `bipolar` with `type = "bipolar"`.
+- **Without `from`**, as the first node of a flow: it runs all the time.
+- **With `from`**: [the keys start and stop it](#started-by-the-keys).
+
+**Handles** notes and `on_off`, or nothing in a flow without `from`. **Gives** `unipolar`, or `bipolar` with `type = "bipolar"`. As with [`envelope`](envelope.md), nothing else goes through: the notes need a flow of their own to reach the synthesizer.
 
 ## Settings
 
@@ -14,6 +17,7 @@ Gives a movement that repeats by itself: a filter that opens and closes, a sound
 | `depth` | 0..1: how far it goes. At 0, it does not move | 1 | yes |
 | `symmetry` | 0..1: see [Symmetry](#symmetry) | 0.5 | yes |
 | `phase` | 0..1: where it begins in the cycle | 0 | yes |
+| `retrigger` | `true` or `false`: whether a key begins a new cycle when others are down. Only with `from` | `true` | yes |
 
 `period` can also be a speed: `"2Hz"` makes two cycles per second.
 
@@ -42,6 +46,39 @@ to = "synth"
 ```
 
 The example `24-lfo` adds a knob for the depth. The guide [Make a movement that repeats](../guides/lfos.md) shows other uses.
+
+## Started by the keys
+With a `from`, the movement begins with a key:
+
+```toml
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+[[flows]]
+from = "keys"
+to = "out"
+
+[[flows]]
+from = "keys"
+through = [
+  { node = "lfo", period = "400ms", retrigger = false },
+  { node = "to_cc", cc = 74, channel = 1 },
+]
+to = "out"
+```
+
+- **A key** begins a cycle, at the place that `phase` gives. With `retrigger = false`, only a key pressed when no other is down does: notes that are tied together share the movement.
+- **While a key is down**, the movement repeats.
+- **When the last key goes up**, the cycle in progress goes to its end, then the movement rests at 0 until the next key. A `sine` or a `triangle` therefore stops without a jump. A very short note gives one whole cycle.
+- **The clock does not move it:** the key decides when it begins, even if `period` is a note value. Its length still follows the tempo.
+- **`random` and `drift`** have new values for each key.
+
+All the keys share one movement, since a CC acts on a whole channel. A button, a drum pad or an [`arpeggiator`](arpeggiator.md) before it can start it too.
+
+To make the movement come little by little, or fade when the key goes up, move `depth` with an [`envelope`](envelope.md#move-a-setting). The example `25-vibrato` does it.
 
 ## Shapes
 
@@ -81,7 +118,7 @@ For a movement that goes down instead, reverse it with `range`: `out = [1, 0]`.
 It has no effect on the other shapes.
 
 ## With the clock
-If `period` is a note value, it needs a [tempo](../guides/tempo.md).
+This part is about flows without `from`. If `period` is a note value, it needs a [tempo](../guides/tempo.md).
 
 - **While the clock plays**, the cycles are counted from Start. With `"1/1"`, the movement begins with each bar in 4/4. It stays there even if you change the scene or the period.
 - **Otherwise**, it moves at the current tempo, from the moment when it began. This is also the case with a `period` in seconds or in Hz.
@@ -95,12 +132,13 @@ Every setting that takes `"$name"` can follow a knob, and counts at the next val
 
 | Event | The movement |
 |---|---|
-| its scene begins | begins, after the [settings](../reference/setup-toml.md) of this scene |
+| its scene begins | begins, after the [settings](../reference/setup-toml.md) of this scene. With `from`, it waits for a key |
 | its scene ends | goes back to 0, its rest, before the settings of the next scene |
-| panic | goes back to 0, then begins again |
+| panic | goes back to 0, then begins again. With `from`, it waits for a key |
+| the device is unplugged, and no other one holds a key | with `from`, goes back to 0 at once |
 | MidiWeaver stops | goes back to 0 |
 
-For `unipolar`, 0 is the lowest point; for `bipolar`, the centre. Outside scenes, it runs from startup.
+For `unipolar`, 0 is the lowest point; for `bipolar`, the centre. Outside scenes, a movement without `from` runs from startup.
 
 ## Move a setting
 With `to = "$name"`, it moves a [parameter](../reference/patch-toml.md#flows-that-set-a-parameter), so any setting of another node. Nothing is sent. Here, the notes are louder, then softer:
@@ -133,7 +171,8 @@ Each note takes the value of the moment when it is played, and keeps it.
 ## Good to know
 - It gives a new value every 5 ms, as well as the highest and lowest points of each cycle. A message leaves only if its value changes: about 200 per second for a fast movement.
 - **A DIN cable carries about 1000 messages per second.** Five fast movements at the same time fill it, and the notes then come late. A slow one sends much less: a CC only has 128 values. USB has no such limit.
-- A [`delay`](delay.md) after it is refused: use `phase`, which does not depend on the period.
+- A [`delay`](delay.md) after it is refused. Without `from`, use `phase`. With `from`, place the `delay` before: it then delays the whole movement.
+- At the same instant, the notes go out before the movement, whatever the order of the flows.
 - **With a calculation after it**, such as [`mul`](mul.md) or [`sum`](sum.md), moving the other control also sends a value.
 - For a single movement, which does not repeat, use [`envelope`](envelope.md#one-shot) with `one_shot`.
 - The steps of a CC may be heard on a slow and deep movement: a CC only has 128 values. A pitch bend has 16384.

@@ -304,6 +304,10 @@ pub struct Oscillation {
     pub depth: f64,
     /// Where the cycles begin, 0 to 1.
     pub phase: f64,
+    /// Whether each key begins a new cycle, or only the first one.
+    pub retrigger: bool,
+    /// Whether the flow has a `from`, whose keys start it.
+    pub by_keys: bool,
 }
 
 /// Channels are 1 to 16, as in the files.
@@ -681,6 +685,9 @@ impl Node {
             (Setting::OnOff(new), Slot::Retrigger, Self::Envelope(settings)) => {
                 settings.retrigger = *new;
             }
+            (Setting::OnOff(new), Slot::Retrigger, Self::Lfo(settings)) => {
+                settings.retrigger = *new;
+            }
             (Setting::OnOff(new), Slot::OneShot, Self::Envelope(settings)) => {
                 settings.one_shot = *new;
             }
@@ -751,7 +758,6 @@ impl Node {
             Self::Chord { .. } | Self::Velocity { .. } | Self::Arpeggiator(_) => {
                 TypeSet::of(&[ValueType::Note])
             }
-            // It has no input: only the keys that start it could be one.
             Self::Envelope(_) | Self::Lfo(_) => TypeSet::of(&[ValueType::Note, ValueType::OnOff]),
             Self::Delay { .. } => NUMERIC
                 .union(TypeSet::MIDI)
@@ -1172,6 +1178,7 @@ fn lfo(fields: &mut Fields) -> Option<Node> {
     let symmetry = share(fields, "symmetry", 0.5);
     let depth = share(fields, "depth", 1.0);
     let phase = share(fields, "phase", 0.0);
+    let retrigger = flag(fields, "retrigger", true);
     Some(Node::Lfo(Oscillation {
         id: 0,
         period: period?,
@@ -1180,6 +1187,8 @@ fn lfo(fields: &mut Fields) -> Option<Node> {
         bipolar: bipolar?,
         depth: depth?,
         phase: phase?,
+        retrigger: retrigger?,
+        by_keys: false,
     }))
 }
 

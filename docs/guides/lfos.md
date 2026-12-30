@@ -1,6 +1,6 @@
 # Make a movement that repeats
 
-An LFO is a slow movement that repeats by itself: up, down, up again. Synthesizers have their own. The node [`lfo`](../nodes/lfo.md) makes one more, for any CC, for the pitch, or for a setting of MidiWeaver. For a movement that a key starts, see [Make a sound move](envelopes.md).
+An LFO is a slow movement that repeats: up, down, up again. It runs all the time, or while a key is down. Synthesizers have their own. The node [`lfo`](../nodes/lfo.md) makes one more, for any CC, for the pitch, or for a setting of MidiWeaver. For a single movement for each key, see [Make a sound move](envelopes.md).
 
 ## Open and close the filter in rhythm
 This is the example `24-lfo`. The patch has no input, since nothing starts the movement:
@@ -57,6 +57,48 @@ through = [
 to = "out"
 ```
 
+## Add a vibrato to long notes
+A singer begins a note straight, then lets it move. This is the example `25-vibrato`:
+
+```toml
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+[params]
+depth = { type = "unipolar", default = 0 }
+
+[[flows]]
+from = "keys"
+to = "out"
+
+[[flows]]
+from = "keys"
+through = [
+  { node = "envelope", attack = "1s", release = "200ms", retrigger = false },
+  { node = "curve", in = [0, 0.4, 1], out = [0, 0, 0.3] },
+]
+to = "$depth"
+
+[[flows]]
+from = "keys"
+through = [
+  { node = "lfo", period = "180ms", type = "bipolar", depth = "$depth", retrigger = false },
+  { node = "to_pitchbend", channel = 1 },
+]
+to = "out"
+```
+
+1. The first flow plays the notes.
+2. The second one moves `depth`. The envelope takes 1 s to go up, and [`curve`](../nodes/curve.md) keeps the depth at 0 for the first 0.4 of it. Then it goes up to 0.3, a third of a tone or so each way if the synthesizer bends by two semitones.
+3. The third one makes the vibrato, with this depth. As it has a `from`, it begins with the key, so each vibrato starts from the right pitch.
+
+With `retrigger = false` in both, notes that are tied together share one vibrato, which does not stop between them. When every key is up, it fades in 200 ms at most.
+
+The pitch bend moves the whole channel, so all the notes of a chord have the same vibrato. The pitch wheel of the keyboard still works, but during a vibrato both write the same value: the last one wins.
+
 ## Which type?
 
 | You move | `type` | Because |
@@ -104,6 +146,8 @@ The sound goes from left to right, faster and faster as you turn the knob. It ne
 | a filter that opens in a jump, then closes slowly on each beat | `shape = "saw"`, `period = "1/4"`, then `range` with `out = [1, 0.2]` |
 | each note with another value | the movement goes to a [parameter](../nodes/lfo.md#move-a-setting): a note takes the value of its moment |
 | notes that are never quite as strong | the same, with `shape = "random"` and `period = "50ms"`, to the `out` of [`velocity`](../nodes/velocity.md) |
+| another sound for each note | `from` the keys, `shape = "random"` and a long `period`, such as `"10s"`: each key draws a value, until its next cycle |
+| a filter that opens and closes once for each note | `from` the keys, and `lfo`: a short note gives one whole cycle |
 | a rhythm on a held note | `shape = "square"`, `period = "1/8"`, to the expression, CC 11. `symmetry` makes the sound shorter or longer |
 | a movement that is itself moving | a second `lfo`, slower, that goes to the `depth` or the `period` of the first one |
 
@@ -111,9 +155,11 @@ The sound goes from left to right, faster and faster as you turn the knob. It ne
 
 | You notice | Look at |
 |---|---|
+| no notes any more | the notes do not go through `lfo`: they need a flow of their own |
+| the movement goes on after the key | it goes to the end of its cycle. For a faster end, move `depth` with an `envelope` |
 | no movement | the CC number and the channel; `depth`, if it follows a knob that is at 0; `midiweaver monitor` or `--log-events` shows what is sent |
 | "they need a tempo" | a `period` written as a note value needs [`[clock]`](tempo.md) |
-| it does not fall on the beat | the clock must play: press Start on the drum machine |
+| it does not fall on the beat | the clock must play: press Start on the drum machine. With a `from`, the key decides |
 | it jumps when the drum machine starts | this is expected: its cycle begins with the bar |
 | the notes come late | too many fast movements for a [DIN cable](../nodes/lfo.md#good-to-know) |
 | the sound changes in steps | some synthesizers do not smooth the CCs. A shorter range or a slower movement helps |
