@@ -319,3 +319,8 @@ fn synced_echo() {
 fn clock() {
     run("clock.toml");
 }
+
+#[test]
+fn arpeggiator() {
+    run("arpeggiator.toml");
+}
