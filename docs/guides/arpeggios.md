@@ -2,7 +2,7 @@
 
 An arpeggio plays the notes of a chord one after the other. The node [`arpeggiator`](../nodes/arpeggiator.md) does this with the keys that you hold. Its page gives all its settings; this one shows how to use it, and what it does with other nodes.
 
-The example `20-arpeggiator` follows a drum machine, with buttons for the order of the notes, a button to hold them and a knob for their length.
+The example `20-arpeggiator` follows a drum machine, with buttons for the order of the notes, a button to hold them and a knob for their length. The example `21-rhythms` plays a bass, chords and high notes with a single chord, each with its own rhythm.
 
 ## 1. Switch off the one of the keyboard
 Many keyboards have their own arpeggiator, such as the MPK mini or the KeyStep. If both are on, MidiWeaver receives notes that already come one after the other, and has no chord to work on. Switch off that of the keyboard: you can then use the settings below, in time with everything else.
@@ -90,6 +90,36 @@ The sustain pedal can do the same, for as long as it is down: name CC 64 as a co
 
 ### Make it dance
 `swing` delays every second note. Try 0.3 for a light effect, and 0.67 for a ternary rhythm. On a knob, it goes from a machine to a shuffle while you play.
+
+### Leave some silence
+An arpeggio that plays on every step is soon tiring. `hits` and `steps` choose how many of them play, and spread them [as evenly as possible](../nodes/arpeggiator.md#rhythm):
+
+```toml
+through = [{ node = "arpeggiator", step = "1/16", hits = 7, steps = 16 }]
+```
+
+Some to try: 3 over 8, which many dance rhythms use, 5 over 8, which is fuller, or 5 over 16, which is lighter.
+
+To change the density with a knob, declare it in `hardware.toml` with `as = "selector"`, and give the numbers to choose from in the patch:
+
+```toml
+[params]
+density = { type = "selector", options = [0, 2, 3, 5, 7, 9, 11, 13, 16], default = 4 }
+```
+
+With `hits = "$density"`, the knob goes from silence to a note on every step.
+
+### A chord that keeps the rhythm
+With `order = "chord"`, all the notes play together. With a rhythm, holding a chord is enough to accompany a song:
+
+```toml
+through = [
+  { node = "arpeggiator", step = "1/8", order = "chord", hits = 5, steps = 8, gate = 0.3 },
+]
+```
+
+### Drums
+A key held on a drum channel repeats its sound. Hold several with one flow per sound, each with its [`split`](../nodes/split.md) and its own rhythm: the bass drum with 4 over 16, the hi-hat with 7 over 16, the clap with 2 over 16 and `offset = 4`.
 
 ### A whole arpeggio from one key
 [`chord`](../nodes/chord.md) before makes a chord of each key:
@@ -189,6 +219,37 @@ to = "out"
 
 `filter` keeps only the notes in the second flow, so that the pedal and the CCs are not sent twice. With two outputs or two channels, each layer can have its own sound.
 
+Rhythms make the layers answer each other. This is the bass and the chords of the example `21-rhythms`, on two channels:
+
+```toml
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+[[flows]]                 # x..x..x.
+from = "keys"
+through = [
+  { node = "filter", type = "note" },
+  { node = "arpeggiator", step = "1/8", hits = 3, steps = 8 },
+  { node = "transpose", semitones = -12 },
+  { node = "set_channel", channel = 1 },
+]
+to = "out"
+
+[[flows]]                 # ..x...x.
+from = "keys"
+through = [
+  { node = "filter", type = "note" },
+  { node = "arpeggiator", step = "1/8", order = "chord", hits = 2, steps = 8, offset = 2, gate = 0.3 },
+  { node = "set_channel", channel = 2 },
+]
+to = "out"
+```
+
+`offset` puts the chords in the silences of the bass. For another feeling, give the layers cycles that are not equally long, such as 8 and 5: they meet again every 40 steps.
+
 ### Play along with it
 The keys held for the arpeggio are not heard by themselves. To play a melody at the same time, [`split`](../nodes/split.md) the keyboard: the left hand holds the chord, the right hand plays.
 
@@ -228,6 +289,7 @@ to = "out"
 |---|---|
 | nothing at the first key, then the arpeggio | the clock plays: the first note waits for the next step |
 | an arpeggio that is not in time with the drum machine | its Start was not received. Stop it and start it again: a device that already played when MidiWeaver started gives its tempo, but not where its bar begins |
+| nothing at the first key, without a clock | `offset` makes the rhythm begin with a silence, or `hits` is 0 |
 | an arpeggio that does not stop | `hold` is on: press its button again, or [panic](../reference/hardware-toml.md#panic) |
 | `hold` that changes every second press only | the button already changes its state by itself: remove `toggle`, or set it to *momentary* in the controller |
 | notes in no clear order | the arpeggiator of the keyboard is on too |

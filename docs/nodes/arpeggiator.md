@@ -14,6 +14,9 @@ Plays the notes that are held one after the other, for as long as they are held,
 | `gate` | 0..1, the part of the step during which the note sounds | 0.5 | yes |
 | `swing` | 0..1, how late every second note comes: see [Swing](#swing) | 0 | yes |
 | `hold` | `true` or `false`: whether the arpeggio goes on without the keys: see [Hold](#hold) | `false` | yes |
+| `hits` | 0..32, how many steps play in each cycle: see [Rhythm](#rhythm) | every step plays | through a `selector` |
+| `steps` | 1..32, how many steps a cycle has; required with `hits` | – | through a `selector` |
+| `offset` | 0..31, by how many steps the rhythm is late; needs `hits` | 0 | through a `selector` |
 
 ## Example
 ```toml
@@ -29,7 +32,7 @@ through = [{ node = "arpeggiator", step = "1/16", order = "up", octaves = 2 }]
 to = "out"
 ```
 
-`"1/16"` needs a tempo in [`setup.toml`](../reference/setup-toml.md#tempo-clock). The example `20-arpeggiator` adds buttons for the order and for `hold`, and a knob for `gate`. The guide [Play arpeggios](../guides/arpeggios.md) shows what this node does with others.
+`"1/16"` needs a tempo in [`setup.toml`](../reference/setup-toml.md#tempo-clock). The example `20-arpeggiator` adds buttons for the order and for `hold`, and a knob for `gate`; `21-rhythms` plays three rhythms with one chord. The guide [Play arpeggios](../guides/arpeggios.md) shows what this node does with others.
 
 ## Order
 With C, E and G held:
@@ -79,6 +82,33 @@ With `swing`, notes go by pairs, and the second one of each pair is late:
 
 The first note of each pair stays in time, so the arpeggio never drifts. While the clock plays, the pairs are counted from Start. `gate` counts up to the next note, late or not: with `gate = 1`, there is still no silence.
 
+With a [rhythm](#rhythm), silent steps count too: a note is late when its step is the second of a pair.
+
+## Rhythm
+Without `hits`, every step plays. With it, some steps are silent: `hits` notes are spread as evenly as possible over a cycle of `steps`. This is often called a *Euclidean rhythm*. Here, `x` is a note and `.` a silence:
+
+| `hits` | `steps` | Rhythm |
+|---|---|---|
+| 3 | 8 | `x..x..x.` |
+| 5 | 8 | `x.xx.xx.` |
+| 4 | 16 | `x...x...x...x...` |
+| 7 | 16 | `x..x.x.x..x.x.x.` |
+| 0 | 8 | `........` nothing plays |
+
+A rhythm always begins with a note. `offset` makes it begin later, and what goes past the end comes back at the beginning:
+
+| `offset`, with 3 hits over 8 steps | Rhythm |
+|---|---|
+| 0 | `x..x..x.` |
+| 1 | `.x..x..x` |
+| 2 | `x.x..x..` |
+
+- **A silence does not skip a note.** The arpeggio waits for the next step that plays. With C, E and G held, 3 hits over 8 steps give `C..E..G.`, then begin again. With four notes, the chord and the rhythm no longer turn together, and the melody changes at each cycle.
+- **`gate` is a part of one step**, silent or not. With `gate = 1`, a note still ends at the next step.
+- **The cycle** is counted from Start while the clock plays, and otherwise from the first key. A new chord does not begin it again.
+- **`steps` does not have to fit in the bar.** A cycle of 5 or 7 moves against a drum machine that counts in 4.
+- **While playing**, `hits` on a knob makes the arpeggio more or less dense. If it goes above `steps`, every step plays. In a file, writing such a number is an error.
+
 ## Hold
 With `hold = true`, the arpeggio goes on when the keys are released. Many keyboards call this *latch*.
 
@@ -112,7 +142,7 @@ Declare the button with [`toggle = true`](../reference/hardware-toml.md#toggle),
 ## When the notes fall
 **If the [clock](../guides/tempo.md) plays and `step` is a note value**, the notes fall on the steps counted from Start. The first one waits for the next step. The arpeggio then stays in time with the drum machine, however the keys are pressed. The clock plays after a Start, received from the device in `from` or sent with `play`.
 
-**Otherwise**, the first note comes at once, and the next ones are counted from it. This is always the case when `step` is in ms.
+**Otherwise**, the first note comes at once, unless `offset` makes the [rhythm](#rhythm) begin with a silence, and the next ones are counted from the first key. This is always the case when `step` is in ms.
 
 | The clock | The arpeggio |
 |---|---|
