@@ -8,7 +8,9 @@ For a few switches or buttons, no chip is needed. For more, or to keep the pins 
 - 1 to 17 switches or buttons; no resistor is needed for wires under about 20 cm. For longer ones, add 10 kΩ from the pin to 3.3 V.
 
 ## Wiring
-Read [Before wiring](README.md#before-wiring) first. Schematic: [PDF](../../hardware/gpio-switches.pdf).
+Read [Before wiring](README.md#before-wiring) first. Schematic: [PDF](../../hardware/gpio-switches.pdf). On a [breadboard](README.md#breadboard-layouts):
+
+![Switches of the Pi on a breadboard](../../hardware/gpio-switches-breadboard.svg)
 
 Each switch goes between a free pin and ground. MidiWeaver turns on the pull-ups of the Pi.
 

@@ -42,6 +42,10 @@ The pins are the same on the Pi 3, 3+, 4 and 5. These groups work with an [MCP30
 
 Ground is on pins 6, 9, 14, 20, 25, 30, 34 and 39. Any other [free pin](gpio-switches.md#free-pins) will do. GPIO17 is also the usual interrupt of an MCP23017: use another one for either.
 
+On a [breadboard](README.md#breadboard-layouts):
+
+![Encoders of the Pi on a breadboard](../../hardware/gpio-encoders-breadboard.svg)
+
 ```toml
 [inputs.encoder]
 type = "encoder"
@@ -65,6 +69,10 @@ Wire the chip and turn I2C on as for [switches](mcp23017.md#wiring). Switches an
 | 4 | GPB3 (4) | GPB4 (5) | GPB5 (6) |
 
 Keep A and B of an encoder on the same side, GPA or GPB: they are then read together.
+
+On a [breadboard](README.md#breadboard-layouts), **with the notch of the chip on the right**:
+
+![MCP23017 and encoders on a breadboard](../../hardware/mcp23017-encoders-breadboard.svg)
 
 ```toml
 [inputs.encoder]
