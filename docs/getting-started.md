@@ -100,3 +100,4 @@ to = "synth"
 | `19-clock` | a clock for a drum machine, with a knob for the tempo and a button to start |
 | `20-arpeggiator` | arpeggios in time with a drum machine, with buttons for the order of the notes and to hold them |
 | `21-rhythms` | a bass, chords and high notes from a single chord, each with its own rhythm |
+| `22-envelope` | a filter that opens with each key, and a volume that pumps with the bass drum |

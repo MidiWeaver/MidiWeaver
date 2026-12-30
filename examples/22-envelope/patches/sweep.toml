@@ -1,0 +1,23 @@
+# Plays the notes, and opens the filter of the synthesizer with each key.
+[inputs]
+keys = "midi"
+depth = "unipolar"
+
+[outputs]
+out = "midi"
+
+[[flows]]
+from = "keys"
+to = "out"
+
+# CC 74 opens the filter of many synthesizers. The knob makes the movement
+# smaller, and `range` keeps the filter from closing completely.
+[[flows]]
+from = "keys"
+through = [
+  { node = "envelope", attack = "10ms", decay = "150ms", sustain = 0.4, release = "100ms" },
+  { node = "mul", with = "depth" },
+  { node = "range", out = [0.2, 1] },
+  { node = "to_cc", cc = 74, channel = 1 },
+]
+to = "out"
