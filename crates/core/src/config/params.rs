@@ -8,7 +8,7 @@ use toml::{Spanned, Value};
 use super::fields::{Fields, Problems, RawTable, table};
 use super::node::{Setting, Slot};
 use super::patch::PortType;
-use crate::value::{self, TypeSet, ValueType};
+use crate::value::{self, Time, TypeSet, ValueType};
 
 /// The type of a value that a node or a parameter takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,13 +148,18 @@ pub(super) fn bank(value: &Value) -> Option<u16> {
     }
 }
 
-const DURATION: &str = "a duration from 0 to 60 s, such as \"250ms\", \"1.5s\" or \"2Hz\"";
+const DURATION: &str = "a duration from 0 to 60 s, such as \"250ms\", \"1.5s\", \"2Hz\" or \"1/8\"";
 const LONGEST: f64 = 60.0;
+/// Four whole notes, which last less than 60 s at the slowest tempo.
+const MOST_BEATS: f64 = 16.0;
 
-/// A frequency gives the duration of one period. The error is what the value
-/// should have been.
-pub(super) fn duration(value: &Value) -> Result<Duration, &'static str> {
+/// A frequency gives the duration of one period, and a tempo that of a beat.
+/// The error is what the value should have been.
+pub(super) fn duration(value: &Value) -> Result<Time, &'static str> {
     let text = value.as_str().ok_or(DURATION)?;
+    if text.contains('/') {
+        return beats(text).map(Time::Beats).ok_or(DURATION);
+    }
     // An amount of digits and one point: `parse` also takes `1e3` or `inf`.
     let amount = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
     if !amount.chars().all(|c| c.is_ascii_digit() || c == '.') {
@@ -166,12 +171,38 @@ pub(super) fn duration(value: &Value) -> Result<Duration, &'static str> {
         "ms" => amount / 1000.0,
         "s" => amount,
         "Hz" => 1.0 / amount,
+        "bpm" => 60.0 / amount,
         _ => return Err(DURATION),
     };
     if seconds > LONGEST {
         return Err(DURATION);
     }
-    Duration::try_from_secs_f64(seconds).map_err(|_| DURATION)
+    let time = Duration::try_from_secs_f64(seconds).map_err(|_| DURATION)?;
+    Ok(Time::Fixed(time))
+}
+
+/// How many quarter notes a note value lasts: a fraction of a whole note, with
+/// `t` for a triplet or a point for a dotted note.
+fn beats(text: &str) -> Option<f64> {
+    let (fraction, factor) = if let Some(fraction) = text.strip_suffix('t') {
+        (fraction, 2.0 / 3.0)
+    } else if let Some(fraction) = text.strip_suffix('.') {
+        (fraction, 1.5)
+    } else {
+        (text, 1.0)
+    };
+    let (count, division) = fraction.split_once('/')?;
+    let number = |text: &str| {
+        // `parse` also takes a sign.
+        let digits = text.bytes().all(|b| b.is_ascii_digit());
+        digits.then(|| text.parse::<u8>().ok())?
+    };
+    let (count, division) = (number(count)?, number(division)?);
+    if count == 0 || !division.is_power_of_two() || division > 64 {
+        return None;
+    }
+    let beats = 4.0 * f64::from(count) / f64::from(division) * factor;
+    (beats <= MOST_BEATS).then_some(beats)
 }
 
 /// A number from 0 to 1.

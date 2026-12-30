@@ -1,0 +1,63 @@
+# The echo follows the tempo of the drum machine.
+config = "examples/18-synced-echo"
+events = [
+  # No clock yet: an eighth note at 120 bpm is 250 ms.
+  { at = "0ms", from = "keyboard", note_on = [1, 60, 100] },
+  { at = "100ms", from = "keyboard", note_off = [1, 60, 0] },
+  # 24 ticks of 25 ms are a beat: 100 bpm.
+  { at = "1000ms", from = "drums", realtime = "start" },
+  { at = "1000ms", from = "drums", realtime = "clock" },
+  { at = "1025ms", from = "drums", realtime = "clock" },
+  { at = "1050ms", from = "drums", realtime = "clock" },
+  { at = "1075ms", from = "drums", realtime = "clock" },
+  { at = "1100ms", from = "drums", realtime = "clock" },
+  { at = "1125ms", from = "drums", realtime = "clock" },
+  { at = "1150ms", from = "drums", realtime = "clock" },
+  { at = "1175ms", from = "drums", realtime = "clock" },
+  { at = "1200ms", from = "drums", realtime = "clock" },
+  { at = "1225ms", from = "drums", realtime = "clock" },
+  { at = "1250ms", from = "drums", realtime = "clock" },
+  { at = "1275ms", from = "drums", realtime = "clock" },
+  { at = "1300ms", from = "drums", realtime = "clock" },
+  { at = "1325ms", from = "drums", realtime = "clock" },
+  { at = "1350ms", from = "drums", realtime = "clock" },
+  { at = "1375ms", from = "drums", realtime = "clock" },
+  { at = "1400ms", from = "drums", realtime = "clock" },
+  { at = "1425ms", from = "drums", realtime = "clock" },
+  { at = "1450ms", from = "drums", realtime = "clock" },
+  { at = "1475ms", from = "drums", realtime = "clock" },
+  { at = "1500ms", from = "drums", realtime = "clock" },
+  { at = "1525ms", from = "drums", realtime = "clock" },
+  { at = "1550ms", from = "drums", realtime = "clock" },
+  { at = "1575ms", from = "drums", realtime = "clock" },
+  { at = "1600ms", from = "drums", realtime = "clock" },
+  # The clock has stopped, but its tempo stays: 300 ms.
+  { at = "2000ms", from = "keyboard", note_on = [1, 62, 100] },
+  { at = "2100ms", from = "keyboard", note_off = [1, 62, 0] },
+  # The knob at its highest: a quarter note, 600 ms.
+  { at = "3000ms", from = "controller", cc = [1, 16, 127] },
+  { at = "3001ms", from = "keyboard", note_on = [1, 64, 100] },
+  { at = "3101ms", from = "keyboard", note_off = [1, 64, 0] },
+  # At its lowest: a sixteenth note, 150 ms.
+  { at = "4000ms", from = "controller", cc = [1, 16, 0] },
+  { at = "4001ms", from = "keyboard", note_on = [1, 65, 100] },
+  { at = "4101ms", from = "keyboard", note_off = [1, 65, 0] },
+]
+expect = [
+  { at = "0ms", to = "synth", note_on = [1, 60, 100] },
+  { at = "100ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "250ms", to = "synth", note_on = [1, 60, 60] },
+  { at = "350ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "2000ms", to = "synth", note_on = [1, 62, 100] },
+  { at = "2100ms", to = "synth", note_off = [1, 62, 0] },
+  { at = "2300ms", to = "synth", note_on = [1, 62, 60] },
+  { at = "2400ms", to = "synth", note_off = [1, 62, 0] },
+  { at = "3001ms", to = "synth", note_on = [1, 64, 100] },
+  { at = "3101ms", to = "synth", note_off = [1, 64, 0] },
+  { at = "3601ms", to = "synth", note_on = [1, 64, 60] },
+  { at = "3701ms", to = "synth", note_off = [1, 64, 0] },
+  { at = "4001ms", to = "synth", note_on = [1, 65, 100] },
+  { at = "4101ms", to = "synth", note_off = [1, 65, 0] },
+  { at = "4151ms", to = "synth", note_on = [1, 65, 60] },
+  { at = "4251ms", to = "synth", note_off = [1, 65, 0] },
+]

@@ -8,7 +8,7 @@ use toml::{Spanned, Value};
 use super::fields::{Fields, Problems, RawTable};
 use super::params::{bank, duration, number, signed_unit, unit};
 use super::patch::{Port, PortType};
-use crate::value::{TypeSet, ValueType};
+use crate::value::{Time, TypeSet, ValueType};
 
 const BIPOLAR: TypeSet = TypeSet::of(&[ValueType::Bipolar]);
 
@@ -164,7 +164,7 @@ pub enum Node {
     },
     /// Holds everything back.
     Delay {
-        time: Duration,
+        time: Time,
     },
     /// The longest and the shortest are at both ends of the travel, in either
     /// order. Neither is zero, because the progression follows their ratio.
@@ -269,7 +269,7 @@ pub enum Setting {
     Intervals(Vec<i8>),
     Semitones(i8),
     Bank(u16),
-    Duration(Duration),
+    Duration(Time),
 }
 
 impl Node {
@@ -1009,10 +1009,13 @@ fn to_duration(fields: &mut Fields) -> Option<Node> {
         _ => Err("two durations, such as [\"10ms\", \"2s\"]"),
     };
     let reason = match found {
-        Ok(out) if out.iter().all(|time| !time.is_zero()) => {
-            return Some(Node::ToDuration { out });
+        Ok([Time::Fixed(first), Time::Fixed(last)]) => {
+            if !first.is_zero() && !last.is_zero() {
+                return Some(Node::ToDuration { out: [first, last] });
+            }
+            "`out` must not contain 0: the progression follows the ratio of both ends".into()
         }
-        Ok(_) => "`out` must not contain 0: the progression follows the ratio of both ends".into(),
+        Ok(_) => "`out` cannot contain a note value, such as \"1/8\": most durations between two of them do not follow the tempo. Use a `selector` parameter to choose among them".into(),
         Err(expected) => format!("`out` must be {expected}"),
     };
     fields.error(value.span(), reason);

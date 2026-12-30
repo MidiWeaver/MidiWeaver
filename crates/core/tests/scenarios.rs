@@ -300,3 +300,8 @@ fn dynamics() {
 fn echo() {
     run("echo.toml");
 }
+
+#[test]
+fn synced_echo() {
+    run("synced_echo.toml");
+}

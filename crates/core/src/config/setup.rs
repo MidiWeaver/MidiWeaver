@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
+use std::time::Duration;
 
 use serde::Deserialize;
 use toml::{Spanned, Value};
@@ -10,10 +11,10 @@ use super::Library;
 use super::fields::{Fields, Problem, Problems, RawTable};
 use super::hardware::{ENCODER, Input, Names, Reads};
 use super::node::{Node, Setting, Slot};
-use super::params::number;
+use super::params::{duration, number};
 use super::patch::{Instance, Patch, Port, PortType, Target};
 use super::send::{RawSend, Send, send};
-use crate::value;
+use crate::value::{self, Time};
 
 /// What the engine runs: each flow of each patch, between two devices.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -38,6 +39,25 @@ pub struct Setup {
     /// The controls that change the scene.
     pub triggers: Vec<Trigger>,
     pub selectors: Vec<Selector>,
+    /// Always there when a duration is a note value.
+    pub clock: Option<Clock>,
+}
+
+/// What gives the tempo.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Clock {
+    /// The duration of a beat, which is a quarter note. With `from`, until the
+    /// clock is received.
+    pub beat: Duration,
+    /// Name of the input whose clock is followed.
+    pub from: Option<String>,
+}
+
+impl Clock {
+    /// 300 bpm.
+    pub const SHORTEST_BEAT: Duration = Duration::from_millis(200);
+    /// 20 bpm.
+    pub const LONGEST_BEAT: Duration = Duration::from_secs(3);
 }
 
 /// Buttons that act together as a selector.
@@ -74,6 +94,20 @@ pub struct Flow {
 }
 
 impl Flow {
+    fn needs_tempo(&self) -> bool {
+        let options = self.live.iter().filter_map(|live| live.options.as_ref());
+        let is_beats = |setting: &Setting| matches!(setting, Setting::Duration(Time::Beats(_)));
+        options.flatten().any(is_beats)
+            || self.through.iter().any(|node| {
+                matches!(
+                    node,
+                    Node::Delay {
+                        time: Time::Beats(_)
+                    }
+                )
+            })
+    }
+
     /// Whether `pickup` on the input `name` has an effect here. A calculation
     /// also depends on other controls, which have no reason to wait.
     pub(super) fn picks_up(&self, name: &str) -> bool {
@@ -124,6 +158,7 @@ const ADC_POSITIONS: u8 = 16;
 struct RawSetup {
     start: Option<Spanned<String>>,
     resume: Option<Spanned<bool>>,
+    clock: Option<Spanned<RawTable>>,
     #[serde(default)]
     selectors: BTreeMap<Spanned<String>, Spanned<RawTable>>,
     #[serde(default)]
@@ -252,8 +287,35 @@ pub(super) fn parse(
         scene_names.push(name.into_inner());
     }
     let mut all = Setup::default();
+    let has_clock = raw.clock.is_some();
+    let clock_span = raw.clock.as_ref().map(Spanned::span);
+    let clock = raw.clock.and_then(|table| clock(table, sources, problems));
+    let mut follows_tempo = false;
     for (scene, raw) in routes {
+        let span = raw.span();
+        let known = (all.flows.len(), all.setters.len(), all.params.len());
         route(scene, raw, sources, library, &mut all, problems);
+        let setters = all.setters[known.1..].iter().map(|setter| &setter.flow);
+        let needs_tempo = all.flows[known.0..]
+            .iter()
+            .chain(setters)
+            .any(Flow::needs_tempo)
+            || all.params[known.2..]
+                .iter()
+                .any(|value| matches!(value, value::Value::Duration(Time::Beats(_))));
+        follows_tempo |= needs_tempo;
+        if needs_tempo && !has_clock {
+            let reason =
+                "this route uses note values, such as \"1/8\": they need a tempo, in `[clock]`";
+            problems.add(span, reason);
+        }
+    }
+    if let Some(span) = clock_span
+        && !follows_tempo
+        && problems.errors.is_empty()
+    {
+        let reason = "`[clock]` has no effect: no duration is a note value, such as \"1/8\"";
+        problems.warn(span, reason);
     }
     for name in selector_names {
         let used = |control: &String| control == name.get_ref();
@@ -276,7 +338,48 @@ pub(super) fn parse(
         resume: raw.resume.is_some_and(Spanned::into_inner),
         triggers,
         selectors: selectors.into_values().flatten().collect(),
+        clock,
         ..all
+    })
+}
+
+/// The tempo, in `[clock]`.
+fn clock(table: Spanned<RawTable>, sources: Sources, problems: &mut Problems) -> Option<Clock> {
+    let span = table.span();
+    let owner = "`[clock]`";
+    let mut fields = Fields::new(table.into_inner(), span, owner.into(), problems);
+    let tempo = fields.required("tempo");
+    let beat = tempo.and_then(|tempo| {
+        let beat = match duration(tempo.get_ref()) {
+            Ok(Time::Fixed(beat))
+                if (Clock::SHORTEST_BEAT..=Clock::LONGEST_BEAT).contains(&beat) =>
+            {
+                Some(beat)
+            }
+            _ => None,
+        };
+        if beat.is_none() {
+            let reason = "`tempo` must be from 20 to 300 bpm, such as \"120bpm\"";
+            fields.error(tempo.span(), reason);
+        }
+        beat
+    });
+    let from = fields.optional("from");
+    let from = fields.string("from", from);
+    let problems = fields.finish();
+    if let Some(from) = &from {
+        check_source(
+            owner,
+            (PortType::Midi, None),
+            "input",
+            (from.get_ref(), find_input(sources, from.get_ref())),
+            from.span(),
+            problems,
+        );
+    }
+    Some(Clock {
+        beat: beat?,
+        from: from.map(Spanned::into_inner),
     })
 }
 

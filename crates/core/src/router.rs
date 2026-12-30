@@ -11,10 +11,11 @@ use crate::agenda::{Agenda, Entry, Held, Place};
 use crate::config::{
     self, Config, Control, ControlMessage, Input, Node, Operation, Reads, Relative, Setting, Slot,
 };
-use crate::midi::Message;
+use crate::midi::{Message, RealTime};
 use crate::node::{self, Signal};
 use crate::notes::{SUSTAIN, Source, Spring, Tracker};
 use crate::switch::Switch;
+use crate::tempo::Tempo;
 use crate::value::Value;
 
 /// Position of an input or output name in alphabetical order.
@@ -73,6 +74,7 @@ struct Flows {
     settings: Vec<Settings>,
     tracker: Tracker,
     agenda: Agenda,
+    tempo: Tempo,
     /// The outputs that have received the message being handled, if it has no
     /// channel.
     served: Vec<PortId>,
@@ -451,6 +453,8 @@ impl Router {
             })
         });
         let settings = settings.collect();
+        let clock = config.setup.clock.as_ref();
+        let source = clock.and_then(|clock| input_id(clock.from.as_deref()?));
         let panic = config.hardware.panic.as_deref().and_then(input_id);
         Self {
             flows: Flows {
@@ -469,6 +473,7 @@ impl Router {
                 settings,
                 tracker: Tracker::new(outputs.len()),
                 agenda: Agenda::new(),
+                tempo: Tempo::new(clock, source),
                 served: Vec::with_capacity(outputs.len()),
                 waiting: Vec::with_capacity(config.setup.flows.len()),
             },
@@ -538,6 +543,9 @@ impl Router {
             } => (channel, number),
             _ => (message.channel().unwrap_or(0), 0),
         };
+        if *message == Message::RealTime(RealTime::Clock) {
+            self.flows.tempo.tick(input, self.flows.agenda.now);
+        }
         self.flows
             .dispatch(input, key, Event::Midi(message), &mut send);
     }
@@ -577,6 +585,12 @@ impl Router {
     /// nodes. Reported once, until there is room again.
     pub fn take_full(&mut self) -> bool {
         self.flows.agenda.take_full()
+    }
+
+    /// The tempo of the clock that is followed, in beats per minute, to report
+    /// it. Only when it has changed by 1 or more.
+    pub fn take_tempo(&mut self) -> Option<f64> {
+        self.flows.tempo.take_change()
     }
 
     /// The state of a switch at startup: nothing is sent, but the settings that
@@ -662,6 +676,7 @@ impl Router {
     /// holds, when its device is unplugged.
     pub fn unplug(&mut self, input: PortId, mut send: impl FnMut(PortId, &Message)) {
         self.flows.agenda.forget(input);
+        self.flows.tempo.forget(input);
         self.flows.tracker.release(input, &mut send);
         for flow in &mut self.flows.list {
             if flow.origin.device == input {
@@ -804,11 +819,12 @@ impl Flow {
         true
     }
 
-    /// The first `delay` from this position of the flow, and its setting.
-    fn next_delay(&self, from: usize) -> Option<(usize, Duration)> {
+    /// The first `delay` from this position of the flow, and its setting when a
+    /// beat lasts `beat`.
+    fn next_delay(&self, from: usize, beat: Duration) -> Option<(usize, Duration)> {
         let mut nodes = self.through.iter().enumerate().skip(from);
         nodes.find_map(|(i, node)| match node {
-            Node::Delay { time } => Some((i, *time)),
+            Node::Delay { time } => Some((i, time.at(beat))),
             _ => None,
         })
     }
@@ -850,7 +866,7 @@ impl Flow {
         &mut self,
         index: usize,
         active: bool,
-        agenda: &mut Agenda,
+        (agenda, beat): (&mut Agenda, Duration),
         shared: Shared<'_>,
         send: &mut dyn FnMut(PortId, &Message),
     ) {
@@ -861,7 +877,7 @@ impl Flow {
             key: self.origin.key(),
             press: 0,
         };
-        let delay = self.next_delay(0);
+        let delay = self.next_delay(0, beat);
         let first = self.combined.as_ref().and_then(|combined| combined.first);
         let place = delay.map(|(node, time)| Place::new(source, node, agenda.now, time));
         let mode = if active { Mode::Send } else { Mode::Follow };
@@ -948,8 +964,9 @@ impl Flow {
     }
 
     /// Makes an encoder start from the value of the parameter that it sets, as
-    /// [`Self::align`] does. In a calculation, it has its own value.
-    fn align_param(&mut self, target: Value) {
+    /// [`Self::align`] does, when a beat lasts `beat`. In a calculation, it has
+    /// its own value.
+    fn align_param(&mut self, target: Value, beat: Duration) {
         if self.through.iter().any(Node::is_combined) {
             return;
         }
@@ -971,7 +988,7 @@ impl Flow {
                     (Value::Number(target), Value::Number(value))
                     | (Value::Bipolar(target), Value::Bipolar(value)) => (value - target).abs(),
                     (Value::Duration(target), Value::Duration(value)) => {
-                        value.abs_diff(target).as_secs_f64()
+                        value.at(beat).abs_diff(target.at(beat)).as_secs_f64()
                     }
                     _ => f64::INFINITY,
                 };
@@ -1327,7 +1344,7 @@ impl Flows {
             let value = &mut self.params.values[param];
             let mover = &mut self.params.movers[param];
             if setter.origin.device == input && setter.origin.is_from(event) {
-                setter.align_param(*value);
+                setter.align_param(*value, self.tempo.beat);
             }
             let mut change = Change::Nothing;
             for (id, event) in self.changed.iter().chain([&(input, event)]) {
@@ -1420,6 +1437,7 @@ impl Flows {
         let changed = &self.changed;
         let active = |scene: Option<usize>| scene.is_none() || scene == current;
         let (tracker, agenda) = (&mut self.tracker, &mut self.agenda);
+        let beat = self.tempo.beat;
         let served = &mut self.served;
         served.clear();
         let waiting = &mut self.waiting;
@@ -1447,7 +1465,7 @@ impl Flows {
                     moved |= flow.receive(*id, *event, active);
                 }
                 if moved {
-                    flow.send_combined(index, active, agenda, shared, send);
+                    flow.send_combined(index, active, (agenda, beat), shared, send);
                 }
                 continue;
             }
@@ -1458,7 +1476,7 @@ impl Flows {
                 None if device == input => (input, key, event),
                 None => continue,
             };
-            let delay = flow.next_delay(0);
+            let delay = flow.next_delay(0, beat);
             if flow.origin.encoder.is_some() {
                 if !active || !flow.origin.is_from(event) {
                     continue;
@@ -1552,13 +1570,15 @@ impl Flows {
             let flow = &mut self.list[source.flow];
             let active = flow.scene.is_none_or(|scene| Some(scene) == self.scene);
             let stale = place.stale || !active;
-            let next = flow.next_delay(place.node + 1).map(|(node, time)| Place {
-                node,
-                at: due,
-                time,
-                stale,
-                ..place
-            });
+            let next = flow
+                .next_delay(place.node + 1, self.tempo.beat)
+                .map(|(node, time)| Place {
+                    node,
+                    at: due,
+                    time,
+                    stale,
+                    ..place
+                });
             let shared = Shared {
                 tracker: &mut self.tracker,
                 served: &mut self.served,

@@ -7,7 +7,7 @@ use crate::config::{
     CurveType, Degrees, MessageType, Node, Operand, Operation, Outside, Selection,
 };
 use crate::midi::{Message, RealTime};
-use crate::value::Value;
+use crate::value::{Time, Value};
 
 /// What travels between two nodes.
 #[derive(Debug)]
@@ -21,7 +21,7 @@ pub(crate) enum Signal<'a> {
     Bipolar(f64),
     /// Position of a selector, from 0.
     Position(u8),
-    Duration(Duration),
+    Duration(Time),
 }
 
 impl From<Value> for Signal<'_> {
@@ -235,7 +235,7 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
         // straight through.
         Node::Delay { .. } => next(signal),
         Node::ToDuration { out } => next(match signal.number() {
-            Some(value) => Signal::Duration(between(*out, value)),
+            Some(value) => Signal::Duration(Time::Fixed(between(*out, value))),
             None => signal,
         }),
         Node::Transpose { semitones } => replace_note(|note| shift(note, *semitones), signal, next),

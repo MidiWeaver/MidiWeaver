@@ -62,7 +62,27 @@ pub enum Value {
     Bipolar(f64),
     /// Of a selector, from 0.
     Position(u8),
-    Duration(Duration),
+    Duration(Time),
+}
+
+/// A length of time as it is written.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Time {
+    Fixed(Duration),
+    /// A number of beats, which are quarter notes. The tempo decides how long
+    /// they last.
+    Beats(f64),
+}
+
+impl Time {
+    /// The length at a given tempo, for which a beat lasts `beat`.
+    #[must_use]
+    pub fn at(self, beat: Duration) -> Duration {
+        match self {
+            Self::Fixed(time) => time,
+            Self::Beats(count) => beat.mul_f64(count),
+        }
+    }
 }
 
 /// The value types that can be present at one point of a flow.

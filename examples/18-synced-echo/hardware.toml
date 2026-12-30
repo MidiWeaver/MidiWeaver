@@ -1,0 +1,25 @@
+[inputs.keyboard]
+type = "midi"
+device = "KeyStep"
+
+[inputs.controller]
+type = "midi"
+device = "nanoKONTROL"
+
+# It gives the tempo. Turn on its MIDI clock.
+[inputs.drums]
+type = "midi"
+device = "BeatStep"
+
+# To see the channel and CC numbers your controller sends:
+# midiweaver monitor
+[inputs.length_knob]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 16
+as = "selector"
+
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"
