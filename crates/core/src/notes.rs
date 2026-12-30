@@ -1,6 +1,6 @@
 //! What the engine currently holds down on the outputs: notes, sustain pedals,
 //! pitch bends and aftertouch. A note off is sent only when nothing holds the
-//! note any more.
+//! note any more. Also the last value of each controller.
 
 use crate::midi::Message;
 use crate::router::PortId;
@@ -68,6 +68,30 @@ pub(crate) struct Tracker {
     bent: Vec<Option<Source>>,
     /// For each output, one bit per channel that received a message.
     used: Vec<u16>,
+    controllers: Controllers,
+}
+
+/// The last value sent for each output, channel and CC, in this order.
+#[derive(Debug)]
+struct Controllers(Vec<Option<u8>>);
+
+impl Controllers {
+    const PER_OUTPUT: usize = 16 * 128;
+
+    fn place(output: PortId, channel: u8, number: u8) -> usize {
+        output.index() * Self::PER_OUTPUT + usize::from(channel - 1) * 128 + usize::from(number)
+    }
+
+    fn set(&mut self, output: PortId, message: &Message) {
+        if let Message::ControlChange {
+            channel,
+            number,
+            value,
+        } = *message
+        {
+            self.0[Self::place(output, channel, number)] = Some(value);
+        }
+    }
 }
 
 impl Tracker {
@@ -79,6 +103,7 @@ impl Tracker {
             sustain: Vec::with_capacity(64),
             bent: vec![None; outputs * 16 * Spring::ALL.len()],
             used: vec![0; outputs],
+            controllers: Controllers(vec![None; outputs * Controllers::PER_OUTPUT]),
         }
     }
 
@@ -87,6 +112,18 @@ impl Tracker {
         if let Some(channel) = message.channel() {
             self.used[output.index()] |= 1 << (channel - 1);
         }
+        self.controllers.set(output, message);
+    }
+
+    /// The last value sent for a CC, if there is one.
+    pub fn controller(&self, output: PortId, channel: u8, number: u8) -> Option<u8> {
+        self.controllers.0[Controllers::place(output, channel, number)]
+    }
+
+    /// The device on this output may have been changed or switched off.
+    pub fn forget_controllers(&mut self, output: PortId) {
+        let start = Controllers::place(output, 1, 0);
+        self.controllers.0[start..start + Controllers::PER_OUTPUT].fill(None);
     }
 
     /// Records a message about to be sent. `false` means it must not be sent.
@@ -256,7 +293,9 @@ impl Tracker {
                 .iter()
                 .any(|&(o, c, _)| (o, c) == (output, channel));
             if !still_held {
-                send(output, &control_change(channel, SUSTAIN));
+                let message = control_change(channel, SUSTAIN);
+                self.controllers.set(output, &message);
+                send(output, &message);
             }
         }
     }
@@ -273,7 +312,9 @@ impl Tracker {
         for (output, used) in self.used.iter().enumerate() {
             for channel in (1..=16).filter(|channel| used & (1 << (channel - 1)) != 0) {
                 for number in [SUSTAIN, ALL_NOTES_OFF] {
-                    send(PortId::new(output), &control_change(channel, number));
+                    let message = control_change(channel, number);
+                    self.controllers.set(PortId::new(output), &message);
+                    send(PortId::new(output), &message);
                 }
             }
         }

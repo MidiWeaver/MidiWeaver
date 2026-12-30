@@ -73,7 +73,23 @@ pub fn load(dir: &Path) -> Result<Config, Vec<ConfigError>> {
         setup::parse(text, names.as_ref(), &mut library, problems)
     });
     report.append(library.report);
-    let Report { errors, warnings } = report;
+    let Report {
+        errors,
+        mut warnings,
+    } = report;
+    if let (Some(names), Some(setup)) = (&names, &setup) {
+        for (name, line) in &names.pickups {
+            if !setup.flows.iter().any(|flow| flow.picks_up(name)) {
+                warnings.push(ConfigError {
+                    file: dir.join("hardware.toml"),
+                    line: Some(*line),
+                    reason: format!(
+                        "input `{name}`: `pickup` has no effect: no route turns this control alone into a CC"
+                    ),
+                });
+            }
+        }
+    }
 
     match (names.and_then(hardware::Names::complete), setup) {
         (Some(hardware), Some(setup)) if errors.is_empty() => Ok(Config {

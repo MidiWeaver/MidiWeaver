@@ -1,0 +1,35 @@
+# A knob with `pickup` sends nothing until it has reached or passed the last
+# value of its CC, whether this value comes from itself or from the settings of
+# a scene.
+config = "examples/12-pickup"
+events = [
+  # Nothing is known: it acts at once.
+  { at = "0ms", from = "controller", cc = [1, 16, 50] },
+  { at = "10ms", from = "controller", cc = [1, 16, 38] },
+  # The chorus sets the reverb to 64.
+  { at = "20ms", from = "controller", cc = [1, 33, 127] },
+  { at = "30ms", from = "controller", cc = [1, 16, 40] },
+  { at = "40ms", from = "controller", cc = [1, 16, 63] },
+  # Passes 64 without stopping there.
+  { at = "50ms", from = "controller", cc = [1, 16, 70] },
+  { at = "60ms", from = "controller", cc = [1, 16, 110] },
+  # The verse left its filter at 38.
+  { at = "70ms", from = "controller", cc = [1, 32, 127] },
+  { at = "80ms", from = "controller", cc = [1, 16, 109] },
+  { at = "90ms", from = "controller", cc = [1, 16, 39] },
+  { at = "100ms", from = "controller", cc = [1, 16, 38] },
+  { at = "110ms", from = "controller", cc = [1, 16, 45] },
+  # The synth may have been switched off: its values are not known any more.
+  { at = "120ms", to = "synth", connect = true },
+  { at = "130ms", from = "controller", cc = [1, 16, 90] },
+]
+expect = [
+  { at = "0ms", to = "synth", cc = [1, 74, 50] },
+  { at = "10ms", to = "synth", cc = [1, 74, 38] },
+  { at = "20ms", to = "synth", cc = [1, 91, 64] },
+  { at = "50ms", to = "synth", cc = [1, 91, 70] },
+  { at = "60ms", to = "synth", cc = [1, 91, 110] },
+  { at = "100ms", to = "synth", cc = [1, 74, 38] },
+  { at = "110ms", to = "synth", cc = [1, 74, 45] },
+  { at = "130ms", to = "synth", cc = [1, 74, 90] },
+]

@@ -47,7 +47,7 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
    - Sending settings when a scene starts, such as a program for the synthesizer. Done.
    - Keeping the active scene across reboots. Done.
    - Starting by itself when the Pi starts, with a system service. Done.
-   - Pot "pickup" mode, so that a value does not jump.
+   - Pot "pickup" mode, so that a value does not jump. Done.
    - Relative encoders.
 2. **DIN input**, with its schematic and guide. The output is already in v0.
 3. **Time.**

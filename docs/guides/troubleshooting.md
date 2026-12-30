@@ -59,6 +59,9 @@ It covers the channels used since MidiWeaver started. After a crash, it cannot s
 
 Then please [report it](https://github.com/MidiWeaver/MidiWeaver/issues) with your TOML files and the model of the synthesizer: this should not happen.
 
+## A knob does nothing
+With `pickup = true`, it may be [waiting to reach the value in use](pickup.md#a-knob-does-nothing). Turn it from one end to the other.
+
 ## A potentiometer or a switch misbehaves
 - Values change by themselves, or a switch gives several notes: see the page of the [MCP3008](../hardware/mcp3008.md#check) or of the [MCP23017](../hardware/mcp23017.md#check).
 - The device is not found: check that SPI or I2C is enabled, as explained on the same pages.

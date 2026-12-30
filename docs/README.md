@@ -17,6 +17,7 @@ You describe this in a few text files, without programming.
 
 ## Guides
 - [Change a setting while playing](guides/live-control.md)
+- [Avoid jumps with a knob](guides/pickup.md)
 - [Combine several controls](guides/combine-controls.md)
 - [Use scenes](guides/scenes.md)
 - [Start with the Pi](guides/start-with-the-pi.md)

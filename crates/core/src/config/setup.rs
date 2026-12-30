@@ -66,6 +66,16 @@ pub struct Flow {
     pub to: String,
 }
 
+impl Flow {
+    /// Whether `pickup` on the input `name` has an effect here. A calculation
+    /// also depends on other controls, which have no reason to wait.
+    pub(super) fn picks_up(&self, name: &str) -> bool {
+        self.from == name
+            && !self.through.iter().any(Node::is_combined)
+            && self.through.iter().any(|n| matches!(n, Node::ToCc { .. }))
+    }
+}
+
 /// A setting that follows a control. Until the control moves, it keeps the
 /// value it has in the node.
 #[derive(Clone, Debug, PartialEq)]
