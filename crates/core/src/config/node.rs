@@ -120,6 +120,72 @@ impl Order {
 pub(super) const ORDERS: &str = "up, down, up_down, up_down_twice, played, random or chord";
 /// How many octaves an arpeggio can cover.
 pub(super) const OCTAVES: std::ops::RangeInclusive<i64> = 1..=4;
+/// How many steps the rhythm of an arpeggio can last.
+pub(super) const STEPS: std::ops::RangeInclusive<i64> = 1..=32;
+pub(super) const HITS: std::ops::RangeInclusive<i64> = 0..=32;
+pub(super) const OFFSET: std::ops::RangeInclusive<i64> = 0..=31;
+
+/// Which steps of an arpeggiator play.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rhythm {
+    /// How many steps play in each cycle. More than `steps` is all of them.
+    pub hits: u8,
+    /// The length of a cycle, 1 to 32.
+    pub steps: u8,
+    /// By how many steps the rhythm is late.
+    pub offset: u8,
+}
+
+impl Rhythm {
+    /// Every step plays.
+    const FULL: Self = Self {
+        hits: 1,
+        steps: 1,
+        offset: 0,
+    };
+
+    /// Whether a step plays, from its number, counted from 0.
+    pub(crate) fn plays(self, step: u64) -> bool {
+        let steps = u64::from(self.steps.clamp(1, 32));
+        let place = (step % steps + steps - u64::from(self.offset) % steps) % steps;
+        self.pattern() >> place & 1 == 1
+    }
+
+    /// One bit for each step, the first one in the lowest: 1 if it plays.
+    ///
+    /// The hits and the silences begin as groups of one step. Each round adds a
+    /// group of the less numerous kind to as many of the other, until no more
+    /// than one group is left alone. A silence always follows the first hit.
+    fn pattern(self) -> u64 {
+        let steps = u32::from(self.steps.clamp(1, 32));
+        let hits = u32::from(self.hits).min(steps);
+        if hits == 0 {
+            return 0;
+        }
+        // The steps of a group, how many there are, and the number of groups.
+        let mut first = (1_u64, 1_u32, hits);
+        let mut second = (0_u64, 1_u32, steps - hits);
+        while second.2 > 1 || (first.1 == 1 && second.2 == 1) {
+            let pairs = first.2.min(second.2);
+            let pair = (first.0 | second.0 << first.1, first.1 + second.1, pairs);
+            second = if first.2 > pairs {
+                (first.0, first.1, first.2 - pairs)
+            } else {
+                (second.0, second.1, second.2 - pairs)
+            };
+            first = pair;
+        }
+        let mut pattern = 0;
+        let mut length = 0;
+        for (group, size, count) in [first, second] {
+            for _ in 0..count {
+                pattern |= group << length;
+                length += size;
+            }
+        }
+        pattern
+    }
+}
 
 /// The settings of an arpeggiator.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,6 +203,7 @@ pub struct Arpeggio {
     pub swing: f64,
     /// The notes go on once their keys are up, until the next chord.
     pub hold: bool,
+    pub rhythm: Rhythm,
 }
 
 impl Arpeggio {
@@ -317,6 +384,9 @@ pub enum Slot {
     Gate,
     Swing,
     Hold,
+    Hits,
+    Steps,
+    Offset,
     Out(usize),
     Channels(usize),
     Ccs(usize),
@@ -347,6 +417,9 @@ impl Slot {
             ("gate", None) => Self::Gate,
             ("swing", None) => Self::Swing,
             ("hold", None) => Self::Hold,
+            ("hits", None) => Self::Hits,
+            ("steps", None) => Self::Steps,
+            ("offset", None) => Self::Offset,
             ("out", Some(i)) => Self::Out(i),
             ("channels", Some(i)) => Self::Channels(i),
             ("cc", Some(i)) => Self::Ccs(i),
@@ -360,7 +433,7 @@ impl Slot {
 /// What a slot receives.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Setting {
-    /// A channel, a note, a controller number or a number of octaves.
+    /// A channel, a note, a controller number or a number of octaves or steps.
     Id(u8),
     /// Usually 0 to 1, or -1 to 1 if it is bipolar.
     Number(f64),
@@ -467,6 +540,15 @@ impl Node {
             }
             (Setting::Id(new), Slot::Octaves, Self::Arpeggiator(settings)) => {
                 settings.octaves = *new;
+            }
+            (Setting::Id(new), Slot::Hits, Self::Arpeggiator(settings)) => {
+                settings.rhythm.hits = *new;
+            }
+            (Setting::Id(new), Slot::Steps, Self::Arpeggiator(settings)) => {
+                settings.rhythm.steps = *new;
+            }
+            (Setting::Id(new), Slot::Offset, Self::Arpeggiator(settings)) => {
+                settings.rhythm.offset = *new;
             }
             (Setting::Number(new), Slot::Gate, Self::Arpeggiator(settings)) => {
                 settings.gate = *new;
@@ -876,6 +958,7 @@ fn arpeggiator(fields: &mut Fields) -> Option<Node> {
             hold
         }
     };
+    let rhythm = rhythm(fields);
     Some(Node::Arpeggiator(Arpeggio {
         id: 0,
         step: step?,
@@ -884,7 +967,35 @@ fn arpeggiator(fields: &mut Fields) -> Option<Node> {
         gate: gate?,
         swing: swing?,
         hold: hold?,
+        rhythm: rhythm?,
     }))
+}
+
+/// The optional keys `hits`, `steps` and `offset` of an arpeggiator.
+fn rhythm(fields: &mut Fields) -> Option<Rhythm> {
+    let spans = ["hits", "steps", "offset"].map(|key| fields.span_of(key));
+    let Some(span) = spans.iter().flatten().next().cloned() else {
+        return Some(Rhythm::FULL);
+    };
+    let hits = fields.required("hits");
+    let hits = fields.integer("hits", hits, HITS);
+    let steps = fields.required("steps");
+    let steps = fields.integer("steps", steps, STEPS);
+    let offset = fields.optional("offset");
+    let offset = match offset {
+        None => Some(0),
+        Some(value) => fields.integer("offset", Some(value), OFFSET),
+    };
+    let (hits, steps, offset) = (hits?, steps?, offset?);
+    if hits > steps {
+        fields.error(span, "`hits` cannot be more than `steps`");
+        return None;
+    }
+    Some(Rhythm {
+        hits,
+        steps,
+        offset,
+    })
 }
 
 fn split(fields: &mut Fields, span: Range<usize>) -> Option<Node> {
@@ -1233,6 +1344,58 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    fn rhythm(hits: u8, steps: u8, offset: u8) -> String {
+        let rhythm = Rhythm {
+            hits,
+            steps,
+            offset,
+        };
+        let plays = |step| if rhythm.plays(step) { 'x' } else { '.' };
+        (0..steps.into()).map(plays).collect()
+    }
+
+    #[test]
+    fn rhythms() {
+        for (hits, steps, expected) in [
+            (0, 4, "...."),
+            (1, 1, "x"),
+            (1, 4, "x..."),
+            (2, 5, "x.x.."),
+            (3, 4, "x.xx"),
+            (3, 8, "x..x..x."),
+            (4, 4, "xxxx"),
+            (4, 16, "x...x...x...x..."),
+            (5, 8, "x.xx.xx."),
+            (7, 16, "x..x.x.x..x.x.x."),
+            // When settings that change while playing do not go together.
+            (9, 4, "xxxx"),
+        ] {
+            assert_eq!(rhythm(hits, steps, 0), expected, "{hits} of {steps}");
+        }
+        assert_eq!(rhythm(3, 8, 1), ".x..x..x");
+        assert_eq!(rhythm(3, 8, 2), "x.x..x..");
+        assert_eq!(rhythm(3, 8, 9), rhythm(3, 8, 1));
+    }
+
+    /// Wherever one looks, there are as many hits as elsewhere, or one more.
+    #[test]
+    fn every_rhythm_is_even() {
+        for steps in 1..=32_u8 {
+            for hits in 1..=steps {
+                let rhythm = rhythm(hits, steps, 0);
+                assert!(rhythm.starts_with('x'), "{rhythm}");
+                let count = |text: &str| text.matches('x').count();
+                assert_eq!(count(&rhythm), usize::from(hits));
+                let twice = rhythm.repeat(2);
+                for length in 1..usize::from(steps) {
+                    let counts = (0..usize::from(steps)).map(|i| count(&twice[i..i + length]));
+                    let (min, max) = (counts.clone().min(), counts.max());
+                    assert!(max.unwrap() - min.unwrap() <= 1, "{rhythm}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn each_node_has_a_page() {

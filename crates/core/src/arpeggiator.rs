@@ -3,7 +3,8 @@
 //!
 //! While the clock plays, a step that is a note value falls on a multiple of its
 //! length since Start. Otherwise, the steps are counted from the first key. With
-//! swing, every second step comes later than its place.
+//! swing, every second step comes later than its place. A rhythm leaves some of
+//! them silent.
 
 use std::ops::Range;
 use std::time::Duration;
@@ -86,32 +87,37 @@ struct Step<T> {
     place: T,
     /// How much later it comes.
     late: T,
-    /// Whether it is the second one of a pair.
-    second: bool,
+    /// How many steps come before it, since Start or the first key.
+    number: u64,
+}
+
+/// Swing takes the steps by pairs.
+const fn is_second(number: u64) -> bool {
+    number % 2 == 1
 }
 
 impl Step<Duration> {
-    fn new(place: Duration, second: bool, settings: &Arpeggio, tempo: &Tempo) -> Self {
+    fn new(place: Duration, number: u64, settings: &Arpeggio, tempo: &Tempo) -> Self {
         let length = settings.length(tempo.beat);
         Self {
             place,
-            late: length.mul_f64(settings.lateness(second)),
-            second,
+            late: length.mul_f64(settings.lateness(is_second(number))),
+            number,
         }
     }
 
-    const fn now(place: Duration, second: bool) -> Self {
+    const fn now(place: Duration, number: u64) -> Self {
         Self {
             place,
             late: Duration::ZERO,
-            second,
+            number,
         }
     }
 
     /// The step that follows one whose place is `last`.
-    fn after(last: (Duration, bool), settings: &Arpeggio, tempo: &Tempo) -> Self {
+    fn after(last: (Duration, u64), settings: &Arpeggio, tempo: &Tempo) -> Self {
         let place = last.0.saturating_add(settings.length(tempo.beat));
-        Self::new(place, !last.1, settings, tempo)
+        Self::new(place, last.1.wrapping_add(1), settings, tempo)
     }
 
     const fn due(self) -> Duration {
@@ -122,11 +128,12 @@ impl Step<Duration> {
 impl Step<f64> {
     /// The step after `count` others, each of which lasts `length` ticks.
     fn new(count: f64, length: f64, settings: &Arpeggio) -> Self {
-        let second = count.rem_euclid(2.0) > 0.5;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let number = count.round() as u64;
         Self {
             place: count * length,
-            late: length * settings.lateness(second),
-            second,
+            late: length * settings.lateness(is_second(number)),
+            number,
         }
     }
 
@@ -159,9 +166,9 @@ pub(crate) struct Arpeggiator {
     presses: u32,
     /// `None` when no key is down.
     next: Option<Next>,
-    /// The place of the last step without swing, since the first key, and
-    /// whether it was the second one of a pair.
-    last_step: Option<(Duration, bool)>,
+    /// The place without swing and the number of the last step, since the first
+    /// key.
+    last_step: Option<(Duration, u64)>,
     /// What sounds, and until when.
     sounding: Option<(Source, Duration)>,
     /// The last note played, since the first key.
@@ -315,12 +322,12 @@ impl Arpeggiator {
                 Some(last) => {
                     let next = Step::after(last, settings, tempo);
                     if next.due() < now {
-                        Step::now(now, next.second)
+                        Step::now(now, next.number)
                     } else {
                         next
                     }
                 }
-                None => Step::now(now, false),
+                None => Step::now(now, 0),
             }),
         });
     }
@@ -353,13 +360,13 @@ impl Arpeggiator {
     pub fn due(&mut self, settings: &Arpeggio, tempo: &Tempo, now: Duration) -> Option<Duration> {
         if self.next == Some(Next::Soon) {
             let first = Step::first(settings, tempo, now);
-            self.next = Some(first.map_or(Next::At(Step::now(now, false)), Next::Tick));
+            self.next = Some(first.map_or(Next::At(Step::now(now, 0)), Next::Tick));
         }
         self.next_step(tempo).filter(|time| *time <= now)
     }
 
     /// Plays the step that comes `at` this time, and plans the next one. Returns
-    /// where its notes are in `notes`.
+    /// where its notes are in `notes`: nowhere if the rhythm leaves it silent.
     pub fn play(
         &mut self,
         settings: &Arpeggio,
@@ -370,9 +377,9 @@ impl Arpeggiator {
     ) -> Range<usize> {
         let ticks = |count: f64| tempo.beat.mul_f64(count.max(0.0) / f64::from(TICKS));
         let last = match self.next {
-            Some(Next::At(step)) => (step.place, step.second),
-            Some(Next::Tick(step)) => (at.saturating_sub(ticks(step.late)), step.second),
-            _ => (at, false),
+            Some(Next::At(step)) => (step.place, step.number),
+            Some(Next::Tick(step)) => (at.saturating_sub(ticks(step.late)), step.number),
+            _ => (at, 0),
         };
         let (next, length) = match grid(settings.step, tempo, at) {
             Some((length, position)) => {
@@ -391,6 +398,9 @@ impl Arpeggiator {
         };
         self.next = Some(next);
         self.last_step = Some(last);
+        if !settings.rhythm.plays(last.1) {
+            return 0..0;
+        }
         self.sounding = Some((source, at.saturating_add(settings.sound(length))));
         self.arrange(settings, notes);
         self.choose(settings.order, notes)
@@ -401,7 +411,7 @@ impl Arpeggiator {
         if let (Some(Next::At(next)), Some((last, _))) = (&mut self.next, self.last_step)
             && now.saturating_sub(next.due()) > next.place.saturating_sub(last)
         {
-            *next = Step::now(now, next.second);
+            *next = Step::now(now, next.number);
         }
     }
 
