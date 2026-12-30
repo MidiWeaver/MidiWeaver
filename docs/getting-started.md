@@ -101,3 +101,4 @@ to = "synth"
 | `20-arpeggiator` | arpeggios in time with a drum machine, with buttons for the order of the notes and to hold them |
 | `21-rhythms` | a bass, chords and high notes from a single chord, each with its own rhythm |
 | `22-envelope` | a filter that opens with each key, and a volume that pumps with the bass drum |
+| `23-fading-arpeggio` | an arpeggio that fades away while you hold the chord |

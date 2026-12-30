@@ -1,0 +1,36 @@
+# A chord whose arpeggio fades to 0.3 of its force in 2 s, then a new phrase.
+config = "examples/23-fading-arpeggio"
+events = [
+  { at = "0ms", from = "keyboard", note_on = [1, 60, 96] },
+  { at = "0ms", from = "keyboard", note_on = [1, 64, 96] },
+  { at = "0ms", from = "keyboard", note_on = [1, 67, 96] },
+  { at = "2300ms", from = "keyboard", note_off = [1, 60, 0] },
+  { at = "2300ms", from = "keyboard", note_off = [1, 64, 0] },
+  { at = "2300ms", from = "keyboard", note_off = [1, 67, 0] },
+  { at = "3000ms", from = "keyboard", note_on = [1, 60, 96] },
+  { at = "3100ms", from = "keyboard", note_off = [1, 60, 0] },
+]
+expect = [
+  { at = "0ms", to = "synth", note_on = [1, 60, 96] },
+  { at = "125ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "250ms", to = "synth", note_on = [1, 64, 88] },
+  { at = "375ms", to = "synth", note_off = [1, 64, 0] },
+  { at = "500ms", to = "synth", note_on = [1, 67, 79] },
+  { at = "625ms", to = "synth", note_off = [1, 67, 0] },
+  { at = "750ms", to = "synth", note_on = [1, 60, 71] },
+  { at = "875ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "1000ms", to = "synth", note_on = [1, 64, 62] },
+  { at = "1125ms", to = "synth", note_off = [1, 64, 0] },
+  { at = "1250ms", to = "synth", note_on = [1, 67, 54] },
+  { at = "1375ms", to = "synth", note_off = [1, 67, 0] },
+  { at = "1500ms", to = "synth", note_on = [1, 60, 46] },
+  { at = "1625ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "1750ms", to = "synth", note_on = [1, 64, 37] },
+  { at = "1875ms", to = "synth", note_off = [1, 64, 0] },
+  { at = "2000ms", to = "synth", note_on = [1, 67, 29] },
+  { at = "2125ms", to = "synth", note_off = [1, 67, 0] },
+  { at = "2250ms", to = "synth", note_on = [1, 60, 29] },
+  { at = "2375ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "3000ms", to = "synth", note_on = [1, 60, 96] },
+  { at = "3125ms", to = "synth", note_off = [1, 60, 0] },
+]

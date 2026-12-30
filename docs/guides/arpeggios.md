@@ -277,6 +277,9 @@ through = [
 to = "out"
 ```
 
+### Let it fade away
+An [`envelope`](../nodes/envelope.md#move-a-setting) can lower the force, shorten the notes or slow the arpeggio down while you hold the chord. See [Make an arpeggio fade](envelopes.md#make-an-arpeggio-fade).
+
 ### Two keyboards
 | In `setup.toml` | Result |
 |---|---|

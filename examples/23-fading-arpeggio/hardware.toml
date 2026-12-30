@@ -1,0 +1,13 @@
+# Switch off the arpeggiator of the keyboard itself, if it has one.
+[inputs.keyboard]
+type = "midi"
+device = "KeyStep"
+
+# It gives the tempo. Turn on its MIDI clock.
+[inputs.drums]
+type = "midi"
+device = "BeatStep"
+
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"

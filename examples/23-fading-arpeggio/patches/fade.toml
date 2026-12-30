@@ -1,0 +1,28 @@
+# An arpeggio that begins loud and fades away while you hold the chord.
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+[params]
+force = { type = "unipolar", default = 1 }
+
+# From 1 to 0.3 in a whole note. With `retrigger = false`, a key added to the
+# chord does not make it loud again: release them all first.
+[[flows]]
+from = "keys"
+through = [
+  { node = "envelope", decay = "1/1", sustain = 0, retrigger = false },
+  { node = "range", out = [0.3, 1] },
+]
+to = "$force"
+
+# Each note takes the force of the moment when it is played.
+[[flows]]
+from = "keys"
+through = [
+  { node = "arpeggiator", step = "1/8" },
+  { node = "velocity", out = [0, "$force"] },
+]
+to = "out"

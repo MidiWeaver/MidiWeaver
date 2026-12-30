@@ -339,3 +339,8 @@ fn rhythms() {
 fn envelope() {
     run("envelope.toml");
 }
+
+#[test]
+fn fading_arpeggio() {
+    run("fading_arpeggio.toml");
+}

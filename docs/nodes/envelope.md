@@ -1,6 +1,6 @@
 # envelope
 
-Turns a key or a button into a movement: it rises when the key goes down, and comes back when the key goes up. This movement can open a filter, swell a volume or bend a note.
+Turns a key or a button into a movement: it rises when the key goes down, and comes back when the key goes up. This movement can open a filter, swell a volume, bend a note, or [change a setting of another node](#move-a-setting).
 
 **Handles** notes and `on_off`. **Gives** `unipolar`. **Nothing else goes through:** the notes, the pedal and the CCs need [a flow of their own](#example) to reach the synthesizer.
 
@@ -62,6 +62,43 @@ A CC acts on a whole channel, so all the keys share one envelope:
 - **It never jumps.** A new attack starts from the level of the moment, wherever it is.
 - **Each phase lasts the time that you wrote**, whatever level it starts from. With `release = "1/4"`, the movement is over exactly one beat after the key.
 
+## Move a setting
+With `to = "$name"`, the movement sets a [parameter](../reference/patch-toml.md#flows-that-set-a-parameter) instead of making a message. Any setting of a node can then move with the keys. Here, an arpeggio fades away while the chord is held:
+
+```toml
+[inputs]
+keys = "midi"
+
+[outputs]
+out = "midi"
+
+[params]
+force = { type = "unipolar", default = 1 }
+
+[[flows]]
+from = "keys"
+through = [
+  { node = "envelope", decay = "2s", sustain = 0, retrigger = false },
+  { node = "range", out = [0.3, 1] },
+]
+to = "$force"
+
+[[flows]]
+from = "keys"
+through = [
+  { node = "arpeggiator", step = "150ms" },
+  { node = "velocity", out = [0, "$force"] },
+]
+to = "out"
+```
+
+- Nothing is sent. A note takes the value of the moment when it is played, and keeps it.
+- The parameter is set before the notes of the same instant: the first note already has the level that its key gives.
+- Until the first key, the parameter has the value of the route, or its `default`. After that, it goes back to what the flow gives for 0, here 0.3.
+- The other nodes of the flow, such as [`to_duration`](to_duration.md), can come after it as usual. An [`arpeggiator`](arpeggiator.md) or a [`delay`](delay.md) cannot be used in such a flow.
+
+The example `23-fading-arpeggio` does this in time with a drum machine.
+
 ## Velocity
 With `velocity = 0`, the force does not count. With 1, a note played half as hard goes half as high. In between, it counts for a part:
 
@@ -101,5 +138,4 @@ A duration follows a knob through [`to_duration`](to_duration.md).
 - **A [`delay`](delay.md)** goes before the envelope, and then delays the whole movement. After it, it is refused.
 - **With a calculation after it**, such as [`mul`](mul.md) or [`sum`](sum.md), moving the other control also sends a value, even when no key is down.
 - The sustain pedal does not prolong it: only the keys count.
-- It cannot set a parameter yet.
 - Several devices in the list of a route share one envelope. Two routes have one each.
