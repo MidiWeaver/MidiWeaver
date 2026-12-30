@@ -7,7 +7,7 @@ Nine use cases (see `examples/`):
 
 0. Pass-through: one MIDI input to one output, unchanged and in order.
 1. Merge a keyboard and a CC controller into one MIDI channel.
-2. Generate MIDI events from potentiometers (MCP3008) and switches (MCP23017).
+2. Generate MIDI events from potentiometers (MCP3008), switches and encoders (GPIO, MCP23017).
 3. One-finger chords.
 4. Use the knobs and buttons of a MIDI controller like wired ones.
 5. Change a setting while playing, such as the kind of chord.
@@ -22,7 +22,7 @@ CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kep
 - `midiweaver check <dir>`: validate the configuration, report file, line and reason. Warnings do not make it invalid; `run` prints them too.
 - `midiweaver run <dir>`: run. `--log-events` prints events outside the real-time path. `--for <seconds>`, also for `monitor`, stops after that time.
 - `midiweaver ports`: list MIDI ports.
-- `midiweaver monitor [<dir>]`: print what every MIDI device sends, or what the inputs of `hardware.toml` receive, without routing. With a folder, it ends with the noise of the potentiometers and the bounces of the switches.
+- `midiweaver monitor [<dir>]`: print what every MIDI device sends, or what the inputs of `hardware.toml` receive, without routing. With a folder, it ends with the noise of the potentiometers, the bounces of the switches and the clicks of the encoders.
 - `midiweaver send <to> <message> <numbers>`: send one message; a note is released after half a second.
 - `midiweaver latency <send to> <receive from>`: send 1000 probe messages to a port and time their return on another, to measure the engine through a loopback ([pi-test.md](pi-test.md)).
 - `midiweaver mcp <dir>`: an MCP server on the standard input and output. Its tools run the commands above in separate processes, and read and write the files of `<dir>`, keeping the previous versions ([assistant.md](guides/assistant.md)).
@@ -37,7 +37,10 @@ An unknown key, node or input name is an error.
 - `cc`: one CC of a MIDI input. `source` (the name of a `midi` input), `channel`, `cc`, optional `as`: `unipolar`, `bipolar`, `on_off` or `selector`. Its default depends on the CC ([midi-messages.md](reference/midi-messages.md#control-changes)); a few CCs have none and need `as`. Optional `pickup` (default `false`), refused for `on_off` and `selector`. An encoder that sends movements has `right` and `left`, the values received for one click each way (1 and 127, 65 and 63, or 1 and 65, in either order), and optional `steps` 1..1000 (default 64), refused for a `selector`; it cannot be `on_off` nor have `pickup`. The CC also remains in the messages of its source.
 - `note`: one note of a MIDI input, such as a pad. `source`, `channel`, `note`, optional `as`: `on_off` (default) or `unipolar`, which is the velocity. With `unipolar`, optional `release`: `keep` (default), the release gives nothing, or `zero`, it gives 0. The note also remains in the messages of its source.
 - `pitchbend`, `aftertouch` (channel pressure) and `program`: another message of a MIDI input, with the same `source`, `channel` and `as` ([hardware.toml](reference/hardware-toml.md#type--pitchbend-aftertouch-or-program)). A program is the position itself.
-- `switch`: `chip = "mcp23017"`, `bus = "i2c-1"`, `address` (default 0x20), `pin` GPA0..GPA6 or GPB0..GPB6, `interrupt` GPIO0..GPIO27 (the Pi GPIO wired to INTA, which also signals port B), optional `debounce_ms` (default 10). All switches of a chip share the same `interrupt`; two chips cannot. Active low with internal pull-up.
+- `switch`: `pin`, optional `debounce_ms` (default 10).
+- `encoder`: `pins`, the contact that closes first to the right, then the other; optional `clicks_per_pulse` 1 (default), 2 or 4; optional `as`: `unipolar` (default), `bipolar` or `selector`; optional `steps`, as for a `cc`.
+
+The pins of a `switch` or an `encoder` are GPIO2..GPIO27 of the Pi, or, with `chip = "mcp23017"`, GPA0..GPA6 or GPB0..GPB6. The chip also needs `bus = "i2c-1"`, optional `address` (default 0x20) and `interrupt` GPIO0..GPIO27 (the Pi GPIO wired to INTA, which also signals port B). All inputs of a chip share the same `interrupt`; two chips cannot. Active low with internal pull-up. A pin used twice is an error, and so is a GPIO that the SPI bus, the I2C bus or the DIN output of the same file takes, when its place does not depend on the Pi.
 
 `[outputs.<name>]` with `type`:
 - `midi`: `device` and the same optional keys as `midi` inputs.
@@ -109,6 +112,7 @@ As a result, `range`, `curve`, the calculations and the `to_` nodes on a `midi` 
 - Between nodes, a value may go beyond its usual range; it is limited when it becomes MIDI. In the `out` of `range`, `curve` and `velocity`, a number beyond 10 gives a warning.
 - ADC value = raw / 1023. MIDI value = round(value * 127). A CC, an aftertouch or a pitch bend is sent only when its MIDI value changes and the raw value moved by at least `deadband` since the last one. The deadband is ignored when the new value is the one sent with the pot at either end (0 and 127 without `range`), or the centre of a pitch bend.
 - With `pickup`, a control sends a CC only if its MIDI value is equal to the last one sent for this CC, channel and output, or if it has passed it since its previous movement. Whatever sent this last value counts. The control also takes over when it gives its highest value and the one to reach is higher, or its lowest and the one to reach is lower. When no value is known, it sends at once; those of an output are forgotten each time it is connected. The position of a control is unknown until it moves, and after its device is unplugged. `pickup` acts on CCs only, not on parameters nor on flows with a calculation; if no flow uses it, it gives a warning. `--log-events` prints once each value that a control waits for.
+- The contacts of a wired encoder are followed step by step, so that bounces cancel out. A click counts when they reach the state that they have at rest.
 - An encoder moves by one step per click, 1 / `steps` of the travel, or one position for a selector, and stops at both ends. It starts from: for a CC, the position that gives the last value sent for this CC, channel and output, or the nearest value; for a program, the last one sent on this channel and output; for a parameter, its value; for the scene, the active one; otherwise, and when nothing is known, its own last value, which is 0 at first. One click that crosses the centre of a bipolar value stops there. It sends nothing if the result is the value in use. It moves only what belongs to the active scene or to no scene. In a flow with a calculation or with a bank chosen live, it has its own value, 0 at first. A pitch bend or an aftertouch that is reset, by a panic or because the device is unplugged, goes back to 0; the other values stay.
 - A flow with a calculation (`sum` to `max`) runs again each time one of its inputs moves, with the last value of the others. An input whose value is not known yet is left out; `diff` gives nothing until the value it receives is known. Nodes before the first calculation apply to the value of `from` only. A CC is sent only when it differs from the last one sent by the flow. A pot counts as moved once its raw value has moved by at least `deadband`, or reaches either end. Each input of such a flow is connected to one control; several is an error.
 - A `to_program` whose `bank` has a `from` sends the bank and the program each time either changes, once for each event. Without a known bank, the program is sent alone; without a known program, nothing is sent.
@@ -137,7 +141,7 @@ As a result, `range`, `curve`, the calculations and the `to_` nodes on a `midi` 
 - The package installs the systemd service `midiweaver@<user>`, off by default. It runs `~/midiweaver` as this user from the start of the Pi, and again 2 seconds after a failure, except status 78.
 
 ## Testing
-`core` is tested with scenario files and a simulated clock (`tests/scenarios/`). Event keys: `note_on = [channel, note, velocity]`, `note_off = [channel, note, velocity]`, `poly_pressure = [channel, note, value]`, `cc = [channel, number, value]`, `program = [channel, number]`, `channel_pressure = [channel, value]`, `pitch_bend = [channel, -8192..8191]`, `sysex = [bytes]`, `realtime = "clock"|"start"|"continue"|"stop"`, `adc = raw`, `switch = 0|1`. Two events are not messages: `panic = true`, and `unplug = true` with `from`. The output list must match exactly, in order.
+`core` is tested with scenario files and a simulated clock (`tests/scenarios/`). Event keys: `note_on = [channel, note, velocity]`, `note_off = [channel, note, velocity]`, `poly_pressure = [channel, note, value]`, `cc = [channel, number, value]`, `program = [channel, number]`, `channel_pressure = [channel, value]`, `pitch_bend = [channel, -8192..8191]`, `sysex = [bytes]`, `realtime = "clock"|"start"|"continue"|"stop"`, `adc = raw`, `switch = 0|1`, `turn = clicks` (an encoder wired to the Pi, positive to the right). Two events are not messages: `panic = true`, and `unplug = true` with `from`. The output list must match exactly, in order.
 
 Add property tests: no stuck note after all sources are released; all output values in range.
 

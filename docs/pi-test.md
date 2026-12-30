@@ -2,7 +2,7 @@
 
 **None of this has been tried on a Pi yet.** Note what differs from what is written here.
 
-You need a Raspberry Pi 3, 3+, 4 or 5 with Raspberry Pi OS 64-bit (Bookworm or later), and your MIDI devices. [An assistant can guide you](guides/assistant.md) through these tests. The GPIO step also needs the parts of the [MCP3008](hardware/mcp3008.md#parts) and [MCP23017](hardware/mcp23017.md#parts).
+You need a Raspberry Pi 3, 3+, 4 or 5 with Raspberry Pi OS 64-bit (Bookworm or later), and your MIDI devices. [An assistant can guide you](guides/assistant.md) through these tests. The GPIO steps also need the parts of the [MCP3008](hardware/mcp3008.md#parts), the [MCP23017](hardware/mcp23017.md#parts) and the [encoders](hardware/encoders.md#parts).
 
 ## 1. Install
 Download `midiweaver-arm64-deb` from the latest run of the [CI workflow](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/ci.yml?query=branch%3Amain) (GitHub login needed), unzip it, copy it to the Pi, then:
@@ -40,12 +40,19 @@ Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
 | `11-sounds` | set the CC numbers of three buttons in `hardware.toml`, and the two banks in `patches/sounds.toml`; press each button, then a key | three different sounds; the first and the third have the same program in two banks |
 | `12-pickup` | set the CC numbers of a knob and two buttons in `hardware.toml`; turn the knob, press the second button, turn it from end to end and leave it far from its first position, press the first button, turn it slowly back | after each button, the knob sends nothing and `waiting for` is printed; CC 91 follows from 64, then CC 74 from its first value, without a jump |
 | `13-encoders` | set two encoders to a relative mode, and their CC numbers, `right` and `left` in `hardware.toml`; turn the first one slowly, then quickly; change the scene with the second one, turn the first one, come back and turn it again | CC 74 starts near 38 and goes the right way, faster when you turn faster; CC 91 starts near 64; back in the first scene, CC 74 goes on from where it was. Report the values of `right` and `left` and the model of the controller |
+| `14-wired-encoder` | follow [Check](hardware/encoders.md#check); then turn slowly, turn as fast as you can, and press the button | CC 74 starts at 38, goes the right way and stops at 0 and 127; one note on channel 10 per press |
 
 ### Pots and switches
 With `02-gpio`, check the two default filters. First stop `run` and use [`midiweaver monitor`](reference/commands.md#monitor) on the folder: press the switch 50 times, leave the pot still for the last 5 seconds, then press Ctrl-C. Report its last lines. Then, with `run`:
 
 - Leave the pot still for a minute, in several positions: no CC must be sent. If some are, raise `deadband`. Then turn it slowly: the CC must take every value or nearly.
 - Press the switch 50 times, at different speeds: there must be exactly 50 note ons. If there are more, raise `debounce_ms`.
+
+### Encoders
+With `midiweaver monitor` on `14-wired-encoder`, for each encoder and each way of wiring it (on the Pi, on an MCP23017):
+
+- Turn by exactly 20 clicks each way, slowly, then quickly. Report the two counts of the last lines, and the model of the encoder.
+- Leave it at rest for a minute: nothing must be printed.
 
 ### DIN output
 With the [socket](hardware/midi-din-out.md) wired, replace the output of `00-passthrough` and `03-chord` by `type = "midi_din"`, as in [Send to Ableton Live](guides/ableton-live.md).

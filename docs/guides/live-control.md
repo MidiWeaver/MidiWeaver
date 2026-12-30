@@ -14,7 +14,7 @@ cc = 16
 as = "selector"
 ```
 
-or another message of a MIDI device, such as the [pitch wheel or the aftertouch](../reference/hardware-toml.md#type--pitchbend-aftertouch-or-program) or [how hard a pad is hit](../reference/hardware-toml.md#type--note), or one wired to the Pi, such as a [potentiometer](../hardware/mcp3008.md) or a [switch](../hardware/mcp23017.md). To find the CC of a knob, see [Which CC does my knob send?](troubleshooting.md#which-cc-does-my-knob-send)
+or another message of a MIDI device, such as the [pitch wheel or the aftertouch](../reference/hardware-toml.md#type--pitchbend-aftertouch-or-program) or [how hard a pad is hit](../reference/hardware-toml.md#type--note), or one wired to the Pi, such as a [potentiometer](../hardware/mcp3008.md), a [switch](../hardware/mcp23017.md) or an [encoder](../hardware/encoders.md). To find the CC of a knob, see [Which CC does my knob send?](troubleshooting.md#which-cc-does-my-knob-send)
 
 ## 2. Give the patch a parameter
 In the patch, `"$chord"` stands for the value of the parameter:

@@ -40,7 +40,7 @@ The part between braces names this control in [`hardware.toml`](hardware-toml.md
 reverb = { type = "cc", source = "controller", channel = 1, cc = 16 }
 ```
 
-**With a folder**, it reads `hardware.toml` only and shows each input under its name, including the potentiometers and the switches. No route is needed, so a wiring can be checked first:
+**With a folder**, it reads `hardware.toml` only and shows each input under its name, including the potentiometers, the switches and the encoders. No route is needed, so a wiring can be checked first:
 
 ```text
 button      on
@@ -49,7 +49,7 @@ pot         raw 512, 0.50
 ```
 
 - The `source` is already in what it prints between braces. A control that has a name is shown by it.
-- Stop `run` first: they cannot both use the switches.
+- Stop `run` first: they cannot both use the switches and the encoders.
 - When it stops, it gives advice on two settings:
 
 ```text
@@ -58,6 +58,8 @@ pot: varied by 3 in the last 5 s (raw 511 to 514), deadband = 4 is enough
 ```
 
 For `deadband`, do not touch the potentiometers during the last 5 seconds. For `debounce_ms`, press each switch many times; changes less than 20 ms apart count as bounces.
+
+For each encoder wired to the Pi, it counts the clicks each way: compare them with [those you made](../hardware/encoders.md#check).
 
 ## send
 Sends one message to a port of `midiweaver ports`, given by a part of its name, or to a serial port such as `ttyAMA0` to try a [DIN output](../hardware/midi-din-out.md).
