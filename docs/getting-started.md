@@ -95,3 +95,4 @@ to = "synth"
 | `14-wired-encoder` | an encoder and its button wired to the Pi |
 | `15-midi-din` | the DIN sockets wired to the Pi |
 | `16-dynamics` | a knob that sets two parameters through nodes |
+| `17-echo` | an echo, and a knob for its time |

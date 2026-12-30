@@ -35,10 +35,12 @@ through = [{ node = "chord", intervals = "$chord" }]
 to = "out"
 ```
 
-Three types of parameter can follow a control:
+Three types of parameter can follow a control directly:
 - `unipolar`, for a quantity from 0 to 1, such as a velocity;
 - `bipolar`, for a quantity from -1 to 1, such as an end of [`range`](../nodes/range.md);
 - `selector`, to choose among `options`, such as chords or the semitones of [`transpose`](../nodes/transpose.md). The travel of the knob is divided into that many equal zones.
+
+A `duration`, such as the time of an echo, needs a flow with [`to_duration`](../nodes/to_duration.md).
 
 ## 3. Connect them
 In `setup.toml`, write the name of the control in place of a value:
@@ -93,7 +95,7 @@ inputs = { keys = "keyboard", amount = "even_knob" }
 to = "synth"
 ```
 
-This is the example `16-dynamics`. Such a flow can use any node, and [several controls](combine-controls.md#set-a-parameter-with-the-result). [The reference](../reference/patch-toml.md#flows-that-set-a-parameter) gives its rules.
+This is the example `16-dynamics`. Such a flow can use any node except [`delay`](../nodes/delay.md), and [several controls](combine-controls.md#set-a-parameter-with-the-result). [The reference](../reference/patch-toml.md#flows-that-set-a-parameter) gives its rules.
 
 ## Buttons instead of a knob
 Several buttons can choose together, each with its own option. Give them a name in `setup.toml`, with the position of each, counting from 0:
