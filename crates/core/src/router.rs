@@ -1619,6 +1619,9 @@ impl Flows {
             let mut motions = self.setter_motions.iter_mut();
             // The flows before this one have told it which keys are down.
             let level = motions.find(|e| e.reader == index).and_then(|motion| {
+                if std::mem::take(&mut motion.halted) {
+                    return Some((motion.port, Event::Set(motion.rest())));
+                }
                 let node = self.setters[motion.flow].through.last()?;
                 if !motion.is_due(node, now) {
                     return None;
@@ -1741,13 +1744,10 @@ impl Flows {
         due
     }
 
-    /// Puts a motion that sets a variable back to 0 at once.
-    fn stop_setter_motion(&mut self, index: usize, send: &mut dyn FnMut(PortId, &Message)) {
-        let motion = &mut self.setter_motions[index];
-        if motion.stop() {
-            let rest = Event::Set(motion.rest());
-            let port = motion.port;
-            self.update_variables(Some((port, (0, 0), rest)), send);
+    /// Moves to rest, together, those of these motions that have been halted.
+    fn settle(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
+        if self.setter_motions.iter().any(|motion| motion.halted) {
+            self.update_variables(None, send);
         }
     }
 
@@ -1776,10 +1776,12 @@ impl Flows {
         self.tracker.release(input, send);
         self.release_motions(input, send);
         for index in 0..self.setter_motions.len() {
-            if self.setter_motions[index].forget(input) {
-                self.stop_setter_motion(index, send);
+            let motion = &mut self.setter_motions[index];
+            if motion.forget(input) {
+                motion.halt();
             }
         }
+        self.settle(send);
         for index in 0..self.arpeggiators.len() {
             let arpeggiator = &mut self.arpeggiators[index];
             if arpeggiator.forget(input) {
@@ -1838,10 +1840,11 @@ impl Flows {
             self.motions[index].clear();
             self.stop_motion(index, send);
         }
-        for index in 0..self.setter_motions.len() {
-            self.setter_motions[index].clear();
-            self.stop_setter_motion(index, send);
+        for motion in &mut self.setter_motions {
+            motion.clear();
+            motion.halt();
         }
+        self.settle(send);
         self.agenda.clear();
         self.arpeggiators.iter_mut().for_each(Arpeggiator::clear);
         self.tracker.panic(send);
@@ -1941,14 +1944,19 @@ impl Flows {
                         flow.combined.iter_mut().for_each(|c| c.last = None);
                     }
                 }
-                for index in 0..self.setter_motions.len() {
-                    let motion = &mut self.setter_motions[index];
-                    let scene = self.setters[motion.flow].scene;
-                    if scene.is_some() && scene == selected {
-                        motion.wake();
-                    } else if scene.is_some() {
+                let setters = &self.setters;
+                let scene = |motion: &Motion| setters[motion.flow].scene;
+                for motion in &mut self.setter_motions {
+                    if scene(motion).is_some() && scene(motion) != selected {
                         motion.sleep();
-                        self.stop_setter_motion(index, send);
+                        motion.halt();
+                    }
+                }
+                self.settle(send);
+                let setters = &self.setters;
+                for motion in &mut self.setter_motions {
+                    if selected.is_some() && setters[motion.flow].scene == selected {
+                        motion.wake();
                     }
                 }
             }

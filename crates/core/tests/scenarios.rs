@@ -354,3 +354,8 @@ fn lfo() {
 fn vibrato() {
     run("vibrato.toml");
 }
+
+#[test]
+fn moving_filter() {
+    run("moving_filter.toml");
+}

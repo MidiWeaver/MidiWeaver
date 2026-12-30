@@ -529,11 +529,15 @@ fn motions_stop_with_their_scene() {
     let mut rig = Rig::new("stop", &scenes(), &filter());
     rig.cc(1, 64).press(60).at(5);
     rig.sent.clear();
-    // The envelope and the LFO of the first scene go to rest, then those of the
-    // second one begin.
+    // The envelope and the LFO of the first scene go to rest together, then the
+    // LFO of the second one begins.
     rig.cc(5, 127).at(12);
-    let values = rig.timed();
-    assert_eq!(values.last(), Some(&(5, 77)), "{values:?}");
+    assert_eq!(rig.timed(), [(5, 51), (5, 77)]);
+    // A panic does the same.
+    rig.press(60).at(17);
+    rig.sent.clear();
+    rig.run(|router, send| router.panic(send));
+    assert_eq!(rig.timed(), [(17, 51)]);
 }
 
 /// What a button holds through a signal is released with it.

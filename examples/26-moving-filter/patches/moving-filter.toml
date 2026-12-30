@@ -1,0 +1,42 @@
+# Three movements for one filter: a knob, a jump at each key, and a slow wave.
+[inputs]
+keys = "midi"
+cutoff = "unipolar"
+
+[outputs]
+out = "midi"
+
+# Places where a flow leaves its result for others.
+[signals]
+sweep = "unipolar"
+wave = "unipolar"
+
+[[flows]]
+from = "keys"
+to = "out"
+
+# Each key opens the filter by 0.4 at most, then lets it close in 0.3 s.
+[[flows]]
+from = "keys"
+through = [
+  { node = "envelope", decay = "300ms", sustain = 0 },
+  { node = "range", out = [0, 0.4] },
+]
+to = "sweep"
+
+# A wave around the position of the knob.
+[[flows]]
+through = [
+  { node = "lfo", period = "1s" },
+  { node = "range", out = [-0.1, 0.1] },
+]
+to = "wave"
+
+# The knob, plus both. CC 74 opens the filter of many synthesizers.
+[[flows]]
+from = "cutoff"
+through = [
+  { node = "sum", with = ["sweep", "wave"] },
+  { node = "to_cc", cc = 74, channel = 1 },
+]
+to = "out"
