@@ -2,7 +2,7 @@
 
 An echo sounds better when it falls on the beat, and an [arpeggio](arpeggios.md) too, and a drum machine must play at the same speed as the rest. For this, MidiWeaver has one tempo. It can come from a device or be its own, set durations, and go to other devices.
 
-The examples `18-synced-echo` and `20-arpeggiator` follow a drum machine, and `19-clock` drives one.
+The examples `18-synced-echo`, `20-arpeggiator` and `21-rhythms` follow a drum machine, and `19-clock` drives one.
 
 ## 1. Give the tempo
 In `setup.toml`. There is one tempo for everything:

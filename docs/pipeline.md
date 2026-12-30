@@ -155,16 +155,18 @@ sequenceDiagram
   P->>S: 150 ms: note 64 off
 ```
 
-At each step, the engine:
+At each step, the engine first plans the next one, from `step` and `swing`. If the [rhythm](nodes/arpeggiator.md#rhythm) leaves this step silent, that is all. Otherwise, it:
 
 1. makes the sequence again from the notes held at that moment, with their octaves, sorted according to `order`;
 2. looks for the note that follows the last one played. It compares the notes, not their place in the sequence: this is why a change of chord does not disturb the arpeggio;
-3. plans the next step, from `step` and `swing`, and the end of the note, from `gate` and the time of this next step;
+3. plans the end of the note, from `gate` and the time of the next step, silent or not;
 4. sends the note through the nodes that are left, with their settings of the moment, then through [step 5](#5-check-what-comes-out). If a `delay` follows, it goes to the agenda like any other.
 
 **The time of a step.** Without a clock that plays, it is that of the last step plus `step`: like the ticks, the steps do not drift, and those missing after an interruption are not caught up. With a clock that plays and a note value, the engine counts the ticks since Start instead, and a step is a position in ticks: every 6 ticks for `"1/16"`. It is played when this tick arrives, never before, so it stays with the drum machine even if the ticks are not regular. A step between two ticks, as with `"1/64"`, is placed from the tick before it, with the tempo of the moment.
 
 **Swing** does not move the place of a step, only the moment when it is played. The next place is calculated from this one, so the delays never add up.
+
+**The rhythm.** Each step has a number, counted from Start or from the first key like its place. This number alone says where the step is in the cycle of `steps`, so nothing drifts there either, and a change of `hits` counts at the next step without moving the cycle. The rhythm is worked out from `hits`, `steps` and `offset` each time: this takes no memory.
 
 **At the same time**, the note that ends goes out first, then what leaves the agenda, then the new step. A key that arrives exactly on time is therefore heard.
 
