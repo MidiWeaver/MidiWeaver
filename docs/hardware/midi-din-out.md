@@ -23,7 +23,7 @@ Read [Before wiring](README.md#before-wiring) first. Schematic: [PDF](../../hard
 | 2 | – | GND (6) |
 | 1 and 3 | – | not connected |
 
-- **The pins of the socket are not in order:** along the arc, they go 1, 4, 2, 5, 3. The numbers are usually moulded next to them. The order reads the other way round from the back.
+- **The pins of the socket are not in order.** Seen from the back, where the wires are soldered, with the notch at the top, they go 1, 4, 2, 5, 3 from left to right. From the front, it is the mirror image: 3, 5, 2, 4, 1. The numbers are usually moulded next to them: trust those.
 - If pins 1 and 6 of the Pi are taken by another component, use 3.3 V (17) and GND (14): they are the same supply.
 - Nothing protects GPIO14: a short circuit between pins 4 and 5 of the socket can damage it. Check with a multimeter before powering on.
 

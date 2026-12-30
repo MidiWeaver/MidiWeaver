@@ -7,6 +7,7 @@ schematic of the same name, and stops if they differ or if a hole is used twice.
 Usage: python3 hardware/breadboard.py    (needs kicad-cli)
 """
 
+import math
 import subprocess
 import sys
 import tempfile
@@ -89,6 +90,7 @@ class Board:
     def __init__(self, name, title, notes=()):
         self.name, self.title, self.notes = name, title, notes
         self.below, self.above = [], []
+        self.low = 660
         self.legs, self.points, self.wires, self.parts = {}, {}, [], []
 
     # Parts
@@ -214,6 +216,7 @@ class Board:
     def outside(self, ref, label, x, terminals):
         """A part next to the breadboard. `terminals`: name shown, pin or None."""
         width = 44 * len(terminals)
+        self.low = BOTTOM + 70
         self.below.append(
             f'<rect x="{x}" y="{BOTTOM - 14}" width="{width}" height="62" rx="8" fill="#e8eef4" stroke="#5b7083"/>'
         )
@@ -226,7 +229,37 @@ class Board:
         self.text(x + width / 2, BOTTOM + 40, f"{ref}  {label}", 11, weight="bold")
         self.parts.append(f"{ref}: {label}, next to the breadboard")
 
+    def din_socket(self, ref, label, x):
+        """A female 5-pin DIN socket, 180°, in its real shape. The wires go to
+        the back, where the pins are the mirror image of the front."""
+        y, self.low = BOTTOM + 14, BOTTOM + 120
+        for cx, side in ((x, "back"), (x + 230, "front")):
+            fill, ink = ("#e8eef4", "#222") if side == "back" else ("#33373b", "#fff")
+            self.below.append(
+                f'<circle cx="{cx}" cy="{y}" r="58" fill="#b9c0c7" stroke="#5b636b"/>'
+                f'<circle cx="{cx}" cy="{y}" r="52" fill="{fill}" stroke="#5b636b"/>'
+                f'<path d="M{cx - 9} {y - 51} v13 h18 v-13 z" fill="#b9c0c7" stroke="#5b636b"/>'
+            )
+            for place, pin in enumerate("14253" if side == "back" else "35241"):
+                # An arc of 180° away from the notch, a pin every 45°.
+                angle = math.radians(180 - 45 * place)
+                dx, dy = math.cos(angle), math.sin(angle)
+                px, py = round(cx + 32 * dx, 1), round(y + 32 * dy, 1)
+                self.below.append(
+                    f'<circle cx="{px}" cy="{py}" r="5" fill="{"#fff" if side == "back" else "#111"}" stroke="#8b9096"/>'
+                )
+                self.text(cx + 44 * dx, y + 44 * dy + 4, pin, 11, color=ink, weight="bold", layer=self.below)
+                if side == "back":
+                    self.points[f"{ref}.{pin}"] = (px, py)
+            self.text(cx, y + 76, f"{ref}  {label}, from the {side}", 11, weight="bold")
+            self.text(cx, y + 92, "where the wires are soldered" if side == "back" else "where the cable goes", 11)
+        self.parts.append(f"{ref}: {label}, next to the breadboard")
+
     # Wires
+
+    def over(self, end):
+        """The `via` step that arrives just above an end."""
+        return f"c{(self.end(end)[0] - LEFT) / STEP}"
 
     def end(self, end):
         if end.startswith("J1."):
@@ -383,8 +416,7 @@ class Board:
             for x, y in (points[0], points[-1]):
                 lines.append(f'<circle cx="{x:g}" cy="{y:g}" r="4" fill="{color}"/>')
         panel, low = self.panel()
-        outside = any(ref != "J1" for ref in self.points)
-        height = max(low + 24, BOTTOM + 70 if outside else 660)
+        height = max(low + 24, self.low)
         body = [
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {height}" '
             f'width="{WIDTH}" height="{height}" font-family="Helvetica, Arial, sans-serif">',
@@ -518,8 +550,7 @@ def mcp23017_encoders():
     for pin, start, row, col, y, color in (
         ("A", "g15", "g", 20, 670, TEAL), ("B", "h14", "h", 21, 660, BROWN), ("S1", "i13", "i", 22, 650, PURPLE),
     ):  # fmt: skip
-        x = (b.points[f"ENC4.{pin}"][0] - LEFT) / STEP
-        b.wire(start, f"ENC4.{pin}", color, [f"c{col}", f"y{y}", f"c{x}"])
+        b.wire(start, f"ENC4.{pin}", color, [f"c{col}", f"y{y}", b.over(f"ENC4.{pin}")])
     ground(b, "ENC4", 25)
     rails(b)
     return b
@@ -527,15 +558,13 @@ def mcp23017_encoders():
 
 def encoder(b, ref, places, lanes, rail):
     for pin, place, (y, _), color in zip(("A", "B", "S1"), places, lanes, (TEAL, BROWN, PURPLE)):
-        x = (b.points[f"{ref}.{pin}"][0] - LEFT) / STEP
-        b.wire(place, f"{ref}.{pin}", color, [f"y{y}", f"c{x}"])
+        b.wire(place, f"{ref}.{pin}", color, [f"y{y}", b.over(f"{ref}.{pin}")])
     ground(b, ref, rail)
 
 
 def ground(b, ref, rail):
     for i, pin in enumerate(("C", "S2")):
-        x = (b.points[f"{ref}.{pin}"][0] - LEFT) / STEP
-        b.wire(f"B-{rail + 2 * i}", f"{ref}.{pin}", BLACK, ["y645", f"c{x}"])
+        b.wire(f"B-{rail + 2 * i}", f"{ref}.{pin}", BLACK, ["y645", b.over(f"{ref}.{pin}")])
 
 
 def gpio_switches():
@@ -571,20 +600,20 @@ def gpio_encoders():
     return b
 
 
-ARC = ["Socket: pins in the order of the arc. Check the numbers", "moulded next to them, and solder wires to them."]
+ARC = ["Socket: check the numbers moulded next to the pins,", "and solder wires to them."]
 
 
 def midi_din_out():
     b = Board("midi-din-out", "MIDI DIN output", ARC)
     b.two_legs("R1", "33 Ω, 0.5 W", "c5", "c10", "resistor")
     b.two_legs("R2", "10 Ω, 0.25 W", "c16", "c20", "resistor")
-    b.outside("J2", "MIDI OUT socket", 190, [("1", None), ("4", "4"), ("2", "2"), ("5", "5"), ("3", None)])
+    b.din_socket("J2", "MIDI OUT", 300)
     b.wire("J1.1", "e5", RED, ["y250", "c5"])
     b.wire("J1.6", "e13", BLACK, ["y240", "c13"])
     b.wire("J1.8", "e20", BLUE, ["y230", "c20"])
-    b.wire("a10", "J2.4", TEAL, ["y660", "c10.8"])
+    b.wire("a10", "J2.4", TEAL, ["y655", b.over("J2.4")])
     b.wire("a13", "J2.2", BLACK)
-    b.wire("a16", "J2.5", BROWN, ["y660", "c15.2"])
+    b.wire("a16", "J2.5", BROWN, ["y655", b.over("J2.5")])
     return b
 
 
@@ -595,7 +624,7 @@ def midi_din_in():
     b.two_legs("R4", "470 Ω, 0.25 W", "h20", "h16", "resistor")
     b.two_legs("R3", "220 Ω, 0.25 W", "c10", "c14", "resistor")
     b.two_legs("D1", "1N4148", "b14", "b17", "diode")
-    b.outside("J3", "MIDI IN socket", 190, [("1", None), ("4", "4"), ("2", None), ("5", "5"), ("3", None)])
+    b.din_socket("J3", "MIDI IN", 300)
     b.wire("J1.1", "T+5", RED, ["y250", "c5"])
     b.wire("J1.6", "T-10", BLACK, ["y240", "c10"])
     b.wire("J1.10", "j16", BLUE, ["y230", "c16"])
@@ -603,8 +632,8 @@ def midi_din_in():
     b.wire("j15", "T-15", BLACK)
     b.wire("j20", "T+20", RED)
     b.wire("d15", "d17", BROWN)
-    b.wire("a10", "J3.4", TEAL, ["y660", "c10.8"])
-    b.wire("a17", "J3.5", BROWN, ["y660", "c15.2"])
+    b.wire("a10", "J3.4", TEAL, ["y655", b.over("J3.4")])
+    b.wire("a17", "J3.5", BROWN, ["y655", b.over("J3.5")])
     return b
 
 
