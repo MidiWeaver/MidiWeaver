@@ -34,6 +34,14 @@ Two MidiWeavers are running, probably the service and a `midiweaver run` in a te
 
 `run` says that `/dev/ttyAMA0` does not exist, or cannot be used: go through [the same steps](../hardware/midi-din-out.md#enable-the-serial-port) again.
 
+## A DIN input receives nothing
+Stop `run`, then use `midiweaver monitor <folder>` and play:
+
+- The cable must come from the MIDI **OUT** of the device, not from its THRU.
+- Check the [wiring](../hardware/midi-din-in.md#wiring): pins 4 and 5 of the socket, the direction of the diode, and the 470 Ω resistor between pin 4 of the optocoupler and 3.3 V.
+- Go through [the settings of the serial port](../hardware/midi-din-out.md#enable-the-serial-port) again.
+- If you have both sockets, [connect one to the other](../hardware/midi-din-in.md#check) to know whether the device or the Pi is at fault.
+
 ## Which CC does my knob send?
 Start this, then turn the knob or hit the pad:
 

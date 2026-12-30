@@ -6,6 +6,7 @@
 |---|---|---|
 | [USB MIDI devices](usb-midi.md) | keyboards, controllers, synthesizers | USB |
 | [MIDI DIN output](midi-din-out.md) | a synthesizer, a drum machine or a computer | serial port |
+| [MIDI DIN input](midi-din-in.md) | a keyboard, a drum machine | serial port |
 | [MCP3008](mcp3008.md) | up to 8 potentiometers | SPI |
 | [MCP23017](mcp23017.md) | up to 14 switches | I2C |
 | [Switches on the Pi](gpio-switches.md) | up to 17 switches | GPIO |
@@ -24,4 +25,4 @@ These circuits are independent, as long as they do not use the same pins: build 
 In the wiring tables, numbers in parentheses are physical pins, of the DIP package or of the Pi header.
 
 ## Not supported yet
-MIDI IN sockets (DIN) wired to the Pi, screens and LEDs. To receive from a DIN device, use a USB-to-MIDI interface.
+Screens and LEDs.

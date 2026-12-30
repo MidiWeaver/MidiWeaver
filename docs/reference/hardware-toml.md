@@ -47,12 +47,21 @@ A MIDI device. Gives all its messages (type `midi`). See [USB MIDI devices](../h
 
 A port whose whole name equals `device` wins over partial matches. Every `usb_` key given must match.
 
+### type = "midi_din"
+A MIDI IN socket wired to the Pi. Gives all its messages (type `midi`). See [MIDI DIN input](../hardware/midi-din-in.md).
+
+| Key | Values | Default |
+|---|---|---|
+| `port` | a serial port, such as `"ttyAMA0"` | `"ttyAMA0"` |
+
+Two inputs cannot use the same port. An input and an output can: they are the two directions of one port.
+
 ### type = "cc"
 One CC of a MIDI device, used as a control.
 
 | Key | Values | Default |
 |---|---|---|
-| `source` | the name of a `midi` input | required |
+| `source` | the name of a `midi` or `midi_din` input | required |
 | `channel` | 1..16 | required |
 | `cc` | 0..127 | required |
 | `as` | `unipolar`, `bipolar`, `on_off`, `selector` | [depends on the CC](midi-messages.md#control-changes) |
@@ -91,7 +100,7 @@ note = 36
 
 | Key | Values | Default |
 |---|---|---|
-| `source` | the name of a `midi` input | required |
+| `source` | the name of a `midi` or `midi_din` input | required |
 | `channel` | 1..16 | required |
 | `note` | 0..127 | required |
 | `as` | `on_off`, `unipolar` | `on_off` |
@@ -180,7 +189,7 @@ For the pins of an [MCP23017](../hardware/mcp23017.md), add these keys:
 | `pin`, `pins` | `GPA0`..`GPA6`, `GPB0`..`GPB6` | required |
 
 - All the inputs of a chip share the same `interrupt`; two chips cannot.
-- The same pin cannot be used twice. A pin of the Pi cannot be one that the file also uses for SPI, I2C or a DIN output.
+- The same pin cannot be used twice. A pin of the Pi cannot be one that the file also uses for SPI, I2C or a DIN socket.
 - This is not checked for SPI from `spi2`, I2C from `i2c-2` and serial ports other than `ttyAMA0` and `ttyS0`: their pins depend on the Pi.
 
 ## Outputs: `[outputs.<name>]`

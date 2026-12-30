@@ -2,7 +2,7 @@
 
 **Not yet tried on a real Pi.**
 
-A round 5-pin MIDI OUT socket wired to the Pi. It sends to a synthesizer, a drum machine, or a [computer running Ableton Live](../guides/ableton-live.md). There is one per Pi, and it does not receive.
+A round 5-pin MIDI OUT socket wired to the Pi. It sends to a synthesizer, a drum machine, or a [computer running Ableton Live](../guides/ableton-live.md). To receive, see [MIDI DIN input](midi-din-in.md).
 
 ## Parts
 - 1 female DIN socket, 5 pins at 180° (sold for MIDI)

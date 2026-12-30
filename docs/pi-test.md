@@ -41,6 +41,7 @@ Run each with `midiweaver run <folder> --log-events`, and stop it with Ctrl-C.
 | `12-pickup` | set the CC numbers of a knob and two buttons in `hardware.toml`; turn the knob, press the second button, turn it from end to end and leave it far from its first position, press the first button, turn it slowly back | after each button, the knob sends nothing and `waiting for` is printed; CC 91 follows from 64, then CC 74 from its first value, without a jump |
 | `13-encoders` | set two encoders to a relative mode, and their CC numbers, `right` and `left` in `hardware.toml`; turn the first one slowly, then quickly; change the scene with the second one, turn the first one, come back and turn it again | CC 74 starts near 38 and goes the right way, faster when you turn faster; CC 91 starts near 64; back in the first scene, CC 74 goes on from where it was. Report the values of `right` and `left` and the model of the controller |
 | `14-wired-encoder` | follow [Check](hardware/encoders.md#check); then turn slowly, turn as fast as you can, and press the button | CC 74 starts at 38, goes the right way and stops at 0 and 127; one note on channel 10 per press |
+| `15-midi-din` | with both sockets wired, play a DIN keyboard into the Pi | the synth reacts as if wired directly |
 
 ### Pots and switches
 With `02-gpio`, check the two default filters. First stop `run` and use [`midiweaver monitor`](reference/commands.md#monitor) on the folder: press the switch 50 times, leave the pot still for the last 5 seconds, then press Ctrl-C. Report its last lines. Then, with `run`:
@@ -62,6 +63,13 @@ With the [socket](hardware/midi-din-out.md) wired, replace the output of `00-pas
 - Hold a chord and stop the engine with Ctrl-C: the notes must stop.
 
 Report the model of the Pi and what the socket was connected to.
+
+### DIN input
+With the [socket](hardware/midi-din-in.md) wired:
+
+- If you have both sockets, connect one to the other and run `midiweaver latency ttyAMA0 ttyAMA0`: all the messages must come back. Report the times. Then remove the cable.
+- With `midiweaver monitor` on `15-midi-din`, play fast, use the pedal and the pitch bend, and turn on the clock of the device if it has one: nothing must be wrong or missing.
+- With `midiweaver run`, hold a key and pull the cable out. Report whether `the device is off or unplugged` is printed, and the model of the device.
 
 ## 3. No stuck note
 With `03-chord`, hold keys while doing each of these. No note must keep sounding.
