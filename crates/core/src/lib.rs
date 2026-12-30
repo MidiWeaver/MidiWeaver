@@ -3,6 +3,7 @@
 //! This crate never touches hardware: time and device I/O are injected.
 
 mod agenda;
+mod arpeggiator;
 pub mod config;
 pub mod midi;
 mod node;

@@ -18,8 +18,9 @@ pub(crate) struct Source {
     pub flow: usize,
     /// Channel, and note or controller number, before the nodes.
     pub key: (u8, u8),
-    /// Tells apart the notes that a `delay` holds back, if the same key is
-    /// pressed again before they come out. 0 for all the others.
+    /// Tells apart the steps of an `arpeggiator`, and the notes that a `delay`
+    /// holds back if the same key is pressed again before they come out. 0 for
+    /// all the others.
     pub press: u32,
 }
 

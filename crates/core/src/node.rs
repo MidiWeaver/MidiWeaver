@@ -231,9 +231,9 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             }
             _ => next(signal),
         },
-        // The agenda holds the signal back. When nothing is to be sent, it goes
-        // straight through.
-        Node::Delay { .. } => next(signal),
+        // The router holds the signal back, or gives the note to the arpeggiator.
+        // When nothing is to be sent, it goes straight through.
+        Node::Delay { .. } | Node::Arpeggiator(_) => next(signal),
         Node::ToDuration { out } => next(match signal.number() {
             Some(value) => Signal::Duration(Time::Fixed(between(*out, value))),
             None => signal,

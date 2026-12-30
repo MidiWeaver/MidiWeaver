@@ -1,0 +1,393 @@
+//! What an `arpeggiator` node remembers: the keys that are down, the note that
+//! sounds, and when the next one comes.
+//!
+//! While the clock plays, a step that is a note value falls on a multiple of its
+//! length since Start. Otherwise, the steps are counted from the first key.
+
+use std::ops::Range;
+use std::time::Duration;
+
+use crate::config::{Arpeggio, Order};
+use crate::midi::Message;
+use crate::notes::Source;
+use crate::router::PortId;
+use crate::tempo::{TICKS, Tempo};
+use crate::value::Time;
+
+/// How many notes an arpeggiator can hold.
+const KEYS: usize = 128;
+/// The longest sequence: every key in each of the 4 octaves.
+pub(crate) const NOTES: usize = KEYS * 4;
+/// Shares of a tick that are only errors of rounding.
+const SAME: f64 = 1e-6;
+
+/// A note that a key holds. A key has several after a `chord`.
+#[derive(Debug)]
+struct Key {
+    source: Source,
+    channel: u8,
+    note: u8,
+    velocity: u8,
+    /// In which order the keys were pressed.
+    press: u32,
+    /// `false` when it was down before the scene changed: it plays nothing more,
+    /// but its release belongs here.
+    awake: bool,
+}
+
+/// A note of the sequence.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Note {
+    channel: u8,
+    note: u8,
+    velocity: u8,
+    octave: u8,
+    press: u32,
+}
+
+impl Note {
+    pub const fn message(self) -> Message {
+        Message::NoteOn {
+            channel: self.channel,
+            note: self.note,
+            velocity: self.velocity,
+        }
+    }
+
+    fn is_same(self, other: Self) -> bool {
+        (self.channel, self.note) == (other.channel, other.note)
+    }
+
+    /// Its place in the sequence.
+    fn rank(self, order: Order) -> (u32, u32) {
+        match order {
+            Order::Played => (self.octave.into(), self.press),
+            _ => (self.note.into(), self.channel.into()),
+        }
+    }
+}
+
+/// When the next step comes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Next {
+    /// To be calculated: a first key was pressed.
+    Soon,
+    At(Duration),
+    /// At this position of the clock, in ticks since Start.
+    Tick(f64),
+}
+
+#[derive(Debug)]
+pub(crate) struct Arpeggiator {
+    /// The flow that gives the settings and that the notes go on along. Others
+    /// may bring keys.
+    pub flow: usize,
+    /// The position of the node in this flow.
+    pub node: usize,
+    /// Stands for the input of its notes, which have no single key.
+    pub port: PortId,
+    keys: Vec<Key>,
+    presses: u32,
+    /// `None` when no key is down.
+    next: Option<Next>,
+    /// When the last step came, since the first key.
+    last_step: Option<Duration>,
+    /// What sounds, and until when.
+    sounding: Option<(Source, Duration)>,
+    /// The last note played, since the first key.
+    last: Option<Note>,
+    /// Which way `up_down` goes.
+    rising: bool,
+    random: u64,
+}
+
+impl Arpeggiator {
+    /// Two arpeggiators with the same `seed` give the same random notes.
+    pub fn new(flow: usize, node: usize, port: PortId, seed: usize) -> Self {
+        Self {
+            flow,
+            node,
+            port,
+            keys: Vec::with_capacity(KEYS),
+            presses: 0,
+            next: None,
+            last_step: None,
+            sounding: None,
+            last: None,
+            rising: true,
+            random: seed as u64,
+        }
+    }
+
+    /// A note on or off that reaches the node. The release of a key that is down
+    /// goes through [`Self::release`].
+    pub fn take(&mut self, source: Source, message: &Message) {
+        let Message::NoteOn {
+            channel,
+            note,
+            velocity,
+        } = *message
+        else {
+            return;
+        };
+        let same = |key: &Key| (key.source, key.channel, key.note) == (source, channel, note);
+        if let Some(key) = self.keys.iter_mut().find(|key| key.awake && same(key)) {
+            key.velocity = velocity;
+            return;
+        }
+        self.keys.retain(|key| !same(key));
+        if self.keys.len() >= KEYS {
+            return;
+        }
+        self.presses = self.presses.wrapping_add(1);
+        self.keys.push(Key {
+            source,
+            channel,
+            note,
+            velocity,
+            press: self.presses,
+            awake: true,
+        });
+        self.next.get_or_insert(Next::Soon);
+    }
+
+    /// A key goes up. `false` if it holds nothing here.
+    pub fn release(&mut self, source: Source) -> bool {
+        self.remove(|key| key.source == source)
+    }
+
+    /// The device of `input` is unplugged. Returns what must stop at once, if no
+    /// key is left.
+    pub fn forget(&mut self, input: PortId) -> bool {
+        self.remove(|key| key.source.input == input) && self.next.is_none()
+    }
+
+    fn remove(&mut self, matches: impl Fn(&Key) -> bool) -> bool {
+        let count = self.keys.len();
+        self.keys.retain(|key| !matches(key));
+        self.rest();
+        self.keys.len() < count
+    }
+
+    /// The scene has changed: the keys that are down play nothing more.
+    pub fn sleep(&mut self) {
+        for key in &mut self.keys {
+            key.awake = false;
+        }
+        self.rest();
+    }
+
+    /// The next key starts a new arpeggio, unless others are down.
+    fn rest(&mut self) {
+        if !self.keys.iter().any(|key| key.awake) {
+            self.next = None;
+            self.last_step = None;
+            self.restart();
+        }
+    }
+
+    /// The next note is the first one of the sequence.
+    const fn restart(&mut self) {
+        self.last = None;
+        self.rising = true;
+    }
+
+    /// Forgets the keys and the notes.
+    pub fn clear(&mut self) {
+        self.keys.clear();
+        self.sounding = None;
+        self.rest();
+    }
+
+    /// Whether a matching key is down.
+    pub fn holds_key(&self, matches: impl Fn(Source) -> bool) -> bool {
+        self.keys.iter().any(|key| matches(key.source))
+    }
+
+    /// The clock has started, stopped or moved.
+    pub fn follow(&mut self, settings: &Arpeggio, tempo: &Tempo, now: Duration, started: bool) {
+        if self.next.is_none() || matches!(settings.step, Time::Fixed(_)) {
+            return;
+        }
+        if started {
+            self.restart();
+        }
+        self.next = Some(match first_tick(settings.step, tempo, now) {
+            Some(tick) => Next::Tick(tick),
+            None => Next::At(self.last_step.map_or(now, |last| {
+                now.max(last.saturating_add(settings.length(tempo.beat)))
+            })),
+        });
+    }
+
+    /// When something happens next: the end of a note, or a step.
+    pub fn next(&self, tempo: &Tempo) -> Option<Duration> {
+        let end = self.sounding.map(|(_, end)| end);
+        end.into_iter().chain(self.next_step(tempo)).min()
+    }
+
+    fn next_step(&self, tempo: &Tempo) -> Option<Duration> {
+        match self.next? {
+            Next::Soon => Some(Duration::ZERO),
+            Next::At(time) => Some(time),
+            Next::Tick(position) => tempo.when(position),
+        }
+    }
+
+    /// The note that ends, if its time has come.
+    pub fn end(&mut self, now: Duration) -> Option<(Source, Duration)> {
+        self.sounding.take_if(|(_, end)| *end <= now)
+    }
+
+    /// Stops the note that sounds.
+    pub const fn cut(&mut self) -> Option<(Source, Duration)> {
+        self.sounding.take()
+    }
+
+    /// When the step that is due at `now` was to come, if there is one.
+    pub fn due(&mut self, settings: &Arpeggio, tempo: &Tempo, now: Duration) -> Option<Duration> {
+        if self.next == Some(Next::Soon) {
+            self.next =
+                Some(first_tick(settings.step, tempo, now).map_or(Next::At(now), Next::Tick));
+        }
+        self.next_step(tempo).filter(|time| *time <= now)
+    }
+
+    /// Plays the step that comes `at` this time, and plans the next one. Returns
+    /// where its notes are in `notes`.
+    pub fn play(
+        &mut self,
+        settings: &Arpeggio,
+        tempo: &Tempo,
+        at: Duration,
+        source: Source,
+        notes: &mut Vec<Note>,
+    ) -> Range<usize> {
+        let length = settings.length(tempo.beat);
+        self.next = Some(match grid(settings.step, tempo, at) {
+            Some((step, position)) => {
+                let position = match self.next {
+                    Some(Next::Tick(position)) => position,
+                    _ => position,
+                };
+                Next::Tick((((position + SAME) / step).floor() + 1.0) * step)
+            }
+            None => Next::At(at.saturating_add(length)),
+        });
+        self.last_step = Some(at);
+        self.sounding = Some((source, at.saturating_add(settings.sound(length))));
+        self.arrange(settings, notes);
+        self.choose(settings.order, notes)
+    }
+
+    /// After a long interruption, the arpeggio goes on from `now`.
+    pub fn catch_up(&mut self, now: Duration) {
+        if let (Some(Next::At(next)), Some(last)) = (&mut self.next, self.last_step)
+            && now.saturating_sub(*next) > next.saturating_sub(last)
+        {
+            *next = now;
+        }
+    }
+
+    /// Writes the whole sequence in `notes`.
+    fn arrange(&self, settings: &Arpeggio, notes: &mut Vec<Note>) {
+        notes.clear();
+        // One bit for each channel: two keys may give the same note.
+        let mut seen = [0_u16; 128];
+        for octave in 0..settings.octaves {
+            for key in self.keys.iter().filter(|key| key.awake) {
+                let note = key.note + 12 * octave;
+                let Some(channels) = seen.get_mut(usize::from(note)) else {
+                    continue;
+                };
+                let bit = 1 << (key.channel - 1);
+                if *channels & bit != 0 {
+                    continue;
+                }
+                *channels |= bit;
+                notes.push(Note {
+                    channel: key.channel,
+                    note,
+                    velocity: key.velocity,
+                    octave,
+                    press: key.press,
+                });
+            }
+        }
+        notes.sort_unstable_by_key(|note| note.rank(settings.order));
+    }
+
+    /// The notes of a step, from the whole sequence.
+    fn choose(&mut self, order: Order, notes: &[Note]) -> Range<usize> {
+        let rank = |note: Note| note.rank(order);
+        let highest = notes.len().saturating_sub(1);
+        // Keys may have been pressed or released since the last note.
+        let above = match self.last {
+            Some(last) => notes.iter().position(|note| rank(*note) > rank(last)),
+            None => Some(0),
+        };
+        let below = match self.last {
+            Some(last) => notes.iter().rposition(|note| rank(*note) < rank(last)),
+            None => Some(highest),
+        };
+        let chosen = match order {
+            Order::Up | Order::Played => above.unwrap_or(0),
+            Order::Down => below.unwrap_or(highest),
+            Order::UpDown | Order::UpDownTwice => {
+                let next = if self.rising { above } else { below };
+                next.unwrap_or_else(|| {
+                    self.rising = !self.rising;
+                    let turn = if self.rising { above } else { below };
+                    let end = if self.rising { 0 } else { highest };
+                    turn.filter(|_| order == Order::UpDown).unwrap_or(end)
+                })
+            }
+            Order::Random => {
+                let is_new = |note: &Note| !self.last.is_some_and(|last| last.is_same(*note));
+                let count = notes.iter().filter(|note| is_new(note)).count();
+                let mut others = (0..notes.len()).filter(|i| is_new(&notes[*i]));
+                let place = if count > 1 {
+                    draw(&mut self.random) % count
+                } else {
+                    0
+                };
+                others.nth(place).unwrap_or(0)
+            }
+            Order::Chord => return 0..notes.len(),
+        };
+        self.last = notes.get(chosen).copied().or(self.last);
+        chosen..(chosen + 1).min(notes.len())
+    }
+}
+
+/// The length of a step and the position of `now`, in ticks since Start, if the
+/// steps follow the clock.
+fn grid(step: Time, tempo: &Tempo, now: Duration) -> Option<(f64, f64)> {
+    let Time::Beats(beats) = step else {
+        return None;
+    };
+    let ticks = beats * f64::from(TICKS);
+    let whole = ticks.round();
+    // Those of a triplet are whole too.
+    let ticks = if (ticks - whole).abs() < SAME {
+        whole
+    } else {
+        ticks
+    };
+    Some((ticks, tempo.position(now)?))
+}
+
+/// The first step from `now` on, if the steps follow the clock.
+fn first_tick(step: Time, tempo: &Tempo, now: Duration) -> Option<f64> {
+    let (step, position) = grid(step, tempo, now)?;
+    Some(((position - SAME) / step).ceil() * step)
+}
+
+/// A linear congruential generator: the same events always give the same notes.
+fn draw(state: &mut u64) -> usize {
+    *state = state
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+    // The lowest bits repeat themselves quickly.
+    (*state >> 40) as usize
+}

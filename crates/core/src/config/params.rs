@@ -6,7 +6,7 @@ use std::time::Duration;
 use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable, table};
-use super::node::{Setting, Slot};
+use super::node::{OCTAVES, ORDERS, Order, Setting, Slot};
 use super::patch::PortType;
 use crate::value::{self, Time, TypeSet, ValueType};
 
@@ -24,6 +24,9 @@ pub(super) enum Kind {
     Intervals,
     Bank,
     Duration,
+    /// Only a node takes them: a parameter gives them with a selector.
+    Order,
+    Octaves,
 }
 
 impl Kind {
@@ -51,6 +54,8 @@ impl Kind {
             Self::Intervals => "intervals",
             Self::Bank => "bank",
             Self::Duration => "duration",
+            Self::Order => "a selector of orders",
+            Self::Octaves => "a selector of numbers from 1 to 4",
         }
     }
 
@@ -65,6 +70,8 @@ impl Kind {
             Self::Intervals => "a list of different integers from -127 to 127",
             Self::Bank => "a number from 0 to 16383 or a pair such as [63, 2]",
             Self::Duration => DURATION,
+            Self::Order => ORDERS,
+            Self::Octaves => "an integer from 1 to 4",
         }
     }
 
@@ -88,6 +95,8 @@ impl Kind {
             }),
             Self::Bank => bank(value).is_some(),
             Self::Duration => duration(value).is_ok(),
+            Self::Order => Order::parse(value).is_some(),
+            Self::Octaves => integer(value, *OCTAVES.start(), *OCTAVES.end()),
         }
     }
 
@@ -96,12 +105,14 @@ impl Kind {
             Slot::Channel | Slot::Channels(_) | Slot::ExceptChannels(_) => Self::Channel,
             Slot::Note | Slot::First | Slot::Below | Slot::Root => Self::Note,
             Slot::Cc | Slot::Ccs(_) | Slot::ExceptCcs(_) => Self::Cc,
-            Slot::Velocity => Self::Unipolar,
+            Slot::Velocity | Slot::Gate => Self::Unipolar,
             Slot::Out(_) | Slot::With(_) => Self::Number,
             Slot::Semitones => Self::Semitones,
             Slot::Intervals => Self::Intervals,
             Slot::Bank => Self::Bank,
-            Slot::Time => Self::Duration,
+            Slot::Time | Slot::Step => Self::Duration,
+            Slot::Order => Self::Order,
+            Slot::Octaves => Self::Octaves,
         }
     }
 
@@ -115,7 +126,7 @@ impl Kind {
             Self::Unipolar => unit(value).map(Setting::Number),
             Self::Bipolar => signed_unit(value).map(Setting::Number),
             Self::Number => number(value).map(Setting::Number),
-            Self::Channel | Self::Note | Self::Cc => {
+            Self::Channel | Self::Note | Self::Cc | Self::Octaves => {
                 let id = value.as_integer()?.try_into().ok()?;
                 Some(Setting::Id(id))
             }
@@ -131,6 +142,7 @@ impl Kind {
                 .map(Setting::Intervals),
             Self::Bank => bank(value).map(Setting::Bank),
             Self::Duration => duration(value).ok().map(Setting::Duration),
+            Self::Order => Order::parse(value).map(Setting::Order),
         }
     }
 }

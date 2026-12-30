@@ -180,6 +180,12 @@ impl Agenda {
         report
     }
 
+    /// A [`Source::press`] that no other note has.
+    pub fn new_press(&mut self) -> u32 {
+        self.press = self.press.wrapping_add(1).max(1);
+        self.press
+    }
+
     /// Whether something that comes from this flow waits.
     pub fn is_busy(&self, flow: usize) -> bool {
         self.entries.iter().any(|e| e.place.source.flow == flow)
@@ -216,8 +222,7 @@ impl Agenda {
             key.due = key.due.max(due);
         } else {
             if place.source.press == 0 {
-                self.press = self.press.wrapping_add(1).max(1);
-                place.source.press = self.press;
+                place.source.press = self.new_press();
             }
             self.keys.push(Key {
                 source: place.source,
