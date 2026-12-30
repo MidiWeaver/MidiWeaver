@@ -504,7 +504,7 @@ fn grid(step: Time, tempo: &Tempo, now: Duration) -> Option<(f64, f64)> {
 }
 
 /// A linear congruential generator: the same events always give the same notes.
-fn draw(state: &mut u64) -> usize {
+pub(crate) fn draw(state: &mut u64) -> usize {
     *state = state
         .wrapping_mul(6_364_136_223_846_793_005)
         .wrapping_add(1_442_695_040_888_963_407);

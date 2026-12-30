@@ -1,0 +1,15 @@
+# The movement stays in time with the drum machine. Without `from`, the tempo is
+# always `tempo`.
+[clock]
+from = "drums"
+tempo = "120bpm"
+
+# This patch has no input: it moves by itself. The knob chooses how far.
+[[routes]]
+use = "wah"
+to = "synth"
+params = { depth = "depth_knob" }
+
+[[routes]]
+from = "keyboard"
+to = "synth"

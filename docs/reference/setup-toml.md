@@ -26,7 +26,7 @@ params = { chord = "chord_knob", bass_channel = 3 }
 | `params` | for each parameter, a value or the name of a control | the defaults of the patch |
 
 - `from` and `inputs` cannot be used together, nor `to` and `outputs`.
-- Every input and output of the patch must be connected, unless it is optional.
+- Every input and output of the patch must be connected, unless it is optional. A patch without input, such as one that begins with [`lfo`](../nodes/lfo.md), needs neither `from` nor `inputs`.
 - The types must match. The only automatic conversion is from `on_off` to `unipolar`, which gives 0 or 1.
 - In a list, the same name twice is an error.
 - Only `unipolar`, `bipolar`, `on_off` and `selector` parameters can follow a control. See [Change a setting while playing](../guides/live-control.md).

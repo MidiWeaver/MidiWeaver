@@ -126,7 +126,9 @@ fn patches_are_valid() {
             }
             checked += 1;
             let connect = |key: &str, to: &dyn Fn(&toml::Value) -> String| {
-                let ports = table[key].as_table().unwrap().iter();
+                // A patch may have no input.
+                let ports = table.get(key).map(|ports| ports.as_table().unwrap());
+                let ports = ports.into_iter().flatten();
                 let ports: Vec<String> = ports
                     .map(|(name, port)| format!("{name} = \"{}\"", to(port)))
                     .collect();
@@ -154,5 +156,5 @@ fn patches_are_valid() {
             }
         }
     }
-    assert!(checked >= 26, "only {checked} patches found");
+    assert!(checked >= 30, "only {checked} patches found");
 }

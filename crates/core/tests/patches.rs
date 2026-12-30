@@ -79,7 +79,7 @@ fn errors(name: &str, setup: &str, patches: &[(&str, &str)]) -> String {
 fn flow(from: &str, through: Vec<Node>, to: &str) -> Flow {
     Flow {
         scene: None,
-        from: from.into(),
+        from: Some(from.into()),
         positions: None,
         through,
         live: Vec::new(),
@@ -153,7 +153,7 @@ to = ["synth", "module"]
         ("keys", "module"),
         ("pads", "module"),
     ];
-    assert_eq!(ends, expected.map(|(a, b)| (a.into(), b.into())));
+    assert_eq!(ends, expected.map(|(a, b)| (Some(a.into()), b.into())));
 }
 
 #[test]
@@ -251,7 +251,7 @@ fn routes_outside_scenes_run_first() {
     let setup = format!("start = \"main\"\n{scene}{common}");
     let from: Vec<_> = flows("order", &setup)
         .into_iter()
-        .map(|flow| flow.from)
+        .filter_map(|flow| flow.from)
         .collect();
     assert_eq!(from, ["keys", "pads"]);
 }

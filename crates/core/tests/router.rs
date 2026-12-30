@@ -457,7 +457,7 @@ fn each_flow_sends_its_copy_except_without_a_channel() {
     };
     config.setup.flows = vec![flow.clone(), to_other, flow.clone(), flow.clone()];
     let mut router = Router::new(&config);
-    let input = router.input(&flow.from).unwrap();
+    let input = router.input(flow.from.as_deref().unwrap()).unwrap();
     let other = router.output("other").unwrap();
     let mut play = |message: &Message| {
         let mut sent = [0, 0];

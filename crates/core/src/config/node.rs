@@ -252,6 +252,60 @@ pub struct Adsr {
     pub one_shot: bool,
 }
 
+/// How a value goes up and down in each cycle of an LFO.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    Sine,
+    Triangle,
+    /// Goes up, then falls at once.
+    Saw,
+    Square,
+    /// Another value for each cycle.
+    Random,
+    /// The same, but it goes from one to the next.
+    Drift,
+}
+
+impl Shape {
+    const NAMES: [(&str, Self); 6] = [
+        ("sine", Self::Sine),
+        ("triangle", Self::Triangle),
+        ("saw", Self::Saw),
+        ("square", Self::Square),
+        ("random", Self::Random),
+        ("drift", Self::Drift),
+    ];
+
+    pub(super) fn parse(value: &Value) -> Option<Self> {
+        let text = value.as_str()?;
+        let mut names = Self::NAMES.iter();
+        names
+            .find(|(name, _)| *name == text)
+            .map(|(_, shape)| *shape)
+    }
+}
+
+pub(super) const SHAPES: &str = "sine, triangle, saw, square, random or drift";
+
+/// The settings of an LFO, a low-frequency oscillator.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Oscillation {
+    /// Those with the same `id` give the same random values.
+    pub id: usize,
+    /// The length of a cycle.
+    pub period: Time,
+    pub shape: Shape,
+    /// Where the highest point of the cycle is, 0 to 1. For a square, the part
+    /// of the cycle that it spends at the top.
+    pub symmetry: f64,
+    /// -1 to 1 instead of 0 to 1.
+    pub bipolar: bool,
+    /// 0 to 1.
+    pub depth: f64,
+    /// Where the cycles begin, 0 to 1.
+    pub phase: f64,
+}
+
 /// Channels are 1 to 16, as in the files.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
@@ -344,6 +398,8 @@ pub enum Node {
     /// Its notes and buttons give a value that moves with time. Nothing else
     /// goes through.
     Envelope(Adsr),
+    /// Gives a value that goes up and down by itself.
+    Lfo(Oscillation),
     /// The longest and the shortest are at both ends of the travel, in either
     /// order. Neither is zero, because the progression follows their ratio.
     ToDuration {
@@ -418,6 +474,11 @@ pub enum Slot {
     Release,
     Retrigger,
     OneShot,
+    Period,
+    Shape,
+    Symmetry,
+    Depth,
+    Phase,
     Out(usize),
     Channels(usize),
     Ccs(usize),
@@ -457,6 +518,11 @@ impl Slot {
             ("release", None) => Self::Release,
             ("retrigger", None) => Self::Retrigger,
             ("one_shot", None) => Self::OneShot,
+            ("period", None) => Self::Period,
+            ("shape", None) => Self::Shape,
+            ("symmetry", None) => Self::Symmetry,
+            ("depth", None) => Self::Depth,
+            ("phase", None) => Self::Phase,
             ("out", Some(i)) => Self::Out(i),
             ("channels", Some(i)) => Self::Channels(i),
             ("cc", Some(i)) => Self::Ccs(i),
@@ -479,6 +545,7 @@ pub enum Setting {
     Bank(u16),
     Duration(Time),
     Order(Order),
+    Shape(Shape),
     OnOff(bool),
 }
 
@@ -617,6 +684,21 @@ impl Node {
             (Setting::OnOff(new), Slot::OneShot, Self::Envelope(settings)) => {
                 settings.one_shot = *new;
             }
+            (Setting::Duration(new), Slot::Period, Self::Lfo(settings)) => {
+                settings.period = *new;
+            }
+            (Setting::Shape(new), Slot::Shape, Self::Lfo(settings)) => {
+                settings.shape = *new;
+            }
+            (Setting::Number(new), Slot::Symmetry, Self::Lfo(settings)) => {
+                settings.symmetry = *new;
+            }
+            (Setting::Number(new), Slot::Depth, Self::Lfo(settings)) => {
+                settings.depth = *new;
+            }
+            (Setting::Number(new), Slot::Phase, Self::Lfo(settings)) => {
+                settings.phase = *new;
+            }
             _ => debug_assert!(false, "{slot:?} does not fit"),
         }
     }
@@ -669,7 +751,8 @@ impl Node {
             Self::Chord { .. } | Self::Velocity { .. } | Self::Arpeggiator(_) => {
                 TypeSet::of(&[ValueType::Note])
             }
-            Self::Envelope(_) => TypeSet::of(&[ValueType::Note, ValueType::OnOff]),
+            // It has no input: only the keys that start it could be one.
+            Self::Envelope(_) | Self::Lfo(_) => TypeSet::of(&[ValueType::Note, ValueType::OnOff]),
             Self::Delay { .. } => NUMERIC
                 .union(TypeSet::MIDI)
                 .union(TypeSet::of(&[ValueType::Selector])),
@@ -681,8 +764,12 @@ impl Node {
         let accepted = input.intersection(self.accepts());
         // The other messages would be sent twice, since the notes need a flow of
         // their own.
-        if let Self::Envelope(_) = self {
-            return TypeSet::of(&[ValueType::Unipolar]);
+        match self {
+            Self::Envelope(_) | Self::Lfo(Oscillation { bipolar: false, .. }) => {
+                return TypeSet::of(&[ValueType::Unipolar]);
+            }
+            Self::Lfo(_) => return BIPOLAR,
+            _ => {}
         }
         let passed = input.difference(self.accepts());
         let produced = match self {
@@ -708,6 +795,7 @@ impl Node {
             | Self::Scale { .. }
             | Self::Arpeggiator(_)
             | Self::Envelope(_)
+            | Self::Lfo(_)
             | Self::Delay { .. } => accepted,
             Self::ToDuration { .. } => TypeSet::of(&[ValueType::Duration]),
             Self::Abs
@@ -742,7 +830,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 25] = [
+const NODES: [(&str, Read); 26] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -769,6 +857,7 @@ const NODES: [(&str, Read); 25] = [
     }),
     ("arpeggiator", |fields, _| arpeggiator(fields)),
     ("envelope", |fields, _| envelope(fields)),
+    ("lfo", |fields, _| lfo(fields)),
     ("range", |fields, _| {
         range(fields).map(|out| Node::Range { out })
     }),
@@ -1044,6 +1133,53 @@ fn envelope(fields: &mut Fields) -> Option<Node> {
         velocity: velocity?,
         retrigger: retrigger?,
         one_shot: one_shot?,
+    }))
+}
+
+fn lfo(fields: &mut Fields) -> Option<Node> {
+    let period = fields.required("period").and_then(|value| {
+        let reason = match duration(value.get_ref()) {
+            Ok(Time::Fixed(time)) if time < Oscillation::SHORTEST => {
+                "`period` must be 20 ms or more".into()
+            }
+            Ok(period) => return Some(period),
+            Err(expected) => format!("`period` must be {expected}"),
+        };
+        fields.error(value.span(), reason);
+        None
+    });
+    let shape = match fields.optional("shape") {
+        None => Some(Shape::Sine),
+        Some(value) => {
+            let shape = Shape::parse(value.get_ref());
+            if shape.is_none() {
+                fields.error(value.span(), format!("`shape` must be {SHAPES}"));
+            }
+            shape
+        }
+    };
+    let bipolar = match fields.optional("type") {
+        None => Some(false),
+        Some(value) => match value.get_ref().as_str() {
+            Some("unipolar") => Some(false),
+            Some("bipolar") => Some(true),
+            _ => {
+                fields.error(value.span(), "`type` must be unipolar or bipolar");
+                None
+            }
+        },
+    };
+    let symmetry = share(fields, "symmetry", 0.5);
+    let depth = share(fields, "depth", 1.0);
+    let phase = share(fields, "phase", 0.0);
+    Some(Node::Lfo(Oscillation {
+        id: 0,
+        period: period?,
+        shape: shape?,
+        symmetry: symmetry?,
+        bipolar: bipolar?,
+        depth: depth?,
+        phase: phase?,
     }))
 }
 
