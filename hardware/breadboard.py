@@ -3,6 +3,7 @@
 
 Before writing a drawing, it compares its connections with those of the KiCad
 schematic of the same name, and stops if they differ or if a hole is used twice.
+check.py does it for all of them, and checks the rest.
 
 Usage: python3 hardware/breadboard.py    (needs kicad-cli)
 """
@@ -86,12 +87,27 @@ def spoken(end):
     return end
 
 
+def netlist(name):
+    """The parts and the connections of a schematic, as KiCad understands them."""
+    # KiCad writes its own files next to the ones it opens: it gets a copy.
+    with tempfile.TemporaryDirectory() as folder:
+        source, out = Path(folder) / f"{name}.kicad_sch", Path(folder) / "net.xml"
+        source.write_bytes((FOLDER / source.name).read_bytes())
+        subprocess.run(
+            ["kicad-cli", "sch", "export", "netlist", "--format", "kicadxml", "-o", out, source],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+        return ElementTree.parse(out)
+
+
 class Board:
     def __init__(self, name, title, notes=()):
         self.name, self.title, self.notes = name, title, notes
         self.below, self.above = [], []
         self.low = 660
         self.legs, self.points, self.wires, self.parts = {}, {}, [], []
+        self.file = FOLDER / f"{name}-breadboard.svg"
 
     # Parts
 
@@ -358,16 +374,7 @@ class Board:
                 found.setdefault(root(node), set()).add(merged(node[4:]))
         return {frozenset(net) for net in found.values() if len(net) > 1}
 
-    def check(self):
-        with tempfile.TemporaryDirectory() as folder:
-            out = Path(folder) / "net.xml"
-            subprocess.run(
-                ["kicad-cli", "sch", "export", "netlist", "--format", "kicadxml", "-o", out]
-                + [FOLDER / f"{self.name}.kicad_sch"],
-                check=True,
-                stdout=subprocess.DEVNULL,
-            )
-            tree = ElementTree.parse(out)
+    def check(self, tree):
         wanted = set()
         for net in tree.iter("net"):
             pins = {merged(f"{n.get('ref')}.{n.get('pin')}") for n in net.iter("node")}
@@ -448,8 +455,7 @@ class Board:
             self.text(PANEL, y, note, 11, "start", layer=out)
         return out, y
 
-    def draw(self):
-        self.check()
+    def svg(self):
         lines = []
         for _, _, color, points in self.wires:
             path = rounded(points)
@@ -468,7 +474,11 @@ class Board:
         ]
         self.text(LEFT, 26, self.title, 16, "start", weight="bold", layer=body)
         body += self.background() + self.below + lines + self.above + panel + ["</svg>"]
-        (FOLDER / f"{self.name}-breadboard.svg").write_text("\n".join(body) + "\n", encoding="utf-8")
+        return "\n".join(body) + "\n"
+
+    def draw(self):
+        self.check(netlist(self.name))
+        self.file.write_text(self.svg(), encoding="utf-8")
         print(f"{self.name}: same connections as the schematic")
 
 
@@ -740,9 +750,12 @@ def gate_input():
     return b
 
 
+LAYOUTS = (
+    mcp3008, mcp23017_switches, mcp23017_encoders, gpio_switches, gpio_encoders, midi_din_out, midi_din_in,
+    cv_input, gate_input,
+)  # fmt: skip
+
+
 if __name__ == "__main__":
-    for layout in (
-        mcp3008, mcp23017_switches, mcp23017_encoders, gpio_switches, gpio_encoders, midi_din_out, midi_din_in,
-        cv_input, gate_input,
-    ):  # fmt: skip
+    for layout in LAYOUTS:
         layout().draw()

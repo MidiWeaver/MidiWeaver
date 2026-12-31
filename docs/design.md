@@ -250,7 +250,7 @@ In the other direction, a gate would be a note on and off, and other CVs the vel
 - **Channel 7** is also the last potentiometer of the [MCP3008 guide](hardware/mcp3008.md): one or the other.
 - **Pulses.** A clock of pulses could set the tempo. Nothing is designed.
 
-**Order:** check the schematics in KiCad (ERC), build them on a breadboard, and measure the outputs before connecting them to the MCP3008 or to GPIO27, also with too high a voltage. Then the gate, the CV as a value, and the pitch.
+**Order:** build the circuits on a breadboard, and measure the outputs before connecting them to the MCP3008 or to GPIO27, also with too high a voltage. Then the gate, the CV as a value, and the pitch.
 
 ## Open questions
 - **14-bit CCs.** MIDI pairs each CC from 0 to 31 with the one 32 numbers higher, which adds 7 bits of precision. Nothing is decided: neither whether to support them, nor how. Many devices use CCs 33 to 63 for other settings, so a pair can never be assumed. In the engine these values are already a single number from 0 to 1, so only the inputs and the outputs would change. The bank, CC 0 and 32, is a separate case that is already handled: it is a number, and needs both parts.
