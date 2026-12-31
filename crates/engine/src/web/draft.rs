@@ -24,12 +24,16 @@ struct Prepared {
 }
 
 /// `request` holds the new content of some files, in `files`, and what they said
-/// when the draft was begun, in `from`.
+/// when the draft was begun, in `from`. A new file can say in `like` which other
+/// one it was made from: it keeps its comments.
 fn prepare(dir: &Path, mut request: Value) -> Result<Prepared, String> {
     let mut drafts = |key: &str| -> Result<Drafts, String> {
         serde_json::from_value(request[key].take()).map_err(|error| format!("`{key}`: {error}"))
     };
     let (files, from) = (drafts("files")?, drafts("from")?);
+    let like: Option<BTreeMap<String, String>> = serde_json::from_value(request["like"].take())
+        .map_err(|error| format!("`like`: {error}"))?;
+    let like = like.unwrap_or_default();
     let mut prepared = Prepared {
         changes: Changes::new(),
         seen: Seen::new(),
@@ -52,8 +56,13 @@ fn prepare(dir: &Path, mut request: Value) -> Result<Prepared, String> {
             prepared.outdated.push(file.clone());
         }
         let new = draft.map(|draft| {
+            let other = like
+                .get(&file)
+                .filter(|other| store::check_name(other).is_ok());
+            let other = other.filter(|_| text.is_none());
+            let other = other.and_then(|other| fs::read_to_string(dir.join(other)).ok());
             // A file that is wrong now is not in the way of the checks.
-            let text = text.as_deref().unwrap_or_default();
+            let text = text.as_deref().or(other.as_deref()).unwrap_or_default();
             config::merge(text, &draft).or_else(|_| config::merge("", &draft))
         });
         let new = new.transpose();
@@ -226,5 +235,48 @@ mod tests {
         }
         assert!(check(&dir, json!({ "files": 1 })).is_err());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Its comments go with it.
+    #[test]
+    fn a_patch_takes_another_name() {
+        let dir = copy("26-moving-filter", "draft-name");
+        let [old, new] = ["patches/moving-filter.toml", "patches/sweep.toml"];
+        let before = read(&dir, old);
+        let shown = shown(&dir, config::overview(&dir));
+        let files = &shown["files"];
+        let mut setup = files["setup.toml"].clone();
+        let route = setup["routes"].as_array_mut().unwrap().iter_mut();
+        for route in route.filter(|route| route["use"] == "moving-filter") {
+            route["use"] = json!("sweep");
+        }
+        let request = json!({
+            "from": { "setup.toml": files["setup.toml"], old: files[old] },
+            "files": { "setup.toml": setup, old: null, new: files[old] },
+            "like": { new: old, "patches/other.toml": "../secret" },
+        });
+        let answer = apply(&dir, request, || Ok(false)).unwrap();
+        assert_eq!(answer["failed"], Value::Null, "{answer}");
+        assert_eq!(read(&dir, new), before);
+        assert!(!dir.join(old).exists());
+
+        // The one that it is made from must be a file of the configuration.
+        let request = |like: &str| {
+            json!({
+                "from": {},
+                "files": { "patches/other.toml": files[old] },
+                "like": { "patches/other.toml": like },
+            })
+        };
+        let text = |like: &str| {
+            let answer = check(&dir, request(like)).unwrap();
+            let text = answer["texts"]["patches/other.toml"].as_str();
+            text.unwrap().to_owned()
+        };
+        assert_eq!(text(new), before);
+        for like in ["patches/../setup.toml", "patches/none.toml"] {
+            assert!(!text(like).contains('#'), "{like}");
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }
