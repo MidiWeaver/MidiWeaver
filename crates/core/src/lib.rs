@@ -4,6 +4,7 @@
 
 mod agenda;
 mod arpeggiator;
+mod chains;
 pub mod config;
 mod envelope;
 mod keys;

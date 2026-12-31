@@ -89,9 +89,9 @@ impl Keys {
         self.list.iter().any(|key| key.awake)
     }
 
-    /// Whether a matching key is down.
-    pub fn holds(&self, matches: impl Fn(Source) -> bool) -> bool {
-        self.list.iter().any(|key| matches(key.source))
+    /// Those that are down.
+    pub fn sources(&self) -> impl Iterator<Item = Source> {
+        self.list.iter().map(|key| key.source)
     }
 
     /// The scene has changed: the keys that are down do nothing more.

@@ -6,6 +6,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use crate::chains::{Chains, Id};
 use crate::midi::Message;
 use crate::node::Signal;
 use crate::notes::{Source, Spring};
@@ -116,7 +117,7 @@ pub(crate) struct Entry {
 }
 
 /// A key or a switch that is down, as seen by one `delay`.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 struct Key {
     source: Source,
     node: usize,
@@ -131,7 +132,7 @@ pub(crate) struct Agenda {
     pub now: Duration,
     /// By time, then in the order they came.
     entries: VecDeque<Entry>,
-    keys: Vec<Key>,
+    keys: Chains<Key>,
     /// Tells apart the notes of a key pressed again before the first ones have
     /// come out.
     press: u32,
@@ -147,12 +148,12 @@ enum Full {
 }
 
 impl Agenda {
-    pub fn new() -> Self {
+    pub fn new(flows: usize) -> Self {
         Self {
             now: Duration::ZERO,
             // Never grows while playing.
             entries: VecDeque::with_capacity(CAPACITY + SPARE),
-            keys: Vec::with_capacity(CAPACITY),
+            keys: Chains::new(flows, CAPACITY),
             press: 0,
             full: Full::No,
         }
@@ -191,9 +192,9 @@ impl Agenda {
         self.entries.iter().any(|e| e.place.source.flow == flow)
     }
 
-    /// Whether a matching key is down.
-    pub fn holds_key(&self, matches: impl Fn(Source) -> bool) -> bool {
-        self.keys.iter().any(|key| matches(key.source))
+    /// The keys that are down.
+    pub fn keys(&self) -> impl Iterator<Item = Source> {
+        self.keys.iter().map(|key| key.source)
     }
 
     pub fn hold(&mut self, mut place: Place, signal: Signal<'static>) {
@@ -216,7 +217,7 @@ impl Agenda {
         }
         let delay = due.saturating_sub(place.at);
         if let Some(key) = key {
-            let key = &mut self.keys[key];
+            let key = self.keys.get_mut(key);
             place.source.press = key.source.press;
             key.delay = delay;
             key.due = key.due.max(due);
@@ -224,13 +225,16 @@ impl Agenda {
             if place.source.press == 0 {
                 place.source.press = self.new_press();
             }
-            self.keys.push(Key {
-                source: place.source,
-                node: place.node,
-                delay,
-                due,
-                switch,
-            });
+            self.keys.push(
+                place.source.flow,
+                Key {
+                    source: place.source,
+                    node: place.node,
+                    delay,
+                    due,
+                    switch,
+                },
+            );
         }
         self.insert(due, place, held);
     }
@@ -238,10 +242,11 @@ impl Agenda {
     /// Holds the release of a key as long as its notes. `false` if it started
     /// nothing here.
     pub fn release(&mut self, mut place: Place, velocity: u8) -> bool {
-        let Some(key) = self.key(place.source, place.node) else {
+        let Some(id) = self.key(place.source, place.node) else {
             return false;
         };
-        let key = self.keys.swap_remove(key);
+        let key = *self.keys.get_mut(id);
+        self.keys.remove(id);
         place.source = key.source;
         let held = Held::Release {
             velocity,
@@ -269,7 +274,8 @@ impl Agenda {
     /// Drops everything that comes from `input`.
     pub fn forget(&mut self, input: PortId) {
         self.entries.retain(|e| e.place.source.input != input);
-        self.keys.retain(|key| key.source.input != input);
+        self.keys
+            .remove_all(None, |key| key.source.input == input, |_| ());
     }
 
     pub fn clear(&mut self) {
@@ -278,8 +284,9 @@ impl Agenda {
     }
 
     /// Any press of the key, unless `source` says which.
-    fn key(&self, source: Source, node: usize) -> Option<usize> {
-        self.keys.iter().position(|key| {
+    fn key(&self, source: Source, node: usize) -> Option<Id> {
+        let mut own = self.keys.of(source.flow);
+        let found = own.find(|(_, key)| {
             let press = if source.press == 0 {
                 0
             } else {
@@ -290,7 +297,8 @@ impl Agenda {
                     press,
                     ..key.source
                 } == source
-        })
+        });
+        found.map(|(id, _)| id)
     }
 
     fn used(&self) -> usize {

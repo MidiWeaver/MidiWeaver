@@ -303,9 +303,9 @@ impl Arpeggiator {
         self.rest();
     }
 
-    /// Whether a matching key is down.
-    pub fn holds_key(&self, matches: impl Fn(Source) -> bool) -> bool {
-        self.keys.iter().any(|key| matches(key.source))
+    /// The keys that are down.
+    pub fn keys(&self) -> impl Iterator<Item = Source> {
+        self.keys.iter().map(|key| key.source)
     }
 
     /// The clock has started, stopped or moved.

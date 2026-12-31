@@ -101,9 +101,9 @@ impl Motion {
         self.keys.forget(input)
     }
 
-    /// Whether a matching key is down.
-    pub fn holds_key(&self, matches: impl Fn(Source) -> bool) -> bool {
-        self.keys.holds(matches)
+    /// The keys that are down.
+    pub fn keys(&self) -> impl Iterator<Item = Source> {
+        self.keys.sources()
     }
 
     /// Forgets the keys.
