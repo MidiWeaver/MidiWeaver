@@ -5,6 +5,7 @@ use std::cmp::Reverse;
 use std::fmt;
 
 use serde::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor};
+use serde::ser::{Serialize, Serializer};
 use toml_edit::{
     Array, ArrayOfTables, Decor, DocumentMut, InlineTable, Item, Key, RawString, Table, TableLike,
     Value,
@@ -13,6 +14,50 @@ use toml_edit::{
 /// The content that a file must have. It is read from JSON, for example.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draft(Entries);
+
+impl Draft {
+    /// The content of a file, in its order.
+    ///
+    /// # Errors
+    /// Says why `text` cannot be read.
+    pub fn read(text: &str) -> Result<Self, String> {
+        Ok(Self(entries(parse(text)?.as_table())))
+    }
+}
+
+fn entries(table: &dyn TableLike) -> Entries {
+    let entries = table.iter();
+    entries
+        .map(|(key, item)| (key.to_owned(), data(item)))
+        .collect()
+}
+
+fn data(item: &Item) -> Data {
+    match item {
+        Item::Value(value) => data_of(value),
+        Item::Table(table) => Data::Table(entries(table)),
+        Item::ArrayOfTables(tables) => Data::List(
+            tables
+                .iter()
+                .map(|table| Data::Table(entries(table)))
+                .collect(),
+        ),
+        Item::None => Data::Table(Entries::new()),
+    }
+}
+
+fn data_of(value: &Value) -> Data {
+    match value {
+        Value::Boolean(value) => Data::Bool(*value.value()),
+        Value::Integer(value) => Data::Integer(*value.value()),
+        Value::Float(value) => Data::Float(*value.value()),
+        Value::String(value) => Data::Text(value.value().clone()),
+        // No key takes one.
+        Value::Datetime(value) => Data::Text(value.value().to_string()),
+        Value::Array(array) => Data::List(array.iter().map(data_of).collect()),
+        Value::InlineTable(table) => Data::Table(entries(table)),
+    }
+}
 
 /// In the order in which they are given.
 type Entries = Vec<(String, Data)>;
@@ -513,6 +558,28 @@ fn value(data: &Data) -> Value {
         Data::Table(entries) => {
             let entries = entries.iter().map(|(key, data)| (key, value(data)));
             entries.collect::<InlineTable>().into()
+        }
+    }
+}
+
+impl Serialize for Draft {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let entries = self.0.iter().map(|(key, data)| (key, data));
+        serializer.collect_map(entries)
+    }
+}
+
+impl Serialize for Data {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Bool(value) => serializer.serialize_bool(*value),
+            Self::Integer(value) => serializer.serialize_i64(*value),
+            Self::Float(value) => serializer.serialize_f64(*value),
+            Self::Text(value) => serializer.serialize_str(value),
+            Self::List(list) => serializer.collect_seq(list),
+            Self::Table(entries) => {
+                serializer.collect_map(entries.iter().map(|(key, data)| (key, data)))
+            }
         }
     }
 }

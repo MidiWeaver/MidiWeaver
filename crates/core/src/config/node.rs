@@ -544,6 +544,13 @@ impl MessageType {
         ("sysex", Self::SysEx),
     ];
 
+    pub(super) fn name(self) -> &'static str {
+        let mut names = Self::NAMES.iter();
+        names
+            .find(|(_, kind)| *kind == self)
+            .map_or("", |(name, _)| name)
+    }
+
     const fn has_channel(self) -> bool {
         !matches!(self, Self::Clock | Self::SysEx)
     }

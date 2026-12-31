@@ -14,6 +14,7 @@ use super::node::{Adsr, Arpeggio, Node, Oscillation, Setting, Slot};
 use super::params::{duration, number};
 use super::patch::{Instance, Patch, Port, PortType, Target};
 use super::send::{RawSend, Send, outputs, send};
+use super::sent::{Sent, sent};
 use crate::value::{self, Time};
 
 /// What the engine runs: each flow of each patch, between two devices.
@@ -41,6 +42,17 @@ pub struct Setup {
     pub selectors: Vec<Selector>,
     /// Always there when a duration is a note value.
     pub clock: Option<Clock>,
+    /// The routes in the order of the file, those of every scene first. The
+    /// engine only needs their flows.
+    pub routes: Vec<Route>,
+}
+
+/// A route, for those who look at the configuration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Route {
+    /// `None` when it is always active.
+    pub scene: Option<usize>,
+    pub sends: Vec<Sent>,
 }
 
 /// What gives the tempo.
@@ -837,8 +849,12 @@ fn route(
         });
         params.chain(operands).collect::<Vec<_>>()
     };
+    let sent = sent(&instances, patch, |param| {
+        controls.contains_key(param) || is_set(param)
+    });
+    let mut sends = Vec::new();
     let mut connected = false;
-    for mut flow in instances {
+    for (mut flow, sent) in instances.into_iter().zip(sent) {
         // An optional port may be left unconnected.
         let sources: Vec<_> = match flow.from {
             Some(from) => match (set.get(&Target::Signal(from)), inputs.get(from)) {
@@ -876,8 +892,11 @@ fn route(
         };
         match flow.to {
             Target::Output(to) => {
-                for to in outputs.get(to).into_iter().flatten() {
+                if outputs.contains_key(to) {
                     connected = true;
+                    sent.into_iter().for_each(|sent| sent.add_to(&mut sends));
+                }
+                for to in outputs.get(to).into_iter().flatten() {
                     all.flows
                         .extend(sources.iter().map(|from| instance(from, to)));
                 }
@@ -895,6 +914,7 @@ fn route(
         let reason = format!("no flow of patch `{name}` is connected at both ends");
         problems.add(span, reason);
     }
+    all.routes.push(Route { scene, sends });
 }
 
 /// Where a control starts from, for the value of the parameter that it changes.
