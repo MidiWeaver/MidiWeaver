@@ -38,7 +38,7 @@ struct Position {
 }
 
 #[derive(Clone, Debug)]
-enum Reading {
+pub(super) enum Reading {
     Message(Message),
     Raw(u16),
     /// The router knows its state.
@@ -91,6 +91,19 @@ impl Positions {
                 .collect(),
             count: 0,
         }
+    }
+
+    /// The place of an input that has a position, or of a group of buttons.
+    pub fn find(&self, input: PortId, control: Option<(u8, ControlMessage)>) -> Option<usize> {
+        let mut all = self.controls.iter().chain(&self.selectors);
+        all.position(|position| position.input == input && position.control == control)
+    }
+
+    /// Where it is. `None` if nothing tells it.
+    pub fn reading(&self, place: usize) -> Option<&Reading> {
+        let mut all = self.controls.iter().chain(&self.selectors);
+        let position = all.nth(place).filter(|position| !position.gone)?;
+        position.reading.as_ref()
     }
 
     /// A message of a MIDI input.
@@ -166,7 +179,7 @@ struct Pair {
 
 impl Origin {
     /// Whether what it gives depends on more than the position of its control.
-    const fn is_by_hand(&self) -> bool {
+    pub const fn is_by_hand(&self) -> bool {
         self.encoder.is_some() || self.toggle.is_some()
     }
 
@@ -507,7 +520,7 @@ const fn is_program(message: &Message) -> bool {
 }
 
 /// The message of a control of a MIDI input, with its channel.
-fn message_of(origin: &Origin) -> Option<(u8, ControlMessage)> {
+pub(super) fn message_of(origin: &Origin) -> Option<(u8, ControlMessage)> {
     let (channel, message, _) = origin.control?;
     Some((channel, message))
 }

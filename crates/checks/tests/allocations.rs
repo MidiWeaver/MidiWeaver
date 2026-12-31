@@ -40,6 +40,10 @@ fn check(name: &str, config: &Config, actions: usize) {
         assert_eq!(count(), start, "{name}: before action {number} at {now:?}");
         action.play(&mut router, now, &mut send);
         assert_eq!(count(), start, "{name}: action {number}, {action:?}");
+        router.values(|_, value| {
+            black_box(value);
+        });
+        assert_eq!(count(), start, "{name}: looking after action {number}");
     }
     let start = count();
     router.panic(&mut send);
