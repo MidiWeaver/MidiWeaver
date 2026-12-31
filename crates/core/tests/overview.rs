@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use midiweaver_core::config::{self, overview};
+use midiweaver_core::config::{self, Changes, overview, overview_changed};
 use serde_json::{Value, json};
 
 fn examples() -> PathBuf {
@@ -91,6 +91,26 @@ fn the_files_keep_their_order() {
     let text = serde_json::to_string(&overview.files["setup.toml"]).unwrap();
     let last = text.rfind("\"chorus\"").unwrap();
     assert!(text.find("\"verse\"").unwrap() < last, "{text}");
+}
+
+#[test]
+fn an_overview_can_show_a_draft() {
+    let dir = examples().join("06-scenes");
+    let setup = fs::read_to_string(dir.join("setup.toml")).unwrap();
+    let mut changes = Changes::new();
+    changes.insert("setup.toml".into(), Some(setup.replace("verse", "intro")));
+    let patch = fs::read_to_string(examples().join("03-chord/patches/chord.toml")).unwrap();
+    changes.insert("patches/new.toml".into(), Some(patch));
+    let shown = serde_json::to_value(overview_changed(&dir, &changes).unwrap()).unwrap();
+    assert_eq!(shown["routes"][0]["scene"], "intro");
+    assert_eq!(shown["files"]["setup.toml"]["start"], "intro");
+    assert_eq!(shown["patches"]["new"]["outputs"]["out"]["type"], "midi");
+    // The files have not changed.
+    assert_eq!(show(&dir)["routes"][0]["scene"], "verse");
+
+    changes.insert("setup.toml".into(), None);
+    let errors = overview_changed(&dir, &changes).unwrap_err();
+    assert!(errors[0].file.ends_with("setup.toml"), "{errors:?}");
 }
 
 #[test]
