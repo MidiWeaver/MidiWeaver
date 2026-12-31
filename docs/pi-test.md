@@ -130,7 +130,8 @@ With `06-scenes` in `~/midiweaver`, [turn the page on](guides/web.md) and open i
 11. In *Setup*, drag a cable from a knob to a patch, press *Apply* and turn the knob. Make a scene, find its button by pressing it, press *Apply*, then start it with the button.
 12. In *Settings*, tap a tempo while a device receives the clock, press *Apply*: the device must follow.
 13. In *Files*, on the phone too, add a comment and a mistake: the page must show the mistake and its line. Correct it and press *Apply*: the comment must be in the file.
-14. Report what *CPU* shows for the engine and for the interface.
+14. Open the page on a computer and on a phone, and press *Go live* on one of them: both must show the scenes. Change the scene with a finger, press *Panic*, then unplug a device: the page must say so. Leave by holding the button. Then wire a switch, choose it for *Live* in *Settings*, press *Apply* and turn it on: both must be locked until it is off, also after a restart of the Pi.
+15. Report what *CPU* shows for the engine and for the interface.
 
 Turn both services off before the next step: `sudo systemctl disable --now midiweaver@$USER midiweaver-web@$USER`.
 

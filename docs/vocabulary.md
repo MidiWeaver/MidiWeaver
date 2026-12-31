@@ -28,6 +28,7 @@ flowchart LR
 | **contract** | what a patch shows from outside: its inputs, outputs and parameters. The rest can change without breaking the setups that use it |
 | **route** | connects devices through a patch, and gives a value to its parameters |
 | **scene** | a set of routes that are active together, for example for one part of a song: see [Use scenes](guides/scenes.md) |
+| **live**, on stage | the state of the [web page](guides/web.md#live-on-stage) where nothing can be changed by mistake |
 | **settings of a scene** | the messages of [`send`](reference/setup-toml.md), which prepare the synthesizers when it starts |
 
 ## Inside a patch
