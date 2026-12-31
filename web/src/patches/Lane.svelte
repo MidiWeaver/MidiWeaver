@@ -170,6 +170,7 @@
   .alone {
     flex: none;
     max-width: 90px;
+    padding-right: 8px;
     font-size: 15px;
     line-height: 1.2;
     color: var(--ink-2);
