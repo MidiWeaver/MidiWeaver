@@ -25,6 +25,8 @@ pub enum Event {
     Silent(PortId),
     OutputConnected(PortId, Box<dyn Sink>),
     OutputDisconnected(PortId),
+    /// Selects a scene, by its position.
+    Scene(usize),
     Panic,
     Stop,
 }
@@ -221,6 +223,7 @@ impl Engine {
             Event::Switch(input, closed) => router.switch(input, closed, now, send),
             Event::Turn(input, clicks) => router.turn(input, clicks, send),
             Event::Unplugged(input) | Event::Silent(input) => router.unplug(input, send),
+            Event::Scene(scene) => router.select_scene(scene, send),
             Event::Panic => router.panic(send),
             Event::Stop => {
                 router.stop(send);
@@ -420,6 +423,18 @@ mod tests {
             let expected = if wanted { &all[..] } else { &[] };
             assert_eq!(logged.try_iter().collect::<Vec<_>>(), expected);
         }
+    }
+
+    #[test]
+    fn a_scene_that_is_asked_for_is_reported() {
+        let router = Router::new(&config("06-scenes"));
+        let (log, logged) = sync_channel(64);
+        let mut engine = Engine::new(router, 1, log, false);
+        let active = SharedScene::default();
+        engine.share_scene(active.clone());
+        assert!(engine.handle(Event::Scene(1), NOW));
+        assert_eq!(logged.try_iter().collect::<Vec<_>>(), [Log::Scene(1)]);
+        assert_eq!(active.load(Ordering::Relaxed), 1);
     }
 
     #[test]

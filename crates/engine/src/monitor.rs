@@ -105,7 +105,7 @@ pub fn folder(dir: &Path, limit: Option<Duration>) -> ExitCode {
             println!("{line}");
         }
     };
-    crate::exit(drive(&config, limit, consume, || {}))
+    crate::exit(drive(&config, limit, consume, |_| {}, |_| {}))
 }
 
 struct Monitor {

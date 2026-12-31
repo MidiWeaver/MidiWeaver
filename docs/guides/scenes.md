@@ -91,6 +91,8 @@ scene = { from = "scene_knob", scenes = ["verse", "chorus", "verse", "bridge"] }
 
 **Program changes** can do it too: with an input of type [`program`](../reference/hardware-toml.md#type--pitchbend-aftertouch-or-program) as the selector, program 0 selects the first scene of the list, program 1 the second, and so on.
 
+**From a terminal**, `midiweaver scene chorus` changes the scene of the MidiWeaver that is running.
+
 A knob wired to the Pi is read at startup, so its position decides the first scene rather than `start`.
 
 ## Start again after a power cut

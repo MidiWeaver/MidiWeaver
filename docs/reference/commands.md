@@ -7,6 +7,9 @@
 | `midiweaver monitor [<folder>]` | shows what the devices send, or the inputs of a configuration |
 | `midiweaver send <to> <message>` | sends one message |
 | `midiweaver run <folder>` | runs a configuration until Ctrl-C |
+| `midiweaver status` | shows what is running, with the active scene and the devices |
+| `midiweaver scene <name>` | changes the scene of what is running |
+| `midiweaver panic` | releases every note |
 | `midiweaver latency <send to> <receive from>` | measures the time a message takes |
 | `midiweaver mcp <folder>` | lets an assistant use MidiWeaver |
 
@@ -86,8 +89,33 @@ midiweaver send "USB MIDI" note 1 60 100
 - A device that is missing is connected when you plug it in. When one is unplugged, its notes, its sustain pedal, its pitch bend and its aftertouch are released.
 - `--log-events`, after the folder, prints what is received, from MIDI devices, potentiometers and switches, and every MIDI message sent. It also says when a control [waits for a value](../guides/pickup.md#a-knob-does-nothing). Of a MIDI clock, only the start is shown, and its [tempo](../guides/tempo.md) if `[clock]` follows it. A tempo set by a control is shown too. Leave it out when measuring latency.
 - `--for 10`, after the folder, stops after 10 seconds, as Ctrl-C does. `resume` in `setup.toml` is then ignored.
-- **Panic**, which releases every note: `pkill -USR1 midiweaver` from another terminal.
+- From another terminal, [`status`, `scene` and `panic`](#status-scene-and-panic) see and control it.
 - Ctrl-C releases the notes, then stops.
+
+## status, scene and panic
+They reach the MidiWeaver that is running, whether you started it with `run` or it [started with the Pi](../guides/start-with-the-pi.md). They must be run by the same user.
+
+`status` prints:
+
+```text
+/home/pi/midiweaver is running
+scene verse, active
+scene chorus
+input keyboard: connected to `KeyStep:KeyStep MIDI 1`
+output synth: not connected
+```
+
+- `midiweaver scene chorus` does what the button of this scene does: if the scene is already active, its [settings](../guides/scenes.md#prepare-the-synthesizer) are sent again. The buttons and knobs that change the scene keep working.
+- `midiweaver panic` releases every note, like the [panic switch](hardware-toml.md#panic). `pkill -USR1 midiweaver` does the same.
+- If several MidiWeavers are running, `status` shows them all, `panic` reaches them all and `scene` refuses to choose.
+
+Other programs can use the same socket, `<process number>.sock` in `/run/midiweaver-<user>` for the system service, or else in the folder `midiweaver` of `$XDG_RUNTIME_DIR`. Each line sent is a request in JSON, and gets one line back, with `ok` or `error`:
+
+| Request | `ok` holds |
+|---|---|
+| `{"call": "state"}` | `folder`, `scene` (the active one, `null` without scenes), `scenes` and `devices`, which gives the port of each device, or `null` |
+| `{"call": "scene", "name": "chorus"}` | `null`, once the scene has changed |
+| `{"call": "panic"}` | `null` |
 
 ## latency
 Sends 1000 messages to one port and times their return on another. For [DIN sockets](../hardware/midi-din-in.md#check), give the serial port, such as `ttyAMA0`. [Trying MidiWeaver on a Pi](../pi-test.md#4-latency) explains how to use it.
