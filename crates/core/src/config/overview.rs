@@ -2,22 +2,24 @@
 //! worked out from them.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::path::Path;
 
 use serde::Serialize;
 
 use super::hardware::result;
 use super::patch::{Patch, Port, PortType, SYSTEM};
-use super::{Changes, Config, ConfigError, Draft, Files, Sent, load_all, unreadable};
+use super::{Changes, Config, ConfigError, Draft, Files, Library, Report, Sent, load_all};
 
 #[derive(Debug, Serialize)]
 pub struct Overview {
-    /// What `hardware.toml`, `setup.toml` and the patches that the routes use
-    /// hold, in their order.
+    /// What `hardware.toml`, `setup.toml` and the patches hold, in their order.
+    /// A patch that no route uses is there too, unless it is not TOML.
     pub files: BTreeMap<String, Draft>,
     /// The type of each input and selector.
     pub inputs: BTreeMap<String, &'static str>,
-    /// By name, with the system patches.
+    /// By name, with the system patches. A patch with errors, which no route can
+    /// use, is not there: `warnings` has them.
     pub patches: BTreeMap<String, Ports>,
     pub routes: Vec<Route>,
     pub warnings: Vec<Notice>,
@@ -86,8 +88,19 @@ pub fn overview(dir: &Path) -> Result<Overview, Vec<ConfigError>> {
 /// Like [`super::load`].
 pub fn overview_changed(dir: &Path, changes: &Changes) -> Result<Overview, Vec<ConfigError>> {
     let files = Files { dir, changes };
-    let (config, patches) = load_all(files);
-    let config = config?;
+    let (config, mut patches) = load_all(files);
+    let mut config = config?;
+    let mut others = Library::new(files);
+    for name in files.patches() {
+        if let Entry::Vacant(place) = patches.entry(name) {
+            // An unknown name cannot be used, and is not shown.
+            let patch = others.get(place.key()).is_ok();
+            let patch = patch.then(|| others.patches.remove(place.key()));
+            patch.flatten().map(|patch| place.insert(patch));
+        }
+    }
+    let Report { errors, warnings } = others.report;
+    config.warnings.extend(errors.into_iter().chain(warnings));
     let mut drafts = BTreeMap::new();
     let mut about = BTreeMap::new();
     let is_system = |name: &str| SYSTEM.iter().any(|(system, _)| *system == name);
@@ -97,17 +110,13 @@ pub fn overview_changed(dir: &Path, changes: &Changes) -> Result<Overview, Vec<C
         .into_iter()
         .chain(own.map(|name| format!("patches/{name}.toml")))
     {
-        let path = files.path(&file);
-        let text = files
-            .read(&file)
-            .map_err(|error| vec![unreadable(&path, &error)])?;
-        let draft = Draft::read(&text).map_err(|reason| {
-            vec![ConfigError {
-                file: path,
-                line: None,
-                reason,
-            }]
-        })?;
+        let Ok(text) = files.read(&file) else {
+            continue;
+        };
+        // `warnings` says why.
+        let Ok(draft) = Draft::read(&text) else {
+            continue;
+        };
         about.insert(file.clone(), sentence(&text));
         drafts.insert(file, draft);
     }

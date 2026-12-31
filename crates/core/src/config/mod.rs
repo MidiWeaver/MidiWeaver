@@ -12,7 +12,7 @@ mod sent;
 mod setup;
 mod write;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::io;
@@ -209,6 +209,19 @@ impl Files<'_> {
     fn exists(&self, file: &str) -> bool {
         let changed = self.changes.get(file).map(Option::is_some);
         changed.unwrap_or_else(|| self.path(file).exists())
+    }
+
+    /// The names of the patches, used or not. A folder that cannot be read has
+    /// none.
+    fn patches(&self) -> BTreeSet<String> {
+        let name = |file: &str| Some(file.strip_suffix(".toml")?.to_owned());
+        let folder = fs::read_dir(self.path("patches")).into_iter().flatten();
+        let files = folder.filter_map(|entry| name(entry.ok()?.file_name().to_str()?));
+        let changed = self.changes.keys();
+        let changed = changed.filter_map(|file| name(file.strip_prefix("patches/")?));
+        let mut all: BTreeSet<_> = files.chain(changed).collect();
+        all.retain(|name| self.exists(&Library::file(name)));
+        all
     }
 
     fn read(&self, file: &str) -> io::Result<String> {
