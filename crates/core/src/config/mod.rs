@@ -23,6 +23,8 @@ pub use hardware::{
     Bank, ControlMessage, Expander, ExpanderPin, Hardware, Input, Output, Pins, Reads, Relative,
     SpiBus, UsbKeys,
 };
+#[cfg(test)]
+pub(crate) use node::names as node_names;
 pub use node::{
     Adsr, Arpeggio, BankChoice, CurveType, Degrees, Memory, MessageType, Node, Operand, Operation,
     Order, Oscillation, Outside, Selection, Setting, Shape, Slot,

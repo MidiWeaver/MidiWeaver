@@ -12,6 +12,7 @@ pub mod midi;
 mod motion;
 mod node;
 mod notes;
+pub mod play;
 pub mod quadrature;
 pub mod router;
 mod switch;
