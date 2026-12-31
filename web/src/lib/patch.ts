@@ -41,6 +41,10 @@ export const NODES = [
 ] as const;
 export type NodeName = (typeof NODES)[number];
 
+/** Whether it makes notes by itself: a button can play one. */
+export const makesNotes = (file: PatchFile): boolean =>
+  linesOf(file).some(({ flow }) => flow.through?.some(({ node }) => node === "to_note"));
+
 /** The six calculations are shown as one node. */
 export const nameOf = (node: PatchNode): NodeName | null => {
   if (steps.isCalculation(node.node)) return "calc";
