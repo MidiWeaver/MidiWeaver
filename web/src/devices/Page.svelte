@@ -1,7 +1,7 @@
 <script lang="ts">
   import { MediaQuery } from "svelte/reactivity";
+  import DraftNotes from "../DraftNotes.svelte";
   import Icon from "../Icon.svelte";
-  import Problems from "../Problems.svelte";
   import type { Desk } from "../lib/desk.svelte";
   import { isDevice, isWired } from "../lib/doc";
   import { shortName } from "../lib/ports";
@@ -45,23 +45,7 @@
 <main id="devices" class={{ open: isOpen }}>
   {#if !narrow.current || !isOpen}
     <div class="list">
-      {#if draft.outdated}
-        <section class="note" role="alert">
-          <b>{w.devices.outdated}</b>
-          <p>{w.devices.outdatedHelp}</p>
-          <button class="plain" onclick={() => draft.restart()}>{w.devices.restart}</button>
-        </section>
-      {/if}
-      {#if draft.failed}
-        <section class="note" role="alert"><b>{w.devices.failed}</b><p>{draft.failed}</p></section>
-      {/if}
-      {#if draft.errors.length}
-        <Problems
-          title={w.devices.cannotApply}
-          help={w.devices.cannotApplyHelp}
-          problems={draft.errors}
-        />
-      {/if}
+      <DraftNotes {draft} />
       <p class="all">{w.devices.allScenes}</p>
       {#if problem}
         <p class="note" role="status"><b>{w.devices.noMidi}</b> : {problem}</p>
@@ -172,10 +156,6 @@
     padding: 14px 18px;
     border-radius: 8px;
     background: var(--tint);
-  }
-
-  .note p {
-    margin: 2px 0 10px;
   }
 
   .fresh {

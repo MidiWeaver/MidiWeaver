@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { type ComponentProps, untrack } from "svelte";
   import DraftBar from "./DraftBar.svelte";
   import Enter from "./Enter.svelte";
   import Header from "./Header.svelte";
@@ -7,26 +7,30 @@
   import Setup from "./Setup.svelte";
   import DevicesPage from "./devices/Page.svelte";
   import { Bench } from "./lib/bench.svelte";
+  import { Board } from "./lib/board.svelte";
   import { Desk } from "./lib/desk.svelte";
   import { Link } from "./lib/link.svelte";
   import { preferences } from "./lib/prefs.svelte";
   import PatchesPage from "./patches/Page.svelte";
 
+  type PageName = ComponentProps<typeof Header>["page"];
+
   const link = new Link();
   link.start();
   const desk = new Desk(link);
   const bench = new Bench(desk);
+  const board = new Board(desk);
   const w = $derived(preferences.words);
   const engine = $derived(link.engine);
 
   /** `#patches/bass` opens a patch. */
   function pageNow() {
     const [page, patch] = location.hash.slice(1).split("/");
-    if (page !== "patches") return page === "devices" ? "devices" : "setup";
+    if (page !== "patches") return page === "devices" ? page : "setup";
     bench.open(patch ? decodeURIComponent(patch) : null);
     return "patches";
   }
-  let page = $state<"setup" | "patches" | "devices">(pageNow());
+  let page = $state<PageName>(pageNow());
   const changed = $derived(desk.draft.changed.length > 0);
 
   $effect(() => {
@@ -71,8 +75,8 @@
     <DevicesPage {desk} />
   {:else if page === "patches"}
     <PatchesPage {bench} />
-  {:else}
-    <Setup {link} config={link.config} />
+  {:else if board.config && board.studio}
+    <Setup {board} config={board.config} drawn={board.studio} />
   {/if}
   {#if changed}<footer><DraftBar {desk} /></footer>{/if}
 {:else}

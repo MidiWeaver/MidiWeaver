@@ -42,7 +42,7 @@
   >
     <Icon name={preferences.look === "dark" ? "sun" : "moon"} />
   </button>
-  {#if link.known && (page !== "setup" || desk.draft.changed.length)}
+  {#if link.known && (page === "patches" || page === "devices" || desk.draft.changed.length)}
     <div class="draft"><DraftBar {desk} /></div>
   {/if}
   {#if link.known}

@@ -6,8 +6,10 @@
   interface Props {
     draft: Draft;
     file?: keyof Doc;
+    /** There are several in the page. */
+    named?: boolean;
   }
-  const { draft, file = "hardware.toml" }: Props = $props();
+  const { draft, file = "hardware.toml", named = false }: Props = $props();
   const w = $derived(preferences.words.devices);
   let open = $state(false);
   let text = $state("");
@@ -25,7 +27,7 @@
 
 <div>
   <button class="quiet" aria-expanded={open} onclick={() => (open = !open)}>
-    {open ? w.hideFile : w.showFile}
+    {open ? w.hideFile : named ? `${w.see} ${file}` : w.showFile}
   </button>
   {#if open}
     <p class="small">{file}</p>

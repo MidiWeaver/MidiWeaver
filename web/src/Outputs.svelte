@@ -1,13 +1,14 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import Plug from "./Plug.svelte";
-  import type { Choice } from "./lib/choice.svelte";
-  import type { Link } from "./lib/link.svelte";
+  import type { Board } from "./lib/board.svelte";
   import { busy } from "./lib/load";
   import { preferences } from "./lib/prefs.svelte";
   import type { Studio } from "./lib/studio";
 
-  const { studio, choice, link }: { studio: Studio; choice: Choice; link: Link } = $props();
+  const { board, studio }: { board: Board; studio: Studio } = $props();
+  const { choice, targets } = $derived(board);
+  const { link } = $derived(board.desk);
   const w = $derived(preferences.words);
 
   const traffic = (name: string) => {
@@ -19,11 +20,15 @@
 {#each studio.outputs as output (output.id)}
   {const away = $derived(link.engine?.devices?.[`output ${output.name}`] === null)}
   {const now = $derived(traffic(output.name))}
-  <section class={["card", { dim: !choice.opens(output.id), chosen: choice.lit }]}>
-    <button class={["bar", { away }]} {...choice.of(output.id)}>
+  {const target = $derived(targets.get(output.id))}
+  <section
+    class={["card", { dim: !choice.opens(output.id), chosen: choice.lit }]}
+    data-target={target ? output.id : undefined}
+  >
+    <button class={["bar", { away, aim: target }]} {...choice.of(output.id)}>
       <Icon name={output.icon} />
       <b>{output.name}</b>
-      <span>{away ? w.away : output.port}</span>
+      <span>{target ? target.how : away ? w.away : output.port}</span>
     </button>
     {#if now && !away}
       <p class="traffic">
@@ -49,7 +54,7 @@
           </button>
           <Plug id={row.id} kind={row.id.includes("|note|") ? "note" : "midi"} />
         </div>
-        {#if row.clash}<p class="clash">{w.clash}</p>{/if}
+        {#if row.clash}<p class={["clash", { dim: !choice.shows(row.id) }]}>{w.clash}</p>{/if}
       {/each}
     {:else}
       <p class="none">{w.receivesNothing}</p>
