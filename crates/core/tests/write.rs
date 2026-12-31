@@ -290,6 +290,23 @@ fn only_what_toml_can_hold_is_accepted() {
 }
 
 #[test]
+fn a_file_is_compared_by_what_it_says() {
+    let seen = draft("a = 1\nb = { c = [true, \"x\"] }");
+    let same = |text| seen.is_same(text);
+    assert_eq!(same("# Mine\nb = { c = [true, 'x'] }\na = 1.0"), Ok(true));
+    assert_eq!(same("a = 1\n[b]\nc = [true, \"x\"]"), Ok(true));
+    for other in [
+        "a = 2\nb = { c = [true, \"x\"] }",
+        "a = 1\nb = { c = [\"x\", true] }",
+        "a = 1",
+        "a = 1\nb = { c = [true, \"x\"] }\nd = 0",
+    ] {
+        assert_eq!(same(other), Ok(false), "{other}");
+    }
+    assert!(same("a = ").is_err());
+}
+
+#[test]
 fn a_wrong_file_is_left_alone() {
     assert!(merge("a = ", &draft("a = 1")).is_err());
 }
