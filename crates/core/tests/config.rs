@@ -365,6 +365,50 @@ fn message_inputs() {
 }
 
 #[test]
+fn icons() {
+    let check = |name: &str, input: &str, control: &str, output: &str| {
+        let hardware = format!(
+            "[inputs.keys]\ntype = \"midi\"\ndevice = \"a\"\nicon = {input}\n\
+             [inputs.pedal]\ntype = \"cc\"\nsource = \"keys\"\nchannel = 1\ncc = 11\nicon = {control}\n\
+             [outputs.synth]\ntype = \"midi\"\ndevice = \"b\"\nicon = {output}\n"
+        );
+        let setup = "[[routes]]\nfrom = \"keys\"\nto = \"synth\"\n";
+        config::load(&write(name, &hardware, setup, ""))
+    };
+    let config = check("icons", "\"keyboard\"", "\"pedal\"", "\"synth\"").unwrap();
+    assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+
+    // The icons of a control are not those of a device. It still plays.
+    let config = check("unknown_icons", "\"pedal\"", "\"piano\"", "\"knob\"").unwrap();
+    let warnings: Vec<_> = config
+        .warnings
+        .iter()
+        .map(|w| (w.line, &*w.reason))
+        .collect();
+    let devices = "usb, midi, keyboard, controller, synth, drums, computer";
+    assert_eq!(
+        warnings,
+        [
+            (
+                Some(4),
+                &*format!("input `keys`: unknown icon `pedal` (expected {devices})")
+            ),
+            (
+                Some(10),
+                "input `pedal`: unknown icon `piano` (expected knob, center_knob, button, selector, pad, wheel, encoder, switch, pedal)"
+            ),
+            (
+                Some(14),
+                &*format!("output `synth`: unknown icon `knob` (expected {devices})")
+            ),
+        ]
+    );
+
+    let errors = check("wrong_icon", "3", "\"pedal\"", "\"synth\"").unwrap_err();
+    assert_eq!(errors[0].reason, "input `keys`: `icon` must be a string");
+}
+
+#[test]
 fn cc_inputs() {
     for (i, (keys, expected)) in [
         ("source = \"keys\"\nchannel = 1\ncc = 74", ""),

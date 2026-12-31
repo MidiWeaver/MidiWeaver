@@ -247,5 +247,22 @@ A MIDI OUT socket wired to the Pi. See [MIDI DIN output](../hardware/midi-din-ou
 
 Two outputs cannot use the same port.
 
+## Icons
+Any input or output can have an `icon`, a picture for the web interface that is planned. It changes nothing in what is played.
+
+```toml
+[inputs.controller]
+type = "midi"
+device = "nanoKONTROL"
+icon = "controller"
+```
+
+| For | Icons |
+|---|---|
+| a device (`midi`, `midi_din`), as an input or an output | `usb`, `midi`, `keyboard`, `controller`, `synth`, `drums`, `computer` |
+| a control (the other inputs) | `knob`, `center_knob`, `button`, `selector`, `pad`, `wheel`, `encoder`, `switch`, `pedal` |
+
+Without `icon`, the picture follows the type. An unknown icon gives a warning, and the configuration still runs.
+
 ## Panic
 `panic = "<name of a switch>"`, at the top of the file, before any `[...]`. Closing this switch releases every note, and resets the sustain pedal, the pitch bend and the channel aftertouch.

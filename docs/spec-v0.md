@@ -49,6 +49,8 @@ The pins of a `switch` or an `encoder` are GPIO2..GPIO27 of the Pi, or, with `ch
 - `midi`: `device` and the same optional keys as `midi` inputs.
 - `midi_din`: a DIN socket wired to a serial port at 31250 baud. Optional `port`, the name of the port in `/dev` (default `ttyAMA0`). Two outputs cannot use the same one.
 
+Every input and output accepts an optional `icon`, for a user interface; the engine ignores it. [hardware.toml](reference/hardware-toml.md#icons) lists the names. An unknown one gives a warning.
+
 Optional `panic = "<switch name>"` at top level.
 
 ## setup.toml

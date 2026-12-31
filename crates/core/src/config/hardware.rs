@@ -8,7 +8,7 @@ use serde::Deserialize;
 use toml::{Spanned, Value};
 
 use super::controllers::default_reads;
-use super::fields::{Fields, Problems, RawTable};
+use super::fields::{Fields, Problems, RawTable, take};
 use crate::midi::Message;
 use crate::value::{TypeSet, ValueType};
 
@@ -353,7 +353,8 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
     // File order, so that the second of two conflicting definitions is reported.
     let mut raw_inputs: Vec<_> = raw.inputs.into_iter().collect();
     raw_inputs.sort_by_key(|(name, _)| name.span().start);
-    for (name, table) in raw_inputs {
+    for (name, mut table) in raw_inputs {
+        let icon = take(&mut table, "icon");
         let fields = Fields::new(
             table,
             name.span(),
@@ -366,6 +367,18 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
             && let Some(span) = pickup
         {
             pickups.push((name.get_ref().clone(), super::line_of(text, span.start)));
+        }
+        if let (Some(icon), Some(input)) = (icon, &input) {
+            let icons = match input {
+                Input::Midi { .. } | Input::Din { .. } => DEVICE_ICONS,
+                _ => CONTROL_ICONS,
+            };
+            check_icon(
+                &format!("input `{}`", name.get_ref()),
+                &icon,
+                icons,
+                problems,
+            );
         }
         inputs.insert(name.into_inner(), input);
     }
@@ -383,13 +396,12 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
     let mut outputs = BTreeMap::new();
     let mut raw_outputs: Vec<_> = raw.outputs.into_iter().collect();
     raw_outputs.sort_by_key(|(name, _)| name.span().start);
-    for (name, table) in raw_outputs {
-        let fields = Fields::new(
-            table,
-            name.span(),
-            format!("output `{}`", name.get_ref()),
-            problems,
-        );
+    for (name, mut table) in raw_outputs {
+        let owner = format!("output `{}`", name.get_ref());
+        if let Some(icon) = take(&mut table, "icon") {
+            check_icon(&owner, &icon, DEVICE_ICONS, problems);
+        }
+        let fields = Fields::new(table, name.span(), owner, problems);
         outputs.insert(name.into_inner(), output(fields, &mut wires));
     }
     wires.check(problems);
@@ -414,6 +426,43 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
         panic: raw.panic.map(Spanned::into_inner),
         pickups,
     })
+}
+
+/// The pictures of a device in the web interface.
+const DEVICE_ICONS: &[&str] = &[
+    "usb",
+    "midi",
+    "keyboard",
+    "controller",
+    "synth",
+    "drums",
+    "computer",
+];
+
+/// The pictures of a control in the web interface.
+const CONTROL_ICONS: &[&str] = &[
+    "knob",
+    "center_knob",
+    "button",
+    "selector",
+    "pad",
+    "wheel",
+    "encoder",
+    "switch",
+    "pedal",
+];
+
+/// An unknown icon is only a warning: a picture must not prevent playing.
+fn check_icon(owner: &str, icon: &Spanned<Value>, icons: &[&str], problems: &mut Problems) {
+    match icon.get_ref().as_str() {
+        Some(name) if icons.contains(&name) => {}
+        Some(name) => {
+            let expected = icons.join(", ");
+            let reason = format!("{owner}: unknown icon `{name}` (expected {expected})");
+            problems.warn(icon.span(), reason);
+        }
+        None => problems.add(icon.span(), format!("{owner}: `icon` must be a string")),
+    }
 }
 
 /// `sources` receives what a control message names, with the owner of that name.
