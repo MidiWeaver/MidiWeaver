@@ -124,6 +124,21 @@
     font-weight: 400;
   }
 
+  /* On one line. */
+  @media (max-width: 1500px) {
+    header {
+      gap: 8px 12px;
+    }
+
+    header > b:not(.alone) {
+      display: none;
+    }
+
+    nav {
+      gap: 16px;
+    }
+  }
+
   /* At the bottom of the page instead. */
   @media (max-width: 1079px) {
     .draft {
@@ -135,10 +150,6 @@
     header {
       padding: 10px 16px;
       gap: 8px;
-    }
-
-    header > b:not(.alone) {
-      display: none;
     }
 
     nav {

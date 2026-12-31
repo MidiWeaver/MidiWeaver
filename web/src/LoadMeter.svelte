@@ -209,6 +209,21 @@
     flex: 1;
   }
 
+  @media (min-width: 601px) and (max-width: 1500px) {
+    button {
+      padding: 0 4px;
+      gap: 14px;
+    }
+
+    .cpu .track {
+      width: 50px;
+    }
+
+    .outputs .track {
+      width: 40px;
+    }
+  }
+
   @media (max-width: 600px) {
     /* A line of its own, under the others. */
     .load {
