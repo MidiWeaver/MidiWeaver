@@ -12,6 +12,7 @@
   import { Link } from "./lib/link.svelte";
   import { preferences } from "./lib/prefs.svelte";
   import PatchesPage from "./patches/Page.svelte";
+  import SettingsPage from "./settings/Page.svelte";
 
   type PageName = ComponentProps<typeof Header>["page"];
 
@@ -26,7 +27,7 @@
   /** `#patches/bass` opens a patch. */
   function pageNow() {
     const [page, patch] = location.hash.slice(1).split("/");
-    if (page !== "patches") return page === "devices" ? page : "setup";
+    if (page !== "patches") return page === "devices" || page === "settings" ? page : "setup";
     bench.open(patch ? decodeURIComponent(patch) : null);
     return "patches";
   }
@@ -75,6 +76,8 @@
     <DevicesPage {desk} />
   {:else if page === "patches"}
     <PatchesPage {bench} />
+  {:else if page === "settings"}
+    <SettingsPage {desk} />
   {:else if board.config && board.studio}
     <Setup {board} config={board.config} drawn={board.studio} />
   {/if}

@@ -5,7 +5,7 @@
   import type { Desk } from "./lib/desk.svelte";
   import { preferences } from "./lib/prefs.svelte";
 
-  const { desk, page }: { desk: Desk; page: "setup" | "patches" | "devices" } = $props();
+  const { desk, page }: { desk: Desk; page: "setup" | "patches" | "devices" | "settings" } = $props();
   const { link } = $derived(desk);
   const w = $derived(preferences.words);
 </script>
@@ -24,6 +24,9 @@
             <span class="said">, {w.devices.away(desk.away)}</span>
           </span>
         {/if}
+      </a>
+      <a href="#settings" aria-current={page === "settings" ? "page" : undefined}>
+        {w.board.settings}
       </a>
     </nav>
   {/if}
