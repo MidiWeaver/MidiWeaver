@@ -125,7 +125,8 @@ With `06-scenes` in `~/midiweaver`, [turn the page on](guides/web.md) and open i
 6. In *Devices*, add a USB device that is not in the file, then a knob of it by moving it, and press *Apply*: the engine must go on with it. Report how long the music stopped.
 7. Wire a switch to a free pin, with the Pi off, then add it with *Find its pin*. Do the same with an encoder. Report the model of the Pi and the pins found.
 8. Click on a wired control and on a control of a DIN keyboard, if you have one: what they send must follow.
-9. Report what *CPU* shows for the engine and for the interface.
+9. In *Patches*, copy a patch, add a node to it and play it with *Try it here* while the engine plays something else: the music must not change. Rename the copy, press *Apply*, then delete it.
+10. Report what *CPU* shows for the engine and for the interface.
 
 Turn both services off before the next step: `sudo systemctl disable --now midiweaver@$USER midiweaver-web@$USER`.
 

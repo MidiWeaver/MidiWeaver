@@ -91,7 +91,7 @@ browser ──WebSocket──> midiweaver web ──Unix socket──> midiweave
 **The engine.**
 - It listens on a Unix socket, one JSON object per line: state, scene, panic, then reload. The MCP server uses it too.
 - *Reload* prepares the new configuration away from the real-time thread, then swaps it. Held notes are released; the scene, the positions of the controls and the clock are kept. If `hardware.toml` has changed, the devices are opened again.
-- For the live values, the real-time thread fills in the last value of each control in a table prepared for it, only when someone asks. The UI does so about 20 times per second. Those of the nodes come with the patch editor.
+- For the live values, the real-time thread fills in the last value of each control in a table prepared for it, only when someone asks. The UI does so about 20 times per second. Those of the nodes are not asked of the engine: `midiweaver web` tries the patch that is being edited by itself, without the devices, so the engine has nothing more to do.
 - As a service without a valid configuration, it waits for one instead of stopping.
 
 **The files stay the reference.**
@@ -111,7 +111,7 @@ Steps, each in its own pull request:
 3. Done. Writing TOML with its comments, history and rollback.
 4. Done. `midiweaver web`: access, scene tabs, setup and live values, read-only. The latency remains to be measured on a Pi with the UI open and closed.
 5. Done. Devices, and MIDI learn. Finding the pins of what is wired remains to be tried on a Pi.
-6. The patch editor.
+6. Done. The patch editor, with a trial of the draft.
 7. Changing the setup, the scenes and the settings.
 8. The text editor, and locking the UI during live use.
 

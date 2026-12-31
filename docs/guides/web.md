@@ -2,7 +2,7 @@
 
 **Not yet tried on a real Pi.**
 
-A web page shows what is connected to what, scene by scene, and what moves while you play. Open it on a computer, a tablet or a phone of the same network. It also adds and sets the devices and their controls. For the rest, [edit the files](../reference/setup-toml.md): the page follows.
+A web page shows what is connected to what, scene by scene, and what moves while you play. Open it on a computer, a tablet or a phone of the same network. It also adds and sets the devices and their controls, and makes and changes the patches. For the rest, [edit the files](../reference/setup-toml.md): the page follows.
 
 ## 1. Start it
 The page is served by another program than the one that plays: if it stops, the music goes on. It is off until you turn it on:
@@ -39,6 +39,23 @@ midiweaver web-code
 
 Point at anything to see only what it is linked to, or click on it to keep that. *Switch to* starts the scene that you are looking at. On a phone, a list replaces the cables.
 
+Click on a patch, then on *Edit this patch*, to change it.
+
+## Patches: transform what is played
+![A patch with one line for each flow, the settings of a node on the right, and a few keys to try it](web-patches.png)
+
+The first page lists the patches of the folder. Each line of a patch is one of its [flows](../reference/patch-toml.md#flows-flows): what comes in on the left, the [nodes](../nodes/README.md) that it goes through, and where it goes on the right. Its colour is that of the [type](../concepts.md) of what it carries, which can change at each node.
+
+- **A new patch**: choose what it receives, or start from a copy. The dashed line is not finished: press *+* to see what can end it.
+- **A node**: press *+* where you want it. Only those that fit there are offered. Click on one to set it, move it or remove it.
+- **A value that a knob can change**: *Let it be set*, beside a setting, makes a [parameter](../reference/patch-toml.md#parameters-params) of it. A route then links a control to it, or gives it a value of its own, in [`setup.toml`](../reference/setup-toml.md).
+- **The end of a line** says where it goes: an output, a parameter, or a [signal](../reference/patch-toml.md#signals-signals) that other lines read. Its name is set there too.
+- **A new name**, of the patch or of what it has, follows in the routes. If you delete a patch, its routes go with it: the page says how many.
+
+**Try it here**, at the bottom, plays the patch alone, as it is in the draft: press the keys, move the knobs, and read what goes through each line. Nothing is sent to the devices, and what plays goes on.
+
+To use a new patch, add a route in [`setup.toml`](../reference/setup-toml.md). A few settings can only be changed in the file, such as a [bank](../nodes/to_program.md#banks) that another control chooses: the page shows them, and keeps them.
+
 ## Devices: add a knob, a pedal, a synthesizer
 ![The devices with their controls and, on the right, the settings of a knob that is moving](web-devices.png)
 
@@ -53,14 +70,14 @@ What this page sets is written in [`hardware.toml`](../reference/hardware-toml.m
 
 What comes from a DIN socket or from the pins already in use is heard through the engine, which must be running. USB devices and free pins are heard without it.
 
-### Draft, then Apply
+## Draft, then Apply
 Nothing changes until you press *Apply*: until then, everything is a draft, and *Undo* goes back step by step. A draft with errors cannot be applied: the page shows them.
 
 *Apply* writes the files, with their comments, and the engine goes on with them, as after a [`midiweaver reload`](../reference/commands.md#status-scene-panic-and-reload). The notes that are held are released, and if a device or a pin has changed, the music stops for about a second: do not do it on stage. If the engine refuses the files, the previous ones come back. The versions before each change stay in the folder `history`, beside the files.
 
 If someone changes the same file during a draft, in an editor or from another browser, the page says so and overwrites nothing. A draft is lost when the page is closed.
 
-### Lock a finished box
+## Lock a finished box
 Once the box is closed, click on *Raspberry Pi*, then on *Lock the box*: what is wired can no longer be changed in the page, but devices can still be plugged in. This only [prevents mistakes](../reference/hardware-toml.md#locked): the same place unlocks it.
 
 ## At the top

@@ -5,7 +5,7 @@
 
 MidiWeaver combines and transforms incoming MIDI streams and physical inputs (GPIO, SPI, I2C) into new MIDI streams, on a Raspberry Pi.
 
-For example, it can merge a keyboard and a controller, turn a potentiometer into a CC, or play a chord from one key and change it with a knob. You describe this in a few text files, without programming, and a web page shows it and sets the devices.
+For example, it can merge a keyboard and a controller, turn a potentiometer into a CC, or play a chord from one key and change it with a knob. You describe this in a few text files, without programming, and a web page shows it, sets the devices and edits the patches.
 
 **Status:** the first version (v0) is written, but it has not been tried on a real Raspberry Pi yet.
 

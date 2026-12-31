@@ -214,7 +214,7 @@ to = "low"
 | `to` | an output of the patch, a [signal](#signals-signals), or `"$name"` to set a [parameter](#flows-that-set-a-parameter) | required |
 | `name` | a title of one line, such as `"Bass, one octave lower"` | none |
 
-`name` is only for the reader: the [web page](../guides/web.md) does not show it yet. Nothing refers to it, and several flows can have the same one.
+`name` is only for the reader: the [web page](../guides/web.md) shows it above the flow. Nothing refers to it, and several flows can have the same one.
 
 Each flow receives its own copy of the events. To an output, it must end with MIDI. Every node must be able to receive something it handles; otherwise, loading the patch is an error.
 
