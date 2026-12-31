@@ -129,6 +129,7 @@ Other programs can use the same socket, `<process number>.sock` in `/run/midiwea
 | `{"call": "scene", "name": "chorus"}` | `null`, once the scene has changed |
 | `{"call": "panic"}` | `null` |
 | `{"call": "reload"}` | `warnings`, a list, once it is done |
+| `{"call": "live"}` | `scene`; `values`, where the controls that have moved are; `messages`, how many each MIDI device has sent; `outputs`, how many each one has received, and for a DIN socket how `late` the next message would be and how long the cable has been `busy`, in seconds |
 
 ## latency
 Sends 1000 messages to one port and times their return on another. For [DIN sockets](../hardware/midi-din-in.md#check), give the serial port, such as `ttyAMA0`. [Trying MidiWeaver on a Pi](../pi-test.md#4-latency) explains how to use it.

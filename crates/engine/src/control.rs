@@ -12,16 +12,17 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Sender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use midiweaver_core::config::{Config, Input};
-use serde_json::{Value, json};
+use midiweaver_core::config::{Config, Input, Output};
+use midiweaver_core::value;
+use serde_json::{Map, Value, json};
 
 use crate::devices::Notice;
-use crate::engine::Event;
+use crate::engine::{Event, Look, Traffic};
 use crate::state::SharedScene;
 
 /// The longest request, in bytes.
@@ -84,6 +85,28 @@ pub struct View {
     pub scenes: Vec<String>,
     /// Why nothing runs yet.
     pub problem: Option<String>,
+    /// With whether each one is a MIDI device, in alphabetical order.
+    inputs: Vec<(String, bool)>,
+    selectors: Vec<String>,
+    /// With whether each one is a DIN socket.
+    outputs: Vec<(String, bool)>,
+}
+
+impl View {
+    pub fn show(&mut self, config: &Config) {
+        self.scenes.clone_from(&config.setup.scenes);
+        let is_device = |input: &Input| matches!(input, Input::Midi { .. } | Input::Din { .. });
+        let inputs = config.hardware.inputs.iter();
+        self.inputs = inputs
+            .map(|(name, input)| (name.clone(), is_device(input)))
+            .collect();
+        let selectors = config.setup.selectors.iter();
+        self.selectors = selectors.map(|group| group.name.clone()).collect();
+        let outputs = config.hardware.outputs.iter();
+        self.outputs = outputs
+            .map(|(name, output)| (name.clone(), matches!(output, Output::Din { .. })))
+            .collect();
+    }
 }
 
 /// What the clients can see and do.
@@ -118,6 +141,7 @@ impl Control {
             }
             Some("panic") => self.send(Event::Panic),
             Some("reload") => self.reload(),
+            Some("live") => self.live(),
             Some(call) => Err(format!("unknown call `{call}`")),
             None => Err("`call` must be a text".into()),
         }
@@ -173,10 +197,65 @@ impl Control {
         Ok(Value::Null)
     }
 
+    /// Where the controls are, and what goes through the devices.
+    fn live(&self) -> Result<Value, String> {
+        // The places of the names must not change in the meantime.
+        let view = self.view();
+        if view.problem.is_some() {
+            return Err(WAITING.into());
+        }
+        let (done, filled) = sync_channel(1);
+        self.send(Event::Look(Box::new(Look {
+            scene: None,
+            values: vec![None; view.inputs.len() + view.selectors.len()],
+            heard: vec![0; view.inputs.len()],
+            outputs: vec![Traffic::default(); view.outputs.len()],
+            done,
+        })))?;
+        let look = filled
+            .recv_timeout(CHANGE)
+            .map_err(|_| "MidiWeaver does not answer")?;
+        let names = view.inputs.iter().map(|(name, _)| name);
+        let values = names.chain(&view.selectors).zip(&look.values);
+        let values = values.filter_map(|(name, value)| Some((name.clone(), shown((*value)?)?)));
+        let heard = view.inputs.iter().zip(&look.heard);
+        let heard = heard.filter(|((_, is_device), _)| *is_device);
+        let outputs = view.outputs.iter().zip(&look.outputs);
+        let outputs = outputs.map(|((name, is_din), traffic)| {
+            let mut shown = json!({ "messages": traffic.messages });
+            if *is_din {
+                shown["late"] = rounded(traffic.late.as_secs_f64());
+                shown["busy"] = rounded(traffic.busy.as_secs_f64());
+            }
+            (name.clone(), shown)
+        });
+        Ok(json!({
+            "scene": look.scene.and_then(|scene| view.scenes.get(scene)),
+            "values": values.collect::<Map<_, _>>(),
+            "messages": heard.map(|((name, _), count)| (name.clone(), json!(count))).collect::<Map<_, _>>(),
+            "outputs": outputs.collect::<Map<_, _>>(),
+        }))
+    }
+
     fn send(&self, event: Event) -> Result<Value, String> {
         let sent = self.events.send(event);
         sent.map(|()| Value::Null)
             .map_err(|_| "MidiWeaver is stopping".into())
+    }
+}
+
+/// To the thousandth, which is finer than what a page shows.
+fn rounded(number: f64) -> Value {
+    json!((number * 1000.0).round() / 1000.0)
+}
+
+fn shown(value: value::Value) -> Option<Value> {
+    match value {
+        value::Value::Number(number) | value::Value::Bipolar(number) => Some(rounded(number)),
+        value::Value::OnOff(on) => Some(json!(on)),
+        value::Value::Position(position) => Some(json!(position)),
+        // No control gives one.
+        value::Value::Duration(_) => None,
     }
 }
 
@@ -534,10 +613,8 @@ mod tests {
         let links = Links::default();
         links.reset(&config);
         let (orders, ordered) = mpsc::channel();
-        let view = View {
-            scenes: config.setup.scenes.clone(),
-            problem: None,
-        };
+        let mut view = View::default();
+        view.show(&config);
         let control = Control {
             folder: PathBuf::from("/x").join(example),
             view: Arc::new(Mutex::new(view)),
@@ -622,6 +699,35 @@ mod tests {
         drop(socket);
         assert!(sockets(&folder).unwrap().is_empty());
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_live_values_have_names() {
+        let folder = folder("live");
+        let (socket, _, _) = run(&folder, "11-sounds");
+        let mut engine = Engine::connect(&socket.0).unwrap();
+        assert_eq!(
+            engine.ask(&json!({ "call": "live" })).unwrap(),
+            json!({
+                "scene": null,
+                "values": {},
+                "messages": { "controller": 0, "keyboard": 0 },
+                "outputs": { "synth": { "messages": 0 } },
+            })
+        );
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn values_are_short() {
+        for (value, expected) in [
+            (value::Value::Number(1.0 / 3.0), json!(0.333)),
+            (value::Value::Bipolar(-1.0), json!(-1.0)),
+            (value::Value::OnOff(true), json!(true)),
+            (value::Value::Position(3), json!(3)),
+        ] {
+            assert_eq!(shown(value), Some(expected));
+        }
     }
 
     #[test]

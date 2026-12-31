@@ -798,6 +798,12 @@ impl Router {
         self.outputs.iter().position(|n| n == name).map(PortId)
     }
 
+    /// How many inputs there are.
+    #[must_use]
+    pub const fn inputs(&self) -> usize {
+        self.inputs.len()
+    }
+
     #[must_use]
     pub fn input_name(&self, id: PortId) -> &str {
         &self.inputs[id.0].0
