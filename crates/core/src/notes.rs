@@ -147,6 +147,17 @@ impl Tracker {
         self.controllers.0[start..start + Controllers::PER_OUTPUT].fill(None);
     }
 
+    /// Takes the last values that another one sent to `from`, which is the same
+    /// output, and the channels that it used.
+    pub fn resume(&mut self, output: PortId, other: &Self, from: PortId) {
+        self.used[output.index()] = other.used[from.index()];
+        let programs = &other.programs[from.index() * 16..][..16];
+        self.programs[output.index() * 16..][..16].copy_from_slice(programs);
+        let place = |output| Controllers::place(output, 1, 0);
+        let values = &other.controllers.0[place(from)..][..Controllers::PER_OUTPUT];
+        self.controllers.0[place(output)..][..Controllers::PER_OUTPUT].copy_from_slice(values);
+    }
+
     /// Records a message about to be sent. `false` means it must not be sent.
     pub fn record(&mut self, output: PortId, source: Source, message: &Message) -> bool {
         self.mark(output, message);

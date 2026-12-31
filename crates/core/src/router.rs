@@ -23,6 +23,10 @@ use crate::switch::Switch;
 use crate::tempo::Tempo;
 use crate::value::{TypeSet, Value, ValueType};
 
+mod reload;
+
+use reload::Positions;
+
 /// Position of an input or output name in alphabetical order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PortId(usize);
@@ -47,9 +51,13 @@ const SAME: f64 = 1e-9;
 pub struct Router {
     inputs: Vec<(String, Kind)>,
     outputs: Vec<String>,
+    /// The names of the scenes.
+    scenes: Vec<String>,
     /// The switch that triggers panic.
     panic: Option<Origin>,
     flows: Flows,
+    /// Where the controls are, for [`Self::replace`].
+    positions: Positions,
 }
 
 #[derive(Debug)]
@@ -71,6 +79,9 @@ struct Flows {
     selectors: Vec<Selector>,
     /// The active scene.
     scene: Option<usize>,
+    /// The flows that send only keep up with the controls, as if no scene were
+    /// active.
+    silent: bool,
     triggers: Vec<Trigger>,
     /// Those that send, after those that go to a `midi` signal.
     list: Vec<Flow>,
@@ -146,6 +157,8 @@ struct Variables {
 
 #[derive(Debug)]
 struct Variable {
+    /// Its name in its patch.
+    name: String,
     /// Before a flow gives a value to a signal, only its type counts.
     value: Value,
     /// Always the case of a parameter.
@@ -158,7 +171,7 @@ struct Variable {
 }
 
 impl Variable {
-    const fn new(variable: config::Variable) -> Self {
+    const fn new(variable: config::Variable, name: String) -> Self {
         let (value, is_signal) = match variable {
             config::Variable::Param(value) => (value, false),
             config::Variable::Signal(value) => (value, true),
@@ -166,6 +179,7 @@ impl Variable {
             config::Variable::Midi => (Value::OnOff(false), true),
         };
         Self {
+            name,
             value,
             known: !is_signal,
             is_signal,
@@ -205,6 +219,7 @@ enum Change {
 /// Buttons that act together as a selector.
 #[derive(Debug)]
 struct Selector {
+    name: String,
     /// Comes after those of the inputs. Flows and settings read it as a device.
     id: PortId,
     /// With the position that each selects.
@@ -353,6 +368,8 @@ struct Origin {
     /// For a control that changes its state at each press: this state. Like the
     /// position of an encoder, it belongs to what the control changes.
     toggle: Option<bool>,
+    /// Whether an encoder has been turned, or a toggle pressed.
+    moved: bool,
     /// For all the messages of a device: the exclusive controls, with their
     /// channel, whose messages are left out.
     left_out: Vec<(u8, ControlMessage)>,
@@ -386,6 +403,9 @@ impl Encoder {
 #[derive(Clone, Copy, Debug)]
 enum Event<'a> {
     Midi(&'a Message),
+    /// The last message of a control before [`Router::replace`]: where it is,
+    /// and not a press. The rest of its device does not see it.
+    Known(&'a Message),
     /// A potentiometer reading.
     Raw {
         raw: u16,
@@ -405,7 +425,7 @@ enum Event<'a> {
 
 impl Event<'_> {
     const fn is_first(self) -> bool {
-        matches!(self, Self::Raw { first: true, .. })
+        matches!(self, Self::Raw { first: true, .. } | Self::Known(_))
     }
 }
 
@@ -641,6 +661,7 @@ impl Router {
         let selectors = groups.iter().enumerate().map(|(i, group)| {
             let buttons = group.buttons.iter();
             Selector {
+                name: group.name.clone(),
                 id: PortId(inputs.len() + i),
                 buttons: buttons
                     .filter_map(|(name, position)| Some((find_button(name)?, *position)))
@@ -681,6 +702,7 @@ impl Router {
             flows: Flows {
                 selectors,
                 scene: config.setup.start,
+                silent: false,
                 triggers,
                 list,
                 // Each may change once for an event, and the variables again when
@@ -693,8 +715,13 @@ impl Router {
                         .setup
                         .variables
                         .iter()
-                        .copied()
-                        .map(Variable::new)
+                        .enumerate()
+                        .map(|(place, variable)| {
+                            let mut setters = config.setup.setters.iter();
+                            let setter = setters.find(|setter| setter.variable == place);
+                            let name = setter.map(|setter| setter.flow.to.clone());
+                            Variable::new(*variable, name.unwrap_or_default())
+                        })
                         .collect(),
                 },
                 settings,
@@ -719,8 +746,10 @@ impl Router {
                 served: Vec::with_capacity(outputs.len() + variables.len()),
                 waiting: Vec::with_capacity(config.setup.flows.len() + config.setup.setters.len()),
             },
+            positions: Positions::new(config),
             inputs,
             outputs,
+            scenes: config.setup.scenes.clone(),
             panic,
         };
         router.flows.start();
@@ -790,6 +819,7 @@ impl Router {
             }
             _ => message,
         };
+        self.positions.receive(input, message);
         let now = self.flows.agenda.now;
         if is_clock(message) && self.flows.tempo.follow(input, message, now) {
             self.flows.send_clock(message, &mut send);
@@ -798,8 +828,18 @@ impl Router {
                 self.flows.move_steps(started);
             }
         }
-        self.flows
-            .dispatch(input, key(message), Event::Midi(message), &mut send);
+        self.dispatch(input, key(message), Event::Midi(message), &mut send);
+    }
+
+    fn dispatch(
+        &mut self,
+        input: PortId,
+        key: (u8, u8),
+        event: Event<'_>,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) {
+        self.flows.dispatch(input, key, event, send);
+        self.positions.select(&self.flows.selectors);
     }
 
     /// A reading of a potentiometer, 0 to 1023.
@@ -812,7 +852,8 @@ impl Router {
             deadband: *deadband,
             first: !std::mem::replace(read, true),
         };
-        self.flows.dispatch(input, (0, 0), event, &mut send);
+        self.positions.read(input, raw.min(ADC_MAX));
+        self.dispatch(input, (0, 0), event, &mut send);
     }
 
     /// Sends its settings to an output that has just been connected: those that
@@ -859,6 +900,8 @@ impl Router {
             self.flows.set_variables(0, Some((input, (0, 0), state)));
             self.flows.changed.push((input, state));
             self.flows.tell();
+            self.positions.switch(input);
+            self.positions.select(&self.flows.selectors);
         }
     }
 
@@ -882,8 +925,7 @@ impl Router {
     /// right.
     pub fn turn(&mut self, input: PortId, clicks: i16, mut send: impl FnMut(PortId, &Message)) {
         if let Some((_, Kind::Encoder)) = self.inputs.get(input.0) {
-            self.flows
-                .dispatch(input, (0, 0), Event::Turn(clicks), &mut send);
+            self.dispatch(input, (0, 0), Event::Turn(clicks), &mut send);
         }
     }
 
@@ -935,19 +977,20 @@ impl Router {
     }
 
     fn switched(&mut self, input: PortId, closed: bool, send: &mut dyn FnMut(PortId, &Message)) {
+        self.positions.switch(input);
         if let Some(panic) = &mut self.panic
             && panic.device == input
             && let Some(Signal::OnOff(true)) = panic.signal(Event::Switch(closed))
         {
             self.flows.panic(send);
         }
-        self.flows
-            .dispatch(input, (0, 0), Event::Switch(closed), send);
+        self.dispatch(input, (0, 0), Event::Switch(closed), send);
     }
 
     /// Releases the notes, pedals, pitch bends and aftertouch that `input`
     /// holds, when its device is unplugged.
     pub fn unplug(&mut self, input: PortId, mut send: impl FnMut(PortId, &Message)) {
+        self.positions.unplug(input);
         if self.flows.tempo.forget(input) {
             self.flows
                 .send_clock(&Message::RealTime(RealTime::Stop), &mut send);
@@ -970,7 +1013,12 @@ impl Router {
             self.flows
                 .send_clock(&Message::RealTime(RealTime::Stop), &mut send);
         }
-        self.flows.panic(&mut send);
+        self.release(&mut send);
+    }
+
+    /// A panic after which nothing moves any more.
+    fn release(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
+        self.flows.panic(send);
         let motions = self.flows.motions.iter_mut();
         for motion in motions.chain(&mut self.flows.setter_motions) {
             motion.sleep();
@@ -1106,27 +1154,9 @@ impl Flow {
             } else {
                 Change::Settings
             });
-            // Only a calculation takes what goes beyond the usual values.
-            let signal = match signal {
-                Signal::Number(value) if !operand => Signal::Number(value.clamp(0.0, 1.0)),
-                Signal::Bipolar(value) if !operand => Signal::Bipolar(value.clamp(-1.0, 1.0)),
-                signal => signal,
-            };
             self.changed = self.changed.max(live.node);
             let node = &mut self.through[live.node];
-            if let (Signal::Position(position), Some(options)) = (&signal, &live.options) {
-                node.set(live.slot, &options[usize::from(*position)]);
-            } else if let (Signal::OnOff(on), Slot::Hold | Slot::Retrigger | Slot::OneShot) =
-                (&signal, live.slot)
-            {
-                node.set(live.slot, &Setting::OnOff(*on));
-            } else if let Signal::Bipolar(number) = signal {
-                node.set(live.slot, &Setting::Number(number));
-            } else if let Signal::Duration(duration) = signal {
-                node.set(live.slot, &Setting::Duration(duration));
-            } else if let Some(number) = signal.number() {
-                node.set(live.slot, &Setting::Number(number));
-            }
+            set(node, live.slot, live.options.as_deref(), signal);
         }
         if change != Change::Nothing {
             self.update_ends();
@@ -1157,13 +1187,10 @@ impl Flow {
         {
             return false;
         }
-        combined.first = match self.origin.signal(event) {
-            Some(Signal::Bipolar(value)) => Some(Value::Bipolar(value)),
-            Some(Signal::Position(position)) => Some(Value::Position(position)),
-            Some(Signal::OnOff(on)) => Some(Value::OnOff(on)),
-            Some(signal) => signal.number().map(Value::Number),
-            None => return false,
+        let Some(signal) = self.origin.signal(event) else {
+            return false;
         };
+        combined.first = value(&signal);
         true
     }
 
@@ -1505,6 +1532,7 @@ impl Origin {
             chooses: false,
             given: None,
             toggle: None,
+            moved: false,
             left_out: Vec::new(),
         }
     }
@@ -1660,6 +1688,7 @@ impl Origin {
         if clicks == 0 {
             return None;
         }
+        self.moved = true;
         if let Some(positions) = self.positions {
             let last = self.state.unwrap_or(0);
             let position = (i16::from(last) + clicks).clamp(0, i16::from(positions) - 1) as u8;
@@ -1731,6 +1760,7 @@ impl Origin {
                 // What is already down at startup has not been pressed.
                 let pressed = down && !matches!(event, Event::Initial(_)) && !event.is_first();
                 *on ^= pressed;
+                self.moved |= pressed;
                 pressed.then_some(Signal::OnOff(*on))
             }
             (_, signal) => Some(signal),
@@ -1743,8 +1773,11 @@ impl Origin {
             (Event::Midi(message), None) => {
                 (!self.leaves_out(message)).then_some(Signal::Midi(Cow::Borrowed(message)))
             }
-            (Event::Midi(message), Some((channel, control, reads))) => {
-                if message.channel() != Some(channel) {
+            (Event::Known(_), None) => None,
+            (Event::Midi(message) | Event::Known(message), Some((channel, control, reads))) => {
+                // An encoder does not say where it is.
+                let is_movement = self.encoder.is_none() || matches!(event, Event::Midi(_));
+                if message.channel() != Some(channel) || !is_movement {
                     return None;
                 }
                 match (control, message) {
@@ -1865,6 +1898,40 @@ fn chain(hardware: &Hardware, name: &str, positions: Option<u8>) -> (Vec<Node>, 
         given = node.take_positions(given);
     }
     (chain, read, given.is_some())
+}
+
+/// Gives a setting of a node what its control gives.
+fn set(node: &mut Node, slot: Slot, options: Option<&[Setting]>, signal: Signal<'_>) {
+    // Only a calculation takes what goes beyond the usual values.
+    let operand = matches!(slot, Slot::With(_));
+    let signal = match signal {
+        Signal::Number(value) if !operand => Signal::Number(value.clamp(0.0, 1.0)),
+        Signal::Bipolar(value) if !operand => Signal::Bipolar(value.clamp(-1.0, 1.0)),
+        signal => signal,
+    };
+    if let (Signal::Position(position), Some(options)) = (&signal, options) {
+        node.set(slot, &options[usize::from(*position)]);
+    } else if let (Signal::OnOff(on), Slot::Hold | Slot::Retrigger | Slot::OneShot) =
+        (&signal, slot)
+    {
+        node.set(slot, &Setting::OnOff(*on));
+    } else if let Signal::Bipolar(number) = signal {
+        node.set(slot, &Setting::Number(number));
+    } else if let Signal::Duration(duration) = signal {
+        node.set(slot, &Setting::Duration(duration));
+    } else if let Some(number) = signal.number() {
+        node.set(slot, &Setting::Number(number));
+    }
+}
+
+/// What a calculation keeps of a signal.
+fn value(signal: &Signal<'_>) -> Option<Value> {
+    match signal {
+        Signal::Bipolar(value) => Some(Value::Bipolar(*value)),
+        Signal::Position(position) => Some(Value::Position(*position)),
+        Signal::OnOff(on) => Some(Value::OnOff(*on)),
+        signal => signal.number().map(Value::Number),
+    }
 }
 
 /// The state or the position in a value that has one.
@@ -2153,8 +2220,15 @@ impl Flows {
                 self.release_motions(port, send);
             }
         }
+        self.forget(|origin| origin.device == input);
+        self.unplug_signals(input, send);
+    }
+
+    /// Forgets where the controls of a device that is gone were: they may be
+    /// elsewhere when it comes back. What they control stays as it is.
+    fn forget(&mut self, is_gone: impl Fn(&Origin) -> bool) {
         for flow in &mut self.list {
-            if flow.origin.device == input {
+            if is_gone(&flow.origin) {
                 flow.pressed.values.fill(None);
                 flow.rest();
                 // A pitch bend that was reset here must be able to come back.
@@ -2170,7 +2244,7 @@ impl Flows {
             }
         }
         for flow in self.list.iter_mut().chain(&mut self.setters) {
-            if flow.origin.device == input {
+            if is_gone(&flow.origin) {
                 flow.forget();
             }
         }
@@ -2189,12 +2263,11 @@ impl Flows {
             .chain(buttons.map(|(origin, _)| origin))
         {
             // An encoder has no state of its own.
-            if origin.device == input && origin.encoder.is_none() {
+            if is_gone(origin) && origin.encoder.is_none() {
                 origin.state = None;
                 origin.forget();
             }
         }
-        self.unplug_signals(input, send);
     }
 
     /// Moves the time, which never goes back.
@@ -2379,7 +2452,8 @@ impl Flows {
         let current = self.scene;
         let first = event.is_some_and(|(.., event)| event.is_first());
         let changed = &self.changed[known..];
-        let active = |scene: Option<usize>| scene.is_none() || scene == current;
+        let silent = self.silent;
+        let active = |scene: Option<usize>| !silent && (scene.is_none() || scene == current);
         let (tracker, agenda) = (&mut self.tracker, &mut self.agenda);
         let arpeggiators = &mut self.arpeggiators;
         let motions = &mut self.motions;
@@ -2515,7 +2589,10 @@ impl Flows {
                     None
                 }
                 Event::Raw { raw, deadband, .. } => Some((raw, deadband)),
-                Event::Midi(Message::PitchBend { .. }) if flow.origin.control.is_some() => {
+                Event::Midi(Message::PitchBend { .. })
+                | Event::Known(Message::PitchBend { .. })
+                    if flow.origin.control.is_some() =>
+                {
                     Some((0, 0))
                 }
                 _ => None,

@@ -31,6 +31,18 @@ impl Switch {
         self.until = None;
     }
 
+    /// Goes on from where another one is.
+    pub const fn resume(&mut self, other: &Self) {
+        self.closed = other.closed;
+        self.read = other.read;
+        self.until = other.until;
+    }
+
+    /// The state last reported.
+    pub const fn is_closed(&self) -> bool {
+        self.closed
+    }
+
     pub const fn deadline(&self) -> Option<Duration> {
         self.until
     }
