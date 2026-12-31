@@ -183,6 +183,9 @@ to = "low"
 | `from` | an input of the patch or a [signal](#signals-signals); nodes such as [`mul`](../nodes/mul.md) and [`to_program`](../nodes/to_program.md#banks) can use others | required, except when the first node is [`lfo`](../nodes/lfo.md), which then runs by itself |
 | `through` | a list of [nodes](../nodes/README.md), run in order | none: everything passes |
 | `to` | an output of the patch, a [signal](#signals-signals), or `"$name"` to set a [parameter](#flows-that-set-a-parameter) | required |
+| `name` | a title of one line, such as `"Bass, one octave lower"` | none |
+
+`name` is only for the reader, here and in the web interface that is planned. Nothing refers to it, and several flows can have the same one.
 
 Each flow receives its own copy of the events. To an output, it must end with MIDI. Every node must be able to receive something it handles; otherwise, loading the patch is an error.
 

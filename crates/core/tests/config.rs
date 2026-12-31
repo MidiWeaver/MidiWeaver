@@ -1121,6 +1121,25 @@ fn value_types_must_fit() {
 }
 
 #[test]
+fn names_of_flows() {
+    let setup = ROUTE.replace("from", "use = \"test\"\nfrom");
+    let check = |name: &str, title: &str| {
+        let patch = format!(
+            "[inputs]\nin = \"midi\"\n[outputs]\nout = \"midi\"\n\
+             [[flows]]\nname = {title}\nfrom = \"in\"\nto = \"out\"\n\
+             [[flows]]\nname = \"Mélodie et basse\"\nfrom = \"in\"\nto = \"out\"\n"
+        );
+        errors(&format!("flow_name_{name}"), HARDWARE, &setup, &patch)
+    };
+    // Two flows can have the same one.
+    assert_eq!(check("same", "\"Mélodie et basse\""), [""; 0]);
+    let expected = "patches/test.toml:6: the `name` of a flow must be a text of one line";
+    for (name, title) in [("empty", "\" \""), ("lines", "\"a\\nb\"")] {
+        assert_eq!(check(name, title), [expected]);
+    }
+}
+
+#[test]
 fn usb_keys() {
     let keys =
         "device = \"KeyStep\"\nusb_id = \"1C75:0288\"\nusb_serial = \"A 1\"\nusb_path = \"1-1.3\"";

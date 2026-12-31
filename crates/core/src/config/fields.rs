@@ -33,6 +33,11 @@ pub(super) fn table(
     }
 }
 
+/// Whether it can be shown as a title: something on a single line.
+pub(super) fn is_title(text: &str) -> bool {
+    !text.trim().is_empty() && !text.contains(char::is_control)
+}
+
 /// Removes a key from the table and returns its value.
 pub(super) fn take(table: &mut RawTable, key: &str) -> Option<Spanned<Value>> {
     let found = table.keys().find(|k| k.get_ref() == key)?.clone();
