@@ -2,6 +2,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 
 use midiweaver_core::config::{self, Changes, overview, overview_changed};
 use serde_json::{Value, json};
@@ -284,4 +286,37 @@ fn the_page_is_tested_with_what_it_receives() {
     }
     let written = fs::read_to_string(file).unwrap();
     assert!(written == shown, "run it again with UPDATE=1");
+}
+
+#[test]
+fn a_file_that_changes_meanwhile_is_read_once() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("overview-meanwhile");
+    fs::create_dir_all(&dir).unwrap();
+    let setup = dir.join("setup.toml");
+    let right = "routes = [{ from = \"keys\", use = \"thru\", to = \"synth\" }]";
+    let hardware = r#"
+inputs.keys = { type = "midi", device = "a" }
+outputs.synth = { type = "midi", device = "b" }
+"#;
+    fs::write(dir.join("hardware.toml"), hardware).unwrap();
+    fs::write(&setup, right).unwrap();
+    show(&dir);
+    let is_over = AtomicBool::new(false);
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let other = dir.join("other");
+            for text in ["[[routes", right].into_iter().cycle() {
+                if is_over.load(Ordering::Relaxed) {
+                    break;
+                }
+                fs::write(&other, text).unwrap();
+                fs::rename(&other, &setup).unwrap();
+            }
+        });
+        let is_whole = (0..2000).all(|_| {
+            overview(&dir).map_or(true, |overview| overview.files.contains_key("setup.toml"))
+        });
+        is_over.store(true, Ordering::Relaxed);
+        assert!(is_whole);
+    });
 }

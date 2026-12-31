@@ -204,6 +204,8 @@ struct Files<'a> {
     dir: &'a Path,
     /// Used in place of the files themselves.
     changes: &'a Changes,
+    /// What the others said when they were read, for those that are read twice.
+    seen: Option<&'a BTreeMap<String, String>>,
     /// What to put between the nodes of the changed patches: for each flow, one
     /// more than its nodes.
     taps: Option<&'a [Vec<Tap>]>,
@@ -214,6 +216,7 @@ impl<'a> Files<'a> {
         Self {
             dir,
             changes,
+            seen: None,
             taps: None,
         }
     }
@@ -243,7 +246,10 @@ impl<'a> Files<'a> {
     fn read(&self, file: &str) -> io::Result<String> {
         match self.changes.get(file) {
             Some(text) => text.clone().ok_or_else(|| io::ErrorKind::NotFound.into()),
-            None => fs::read_to_string(self.path(file)),
+            None => match self.seen.and_then(|seen| seen.get(file)) {
+                Some(text) => Ok(text.clone()),
+                None => fs::read_to_string(self.path(file)),
+            },
         }
     }
 }
