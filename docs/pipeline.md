@@ -309,7 +309,8 @@ The engine does nothing that could make a note wait: it does not read or write f
 
 - `--log-events` lines are given to another thread to print. If it cannot keep up, lines are missing, never notes.
 - Devices are looked for every 500 ms, and the scene to [resume](guides/scenes.md) is saved, away from the engine.
-- The files are only read at startup.
+- The files are only read at startup and by `reload`, away from the engine.
+- No memory is allocated or given back while playing, which could wait for another thread: `crates/checks` plays all the examples and nodes to verify it.
 
 ## In the code
 

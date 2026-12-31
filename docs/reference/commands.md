@@ -12,6 +12,7 @@
 | `midiweaver panic` | releases every note |
 | `midiweaver reload` | applies the files that you changed, without stopping |
 | `midiweaver latency <send to> <receive from>` | measures the time a message takes |
+| `midiweaver bench [<folder>...]` | measures the time the engine takes to compute, without any device |
 | `midiweaver mcp <folder>` | lets an assistant use MidiWeaver |
 
 A folder holds [`hardware.toml`](hardware-toml.md), [`setup.toml`](setup-toml.md) and, if needed, a `patches` folder.
@@ -131,6 +132,25 @@ Other programs can use the same socket, `<process number>.sock` in `/run/midiwea
 
 ## latency
 Sends 1000 messages to one port and times their return on another. For [DIN sockets](../hardware/midi-din-in.md#check), give the serial port, such as `ttyAMA0`. [Trying MidiWeaver on a Pi](../pi-test.md#4-latency) explains how to use it.
+
+## bench
+Plays a configuration without any device, as fast as possible, and shows how long the engine takes to react to each event. Nothing is sent. With a folder, it plays what this configuration listens to: chords on the keyboards, then every control.
+
+```sh
+midiweaver bench midiweaver
+```
+
+Without a folder, it plays 10 scenes of 50 routes, then each [node](../nodes/README.md) alone in a route. It takes about ten seconds.
+
+| Line | What is timed |
+|---|---|
+| `notes` | a key pressed or released |
+| `controls` | a knob, a pedal, a switch or an encoder |
+| `scene changes` | a control that changes the scene |
+| `clock` | a tick of the clock that the configuration follows |
+| `time passing` | what goes on by itself: arpeggios, echoes, envelopes, LFOs |
+
+`median` is the usual time. One event in a hundred takes longer than `p99`. `max` also counts the moments when Linux does something else. Stop what is running before you measure. The time in the USB cable, in Linux and in the synth is not included: see [`latency`](#latency).
 
 ## mcp
 Talks to an assistant through the Model Context Protocol, on the standard input and output. [Get help from an assistant](../guides/assistant.md) explains how to connect one. It is not meant to be used by hand.
