@@ -21,14 +21,19 @@ type Drafts = BTreeMap<String, Option<Draft>>;
 
 /// The changes that a page makes to the files. The order of the keys counts for
 /// what is new: it is written in the same one.
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
 pub struct Edit {
     /// The new content of some files.
     pub files: Drafts,
     /// What they said when the changes were begun.
     pub from: Drafts,
+    /// The new text of some files, in place of the one that they have. What is
+    /// also in `files` changes this text.
+    pub texts: BTreeMap<String, String>,
+    /// For each of them, its text when it was begun.
+    pub read: BTreeMap<String, Option<String>>,
     /// For a new file, which other one it was made from: it keeps its comments.
-    #[serde(default)]
     pub like: BTreeMap<String, String>,
 }
 

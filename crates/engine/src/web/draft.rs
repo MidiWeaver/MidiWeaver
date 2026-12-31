@@ -1,6 +1,7 @@
 //! What someone changes in a page: tried on the configuration as it is now, and
 //! then written.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -21,20 +22,30 @@ struct Prepared {
 
 fn prepare(dir: &Path, request: &[u8]) -> Result<Prepared, String> {
     let request = serde_json::from_slice(request);
-    let Edit { files, from, like } = request.map_err(|error| error.to_string())?;
+    let Edit {
+        mut files,
+        from,
+        mut texts,
+        read,
+        like,
+    } = request.map_err(|error| error.to_string())?;
     let mut prepared = Prepared {
         changes: Changes::new(),
         seen: Seen::new(),
         outdated: Vec::new(),
     };
-    for (file, draft) in files {
+    let names: BTreeSet<String> = files.keys().chain(texts.keys()).cloned().collect();
+    for file in names {
         store::check_name(&file)?;
         let text = match fs::read_to_string(dir.join(&file)) {
             Ok(text) => Some(text),
             Err(error) if error.kind() == ErrorKind::NotFound => None,
             Err(error) => return Err(format!("{file}: {error}")),
         };
+        let own = texts.remove(&file);
         let is_current = match (&text, from.get(&file).and_then(Option::as_ref)) {
+            // Even a comment would be lost.
+            _ if own.is_some() => read.get(&file).is_some_and(|read| *read == text),
             // A file that is wrong now was right then.
             (Some(text), Some(from)) => from.is_same(text).unwrap_or(false),
             (None, None) => true,
@@ -43,16 +54,21 @@ fn prepare(dir: &Path, request: &[u8]) -> Result<Prepared, String> {
         if !is_current {
             prepared.outdated.push(file.clone());
         }
-        let new = draft.map(|draft| {
-            let other = like
-                .get(&file)
-                .filter(|other| store::check_name(other).is_ok());
-            let other = other.filter(|_| text.is_none());
-            let other = other.and_then(|other| fs::read_to_string(dir.join(other)).ok());
-            // A file that is wrong now is not in the way of the checks.
-            let text = text.as_deref().or(other.as_deref()).unwrap_or_default();
-            config::merge(text, &draft).or_else(|_| config::merge("", &draft))
-        });
+        let new = match (files.remove(&file), own) {
+            (Some(Some(draft)), Some(own)) => Some(config::merge(&own, &draft)),
+            (None, own) => own.map(Ok),
+            (Some(None), _) => None,
+            (Some(Some(draft)), None) => Some({
+                let other = like
+                    .get(&file)
+                    .filter(|other| store::check_name(other).is_ok());
+                let other = other.filter(|_| text.is_none());
+                let other = other.and_then(|other| fs::read_to_string(dir.join(other)).ok());
+                // A file that is wrong now is not in the way of the checks.
+                let text = text.as_deref().or(other.as_deref()).unwrap_or_default();
+                config::merge(text, &draft).or_else(|_| config::merge("", &draft))
+            }),
+        };
         let new = new.transpose();
         prepared.changes.insert(
             file.clone(),
@@ -86,6 +102,25 @@ pub fn shown(dir: &Path, overview: Result<Overview, Vec<ConfigError>>) -> String
     };
     // Names and numbers can always be written.
     shown.unwrap_or_default()
+}
+
+/// The files as they are written, by name, even those that are wrong.
+pub fn texts(dir: &Path) -> Result<String, String> {
+    let mut names = vec!["hardware.toml".to_owned(), "setup.toml".to_owned()];
+    for entry in fs::read_dir(dir.join("patches")).into_iter().flatten() {
+        let name = entry.map_err(|error| error.to_string())?.file_name();
+        names.push(format!("patches/{}", name.to_string_lossy()));
+    }
+    names.retain(|name| store::is_configuration(name));
+    let mut texts = BTreeMap::new();
+    for name in names {
+        match fs::read_to_string(dir.join(&name)) {
+            Ok(text) => drop(texts.insert(name, text)),
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("{name}: {error}")),
+        }
+    }
+    Ok(json!({ "texts": texts }).to_string())
 }
 
 /// Changes nothing. Returns the configuration that this would make, and the text
@@ -261,6 +296,62 @@ mod tests {
             let answer = check(&dir, &request()).unwrap();
             assert_eq!(answer["outdated"], json!(["hardware.toml"]));
         }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_text_is_kept_as_it_is_written() {
+        let dir = copy("04-controls", "draft-text");
+        let before = read(&dir, "hardware.toml");
+        let texts = value(&texts(&dir).unwrap());
+        assert_eq!(texts["texts"]["hardware.toml"], before);
+        assert!(texts["texts"].as_object().unwrap().len() > 1);
+
+        let text = format!("{before}\n# Mine,   with its spaces.\n");
+        let send = |text: &str, read: &str| {
+            json!({
+                "texts": { "hardware.toml": text },
+                "read": { "hardware.toml": read },
+            })
+        };
+        let bytes = |request: &Value| request.to_string().into_bytes();
+        let answer = check(&dir, &bytes(&send(&text, &before))).unwrap();
+        assert_eq!(answer["outdated"], json!([]));
+        assert_eq!(answer["texts"]["hardware.toml"], text);
+        assert_eq!(read(&dir, "hardware.toml"), before);
+
+        // The rest of the page changes this text, and not the one of the file.
+        let (_, files) = change(&dir);
+        let mut both = send(&text, &before);
+        both["files"] = files;
+        let answer = check(&dir, &bytes(&both)).unwrap();
+        let merged = answer["texts"]["hardware.toml"].as_str().unwrap();
+        assert!(merged.contains("pickup = true"));
+        assert!(merged.contains("# Mine,   with its spaces."));
+
+        // Only a comment has changed: it would be lost.
+        let answer = check(&dir, &bytes(&send(&text, "# other"))).unwrap();
+        assert_eq!(answer["outdated"], json!(["hardware.toml"]));
+
+        let answer = apply(&dir, &bytes(&send(&text, &before)), || Ok(true)).unwrap();
+        assert_eq!(answer["runs"], true, "{answer}");
+        assert_eq!(read(&dir, "hardware.toml"), text);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_wrong_file_is_corrected_in_its_text() {
+        let dir = copy("04-controls", "draft-wrong");
+        let right = read(&dir, "setup.toml");
+        let wrong = format!("[[routes\n{right}");
+        fs::write(dir.join("setup.toml"), &wrong).unwrap();
+        assert_eq!(shown(&dir)["errors"][0]["line"], 1);
+        let texts = value(&texts(&dir).unwrap());
+        assert_eq!(texts["texts"]["setup.toml"], wrong);
+        let request = json!({ "texts": { "setup.toml": right }, "read": { "setup.toml": wrong } });
+        let answer = apply(&dir, request.to_string().as_bytes(), || Ok(false)).unwrap();
+        assert!(answer["config"]["files"].is_object(), "{answer}");
+        assert_eq!(read(&dir, "setup.toml"), right);
         fs::remove_dir_all(dir).unwrap();
     }
 

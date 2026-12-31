@@ -207,6 +207,9 @@ impl Server {
             }
             ("POST", "/api/session") => self.open(&request, &mut stream),
             ("GET", "/api/live") => self.follow(&request, stream),
+            ("POST", "/api/texts") => {
+                self.answer(&request, &mut stream, |_| draft::texts(&self.dir))
+            }
             ("POST", "/api/check") => self.answer(&request, &mut stream, |content| {
                 draft::check(&self.dir, content)
             }),

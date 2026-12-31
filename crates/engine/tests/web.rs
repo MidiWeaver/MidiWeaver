@@ -229,6 +229,12 @@ fn a_page_changes_the_files() {
         assert_eq!(ask(call, OURS, &" ".repeat(300)).0, 413);
         assert_eq!(ask(call, &ours, "x").0, 400);
     }
+    assert_eq!(ask("texts", &key, "").0, 403);
+    assert_eq!(ask("texts", OURS, "").0, 401);
+    let (status, answer) = ask("texts", &ours, "");
+    assert_eq!(status, 200);
+    let text = answer["texts"]["setup.toml"].as_str().unwrap();
+    assert!(text.contains("[scenes.chorus"), "{text}");
     let start = || {
         let text = fs::read_to_string(site.folder.join("config/setup.toml")).unwrap();
         text.contains("start = \"chorus\"")
