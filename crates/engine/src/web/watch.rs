@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(engine["scenes"], json!(["verse", "chorus"]));
         assert_eq!(
             wait("live", &Value::is_object),
-            json!({ "scene": "verse", "values": {}, "messages": { "controller": 0, "keyboard": 0 } })
+            json!({ "scene": "verse", "tempo": null, "stage": null, "values": {}, "messages": { "controller": 0, "keyboard": 0 } })
         );
         // Several times, since the first ones cannot be compared with anything.
         let load = wait("load", &|load| load["outputs"]["synth"]["rate"] == 0.0);

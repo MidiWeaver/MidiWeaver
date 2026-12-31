@@ -68,6 +68,10 @@ pub struct Look {
     /// How many messages each MIDI input has received.
     pub heard: Vec<u64>,
     pub outputs: Vec<Traffic>,
+    /// See [`Router::tempo`].
+    pub tempo: Option<f64>,
+    /// See [`Router::is_on_stage`].
+    pub on_stage: bool,
     /// With room for the answer, so that the real-time thread never waits.
     pub done: SyncSender<Box<Self>>,
 }
@@ -340,6 +344,8 @@ impl Engine {
     /// What has no room is left out.
     fn look(&mut self, mut look: Box<Look>) {
         look.scene = self.router.scene();
+        look.tempo = self.router.tempo();
+        look.on_stage = self.router.is_on_stage();
         self.router.values(|place, value| {
             if let Some(room) = look.values.get_mut(place) {
                 *room = value;
@@ -685,6 +691,8 @@ mod tests {
                 values: Vec::new(),
                 heard: vec![0],
                 outputs: vec![Traffic::default()],
+                tempo: None,
+                on_stage: false,
                 done,
             };
             engine.handle(Event::Look(Box::new(look)), now);
