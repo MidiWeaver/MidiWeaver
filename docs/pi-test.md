@@ -129,7 +129,8 @@ With `06-scenes` in `~/midiweaver`, [turn the page on](guides/web.md) and open i
 10. With headphones on the computer, press *Listen* there, then *One in each ear*, and hold two keys of an arpeggio: the rhythm must be even, and both ears together. Do the same on a phone. Report how late a key is heard.
 11. In *Setup*, drag a cable from a knob to a patch, press *Apply* and turn the knob. Make a scene, find its button by pressing it, press *Apply*, then start it with the button.
 12. In *Settings*, tap a tempo while a device receives the clock, press *Apply*: the device must follow.
-13. Report what *CPU* shows for the engine and for the interface.
+13. In *Files*, on the phone too, add a comment and a mistake: the page must show the mistake and its line. Correct it and press *Apply*: the comment must be in the file.
+14. Report what *CPU* shows for the engine and for the interface.
 
 Turn both services off before the next step: `sudo systemctl disable --now midiweaver@$USER midiweaver-web@$USER`.
 

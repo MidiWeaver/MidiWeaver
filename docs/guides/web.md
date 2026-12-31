@@ -2,7 +2,7 @@
 
 **Not yet tried on a real Pi.**
 
-A web page shows what is connected to what, scene by scene, and what moves while you play. Open it on a computer, a tablet or a phone of the same network. It also changes all of it: the links, the scenes, the patches, the devices and the tempo. You can still [edit the files](../reference/setup-toml.md) by hand: the page follows.
+A web page shows what is connected to what, scene by scene, and what moves while you play. Open it on a computer, a tablet or a phone of the same network. It also changes all of it: the links, the scenes, the patches, the devices and the tempo. You can still [edit the files](../reference/setup-toml.md) by hand, in the page or elsewhere: it follows.
 
 ## 1. Start it
 The page is served by another program than the one that plays: if it stops, the music goes on. It is off until you turn it on:
@@ -104,6 +104,13 @@ What comes from a DIN socket or from the pins already in use is heard through th
 - **At startup**: the first scene, and what the devices receive before anything plays.
 - **Panic**: the button that releases every note. It must be [wired to the Pi](../reference/hardware-toml.md).
 
+## Files: write the text yourself
+![The list of the files and the text of one of them, with an error and the line where it is](web-files.png)
+
+What the other pages fill in is written in [`hardware.toml`](../reference/hardware-toml.md), [`setup.toml`](../reference/setup-toml.md) and the [patches](../reference/patch-toml.md), and *Files* shows them as they are. What you type there is checked at once. An error says what is wrong: click on it to go to its line.
+
+It is the same draft as in the other pages: once nothing is wrong, they show what you have written, and what they change goes into your text. Your comments and your spaces stay as they are.
+
 ## Draft, then Apply
 Nothing changes until you press *Apply*: until then, everything is a draft, and *Undo* goes back step by step. A draft with errors cannot be applied: the page shows them.
 
@@ -124,7 +131,7 @@ Once the box is closed, click on *Raspberry Pi*, then on *Lock the box*: what is
 
 The number beside *Devices* is how many of them are unplugged.
 
-If the files have errors, the page shows them instead, until they are corrected. It shows the files even before a [`midiweaver reload`](../reference/commands.md#status-scene-panic-and-reload): what plays may then be older.
+If the files have errors, the page shows them instead, until they are corrected: click on one to correct it in *Files*. It shows the files even before a [`midiweaver reload`](../reference/commands.md#status-scene-panic-and-reload): what plays may then be older.
 
 ## If something is wrong
 
