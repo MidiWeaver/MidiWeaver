@@ -110,7 +110,7 @@ Steps, each in its own pull request:
 2. Done. Reload without stopping.
 3. Done. Writing TOML with its comments, history and rollback.
 4. Done. `midiweaver web`: access, scene tabs, setup and live values, read-only. The latency remains to be measured on a Pi with the UI open and closed.
-5. Devices, and MIDI learn.
+5. Done. Devices, and MIDI learn. Finding the pins of what is wired remains to be tried on a Pi.
 6. The patch editor.
 7. Changing the setup, the scenes and the settings.
 8. The text editor, and locking the UI during live use.

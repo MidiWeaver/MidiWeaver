@@ -122,7 +122,10 @@ With `06-scenes` in `~/midiweaver`, [turn the page on](guides/web.md) and open i
 3. Unplug a device, then plug it in again: the page must say so.
 4. Put a mistake in `setup.toml`, then correct it: the page must show it within two seconds, without being loaded again.
 5. Restart the engine, `sudo systemctl restart midiweaver@$USER`: the page must find it again. Restart the page, `sudo systemctl restart midiweaver-web@$USER`: the music must not stop.
-6. Report what *CPU* shows for the engine and for the interface.
+6. In *Devices*, add a USB device that is not in the file, then a knob of it by moving it, and press *Apply*: the engine must go on with it. Report how long the music stopped.
+7. Wire a switch to a free pin, with the Pi off, then add it with *Find its pin*. Do the same with an encoder. Report the model of the Pi and the pins found.
+8. Click on a wired control and on a control of a DIN keyboard, if you have one: what they send must follow.
+9. Report what *CPU* shows for the engine and for the interface.
 
 Turn both services off before the next step: `sudo systemctl disable --now midiweaver@$USER midiweaver-web@$USER`.
 
