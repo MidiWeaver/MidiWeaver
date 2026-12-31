@@ -61,7 +61,7 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
    - Signals: named places inside a patch, where flows arrive and from which others leave. For values, to add an envelope and an LFO to a knob, and for MIDI messages, so that several flows share the notes of one arpeggio, even a random one: done.
 4. **Web UI.**
    - Scene tabs, block flows, CodeMirror editor, live monitor, MIDI learn, validation and rollback. Reachable from an existing network or the Pi's own Wi-Fi.
-   - Control of the running engine, such as applying a configuration or changing the scene. The MCP server then uses it too.
+   - [Web UI](#web-ui) gives its architecture and its steps.
 5. **Installation.**
    - Permanent releases on tags and an SD image (`pi-gen`), built on demand, once v0 has been validated on a real Pi. In the image, the boot partition holds `midiweaver/` config, cloud-init handles user and network. The `.deb` is built from v0 on.
    - Documentation site from `docs/`: shopping list, quick start, tutorials, wiring, troubleshooting, reference.
@@ -76,6 +76,44 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
 - A printed circuit board in `hardware/`, once the wiring is validated on a Pi. KiCad schematics, one per component, are there from v0 on. Hardware sources are licensed under CERN-OHL-S-2.0.
 - Other nodes: see [Ideas for nodes](#ideas-for-nodes).
 - Node graph view, MIDI 2.0, Bluetooth.
+
+## Web UI
+Decided in December 2026.
+
+```text
+browser ──WebSocket──> midiweaver web ──Unix socket──> midiweaver run ──> MIDI
+                             │                               │
+                             └── writes the TOML files ──────┘ reads them
+```
+
+**Two processes.** `midiweaver run` stays the engine, without network code. `midiweaver web <dir>` is another command, with its own system service, off by default and with a low priority. If the UI fails, the music goes on; if the configuration is wrong, the UI is still there to correct it.
+
+**The engine.**
+- It listens on a Unix socket, one JSON object per line: state, scene, panic, then reload. The MCP server uses it too.
+- *Reload* prepares the new configuration away from the real-time thread, then swaps it. Held notes are released; the scene, the positions of the controls and the clock are kept. If `hardware.toml` has changed, the devices are opened again.
+- For the live values, the real-time thread stores the last value of each node in a fixed table, only while someone looks. The UI reads it about 20 times per second.
+- As a service without a valid configuration, it waits for one instead of stopping.
+
+**The files stay the reference.**
+- TOML is only read and written in Rust, with `toml_edit`, which keeps the comments. The browser sends its draft and receives the errors and the text of the files.
+- *Apply* checks, keeps the previous version in `history/`, writes, then reloads. If that fails, the previous version comes back. A power cut leaves the old or the new version, never a mixture.
+- If a file has changed since the draft was started, the UI says so and does not overwrite it.
+
+**MIDI learn.** `midiweaver web` listens to USB devices by itself. The engine does it for what is wired to the Pi and for the DIN sockets, which only one process can use.
+
+**Access.** On the local network, with a code asked once per browser, shown by a command on the Pi. Requests from other sites are refused. There is no HTTPS: someone on the same Wi-Fi could read the code, so a public Wi-Fi is not safe.
+
+**Dependencies.** `tungstenite`, `httparse` and `toml_edit`; Svelte and CodeMirror; for development, Vite, TypeScript, svelte-check, Vitest and Playwright. The UI is in `web/` and the package installs it next to the binary, so `cargo build` does not need Node.
+
+Steps, each in its own pull request:
+1. Done. The socket of the engine, with state, scene and panic.
+2. Reload without stopping.
+3. Writing TOML with its comments, history and rollback.
+4. `midiweaver web`: access, scene tabs, setup and live values, read-only. The latency is measured on a Pi with the UI open and closed.
+5. Devices, and MIDI learn.
+6. The patch editor.
+7. Changing the setup, the scenes and the settings.
+8. The text editor, and locking the UI during live use.
 
 ## Ideas for nodes
 From a comparison with Bitwig, Ableton Live, mididings and Midihub (December 2026). Nothing is decided: the names are provisional, and each node is designed before it is written. v1 needs none of them. They are in the order in which they seem most useful.

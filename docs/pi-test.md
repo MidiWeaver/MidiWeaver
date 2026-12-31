@@ -87,7 +87,7 @@ With the [socket](hardware/midi-din-in.md) wired:
 With `03-chord`, hold keys while doing each of these. No note must keep sounding.
 
 1. Unplug the keyboard while holding a key and the pitch wheel, then plug it back: the note stops, then the keyboard works again, in tune.
-2. From another terminal, `pkill -USR1 midiweaver` (panic).
+2. From another terminal, `midiweaver panic`.
 3. Stop the engine with Ctrl-C.
 
 Then play two chords that share a note, such as C and G, and release both: if the shared note keeps sounding or rings differently, report the model of the synth.
@@ -103,6 +103,9 @@ Put an example that works in `~/midiweaver` and [turn the service on](guides/sta
 2. `sudo pkill -KILL midiweaver`: it must play again after about 2 seconds.
 3. Put a mistake in `setup.toml` and restart the service: `systemctl status` must show the error, and no new attempt. Correct it and restart again.
 4. Shut the Pi down while holding a key: the note must stop.
+
+5. Put `06-scenes` in `~/midiweaver`, adapted to your devices, and restart the service. `midiweaver status` must show the scene and the devices, also after one is unplugged. Hold a key and run `midiweaver scene chorus`: it must change like with the button, and the note must stop when you release the key.
+6. Do the same with `midiweaver run` started by hand, the service being stopped.
 
 Turn the service off before the next step: `sudo systemctl disable --now midiweaver@$USER`.
 
