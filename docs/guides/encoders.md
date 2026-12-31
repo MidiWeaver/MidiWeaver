@@ -13,6 +13,8 @@ In the controller or its editor, choose a relative mode for the encoder. If ther
 
 An encoder left in the usual mode, called *absolute*, sends a position from 0 to 127: declare it as a knob.
 
+In the [web page](web.md#devices-add-a-knob-a-pedal-a-synthesizer), *Endless encoder* does steps 2 and 3 for you. Then go to [step 4](#4-choose-how-fast-it-goes): the page sets it too, under *Rotation*.
+
 ## 2. See what it sends
 
 ```sh
