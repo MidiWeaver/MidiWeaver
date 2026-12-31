@@ -87,7 +87,10 @@ pub fn overview(dir: &Path) -> Result<Overview, Vec<ConfigError>> {
 /// # Errors
 /// Like [`super::load`].
 pub fn overview_changed(dir: &Path, changes: &Changes) -> Result<Overview, Vec<ConfigError>> {
-    let files = Files::new(dir, changes);
+    // A file could change between two readings.
+    let mut files = Files::new(dir, changes);
+    let seen = read_all(files);
+    files.seen = Some(&seen);
     let (config, mut patches) = load_all(files);
     let mut config = config?;
     let mut others = Library::new(files);
@@ -141,6 +144,16 @@ pub fn overview_changed(dir: &Path, changes: &Changes) -> Result<Overview, Vec<C
             .map(|warning| Notice::new(dir, warning))
             .collect(),
     })
+}
+
+/// All the files as they are now. One that cannot be read is left out, for an
+/// error that says why.
+fn read_all(files: Files) -> BTreeMap<String, String> {
+    let patches = files.patches();
+    let patches = patches.iter().map(|name| Library::file(name));
+    let names = ["hardware.toml".to_owned(), "setup.toml".to_owned()];
+    let read = |name: String| files.read(&name).ok().map(|text| (name, text));
+    names.into_iter().chain(patches).filter_map(read).collect()
 }
 
 fn ports(patch: &Patch, system: bool, about: Option<String>) -> Ports {

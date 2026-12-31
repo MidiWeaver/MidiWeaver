@@ -141,6 +141,7 @@ pub(crate) fn stage(text: &str, tempo: &str) -> Result<Stage, Vec<String>> {
         // Nothing is read from this folder.
         dir: Path::new("built-in"),
         changes: &changes,
+        seen: None,
         taps: Some(&taps),
     };
     let config = load_all(files).0.map_err(|errors| {
