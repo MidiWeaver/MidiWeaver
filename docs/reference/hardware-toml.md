@@ -266,3 +266,8 @@ Without `icon`, the picture follows the type. An unknown icon gives a warning, a
 
 ## Panic
 `panic = "<name of a switch>"`, at the top of the file, before any `[...]`. Closing this switch releases every note, and resets the sustain pedal, the pitch bend and the channel aftertouch.
+
+## Locked
+`locked = true`, at the top of the file, before any `[...]`, says that the box is finished. It is for the web interface to come, which will then refuse to change what is wired to the Raspberry Pi: switches, encoders, `adc` inputs and `midi_din` sockets. USB devices, and the controls of every MIDI device, can still be added and changed there.
+
+It prevents mistakes, and is not a protection: the interface can remove it, and so can a text editor. Without it, or with `locked = false`, everything can be changed. The engine ignores it.

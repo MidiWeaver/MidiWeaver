@@ -312,6 +312,9 @@ pub enum Bank {
 #[serde(deny_unknown_fields)]
 struct RawHardware {
     panic: Option<Spanned<String>>,
+    /// For the web interface: the engine only checks its type.
+    #[serde(default, rename = "locked")]
+    _locked: bool,
     #[serde(default)]
     inputs: BTreeMap<Spanned<String>, RawTable>,
     #[serde(default)]

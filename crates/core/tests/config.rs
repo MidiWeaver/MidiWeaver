@@ -729,6 +729,30 @@ fn panic_must_be_a_switch() {
 }
 
 #[test]
+fn locked_changes_nothing() {
+    let load = |name: &str, first: &str| {
+        let hardware = format!("{first}{HARDWARE}");
+        config::load(&write(name, &hardware, ROUTE, "")).unwrap()
+    };
+    let open = load("not_locked", "");
+    for (name, first) in [
+        ("locked", "locked = true\n"),
+        ("locked_false", "locked = false\n"),
+    ] {
+        let config = load(name, first);
+        assert_eq!(config.hardware, open.hardware);
+        assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+    }
+
+    let hardware = format!("locked = \"yes\"\n{HARDWARE}");
+    let found = errors("locked_wrong", &hardware, ROUTE, "");
+    assert_eq!(
+        found,
+        ["hardware.toml:1: invalid type: string \"yes\", expected a boolean"]
+    );
+}
+
+#[test]
 fn send_mistakes() {
     for (name, send, expected) in [
         ("ok", "to = \"synth\"\nchannel = 1\nprogram = 0", ""),
