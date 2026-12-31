@@ -1,33 +1,51 @@
 <script lang="ts">
+  import DraftBar from "./DraftBar.svelte";
   import Icon from "./Icon.svelte";
   import LoadMeter from "./LoadMeter.svelte";
-  import type { Link } from "./lib/link.svelte";
+  import type { Desk } from "./lib/desk.svelte";
   import { preferences } from "./lib/prefs.svelte";
 
-  const { link }: { link: Link } = $props();
+  const { desk, page }: { desk: Desk; page: "setup" | "devices" } = $props();
+  const { link } = $derived(desk);
   const w = $derived(preferences.words);
 </script>
 
 <header>
-  <b>MidiWeaver</b>
+  <b class={{ alone: !link.known }}>MidiWeaver</b>
   {#if link.known}
-    <nav aria-label={w.sections}><a href="#setup" aria-current="page">{w.setup}</a></nav>
+    <nav aria-label={w.sections}>
+      <a href="#setup" aria-current={page === "setup" ? "page" : undefined}>{w.setup}</a>
+      <a href="#devices" aria-current={page === "devices" ? "page" : undefined}>
+        {w.devices.title}
+        {#if desk.away}
+          <span class="away" title={w.devices.away(desk.away)}>
+            <span aria-hidden="true">{desk.away}</span>
+            <span class="said">, {w.devices.away(desk.away)}</span>
+          </span>
+        {/if}
+      </a>
+    </nav>
   {/if}
   <div class="space"></div>
   {#if link.known && link.load}<LoadMeter load={link.load} config={link.config} />{/if}
   <button
+    class="own"
     onclick={() => preferences.nextLanguage()}
     aria-label={w.languageLabel}
     lang={preferences.language === "fr" ? "en" : "fr"}>{w.languageNext}</button
   >
   <button
+    class="own"
     onclick={() => preferences.nextLook()}
     aria-label={preferences.look === "dark" ? w.toLight : w.toDark}
   >
     <Icon name={preferences.look === "dark" ? "sun" : "moon"} />
   </button>
+  {#if link.known && (page === "devices" || desk.draft.changed.length)}
+    <div class="draft"><DraftBar {desk} /></div>
+  {/if}
   {#if link.known}
-    <button class="panic" onclick={() => link.panic()} disabled={!link.live}>{w.panic}</button>
+    <button class="own panic" onclick={() => link.panic()} disabled={!link.live}>{w.panic}</button>
   {/if}
 </header>
 
@@ -46,15 +64,42 @@
     flex: 1;
   }
 
+  nav,
+  .draft {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .draft {
+    gap: 8px;
+  }
+
   a {
-    display: block;
     padding: 10px 0;
-    color: inherit;
+    color: var(--bar-2);
     text-decoration: none;
+  }
+
+  a[aria-current] {
+    color: inherit;
     box-shadow: inset 0 -3px 0 var(--on-bar);
   }
 
-  button {
+  .away > [aria-hidden] {
+    min-width: 22px;
+    margin-left: 2px;
+    padding: 1px 6px;
+    display: inline-block;
+    border-radius: 11px;
+    background: var(--bar-bad);
+    color: var(--bar);
+    font-size: 14px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .own {
     min-width: 44px;
     min-height: 44px;
     padding: 0 10px;
@@ -71,9 +116,11 @@
     font-weight: 400;
   }
 
-  button:disabled {
-    opacity: 0.45;
-    cursor: default;
+  /* At the bottom of the page instead. */
+  @media (max-width: 1079px) {
+    .draft {
+      display: none;
+    }
   }
 
   @media (max-width: 600px) {
@@ -82,7 +129,7 @@
       gap: 8px;
     }
 
-    nav {
+    header > b:not(.alone) {
       display: none;
     }
   }
