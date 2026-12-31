@@ -7,6 +7,7 @@ mod draft;
 mod ears;
 mod http;
 mod load;
+mod trial;
 mod watch;
 
 use std::collections::BTreeMap;
@@ -26,6 +27,7 @@ use tungstenite::{Error, Message, WebSocket};
 
 use self::access::Access;
 use self::http::{Failure, Request, respond};
+use self::trial::Tries;
 use self::watch::{Page, Watch};
 use crate::control::{self, Engine};
 
@@ -336,11 +338,12 @@ impl Server {
     ) -> Result<(), Error> {
         let mut heard = Instant::now();
         let mut pinged = Instant::now();
+        let mut tries = Tries::new();
         loop {
             match socket.read() {
                 Ok(Message::Text(text)) => {
                     heard = Instant::now();
-                    if let Err(problem) = self.call(&text, page) {
+                    if let Err(problem) = self.call(&text, page, &mut tries) {
                         let answer = json!({ "failed": problem }).to_string();
                         socket.send(Message::text(answer))?;
                     }
@@ -352,6 +355,9 @@ impl Server {
             }
             for news in page.news() {
                 socket.send(Message::Text(news))?;
+            }
+            if let Some(news) = tries.news() {
+                socket.send(Message::text(news))?;
             }
             if pinged.elapsed() > PING {
                 pinged = Instant::now();
@@ -365,12 +371,15 @@ impl Server {
         }
     }
 
-    /// What a page asks: to hear what comes from the devices, or something of
-    /// the engine.
-    fn call(&self, text: &str, page: &mut Page) -> Result<(), String> {
+    /// What a page asks: to hear what comes from the devices, to try a patch, or
+    /// something of the engine.
+    fn call(&self, text: &str, page: &mut Page, tries: &mut Tries) -> Result<(), String> {
         let request: Value = serde_json::from_str(text).map_err(|_| "this is not JSON")?;
         if request["call"] == "listen" {
             page.listen(request["controls"] == true, request["pins"] == true);
+            return Ok(());
+        }
+        if tries.call(&request) {
             return Ok(());
         }
         let request = match request["call"].as_str() {
