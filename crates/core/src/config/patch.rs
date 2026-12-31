@@ -7,7 +7,7 @@ use std::ops::Range;
 use serde::Deserialize;
 use toml::{Spanned, Value};
 
-use super::fields::{Fields, Problems, RawTable, table};
+use super::fields::{Fields, Problems, RawTable, is_title, table};
 use super::node::{self, Node, Oscillation, Shape, Slot};
 use super::params::{self, Param, Scope};
 use crate::value::{self, TypeSet, ValueType};
@@ -180,6 +180,8 @@ struct RawPatch {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawFlow {
+    /// A title for the reader. Nothing refers to it.
+    name: Option<Spanned<String>>,
     from: Option<Spanned<String>>,
     #[serde(default)]
     through: Vec<Spanned<RawTable>>,
@@ -224,6 +226,12 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Patch> {
         let name = name.into_inner();
         if let Some(param) = Param::parse(&name, value, problems) {
             params.insert(name, param);
+        }
+    }
+    for name in raw.flows.iter().filter_map(|flow| flow.name.as_ref()) {
+        if !is_title(name.get_ref()) {
+            let reason = "the `name` of a flow must be a text of one line";
+            problems.add(name.span(), reason);
         }
     }
     // A wrong contract would cause misleading problems in the flows.
