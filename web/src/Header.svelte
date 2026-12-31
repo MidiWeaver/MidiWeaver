@@ -5,7 +5,8 @@
   import type { Desk } from "./lib/desk.svelte";
   import { preferences } from "./lib/prefs.svelte";
 
-  const { desk, page }: { desk: Desk; page: "setup" | "patches" | "devices" | "settings" } = $props();
+  type Page = "setup" | "patches" | "devices" | "settings" | "files";
+  const { desk, page }: { desk: Desk; page: Page } = $props();
   const { link } = $derived(desk);
   const w = $derived(preferences.words);
 </script>
@@ -28,6 +29,9 @@
       <a href="#settings" aria-current={page === "settings" ? "page" : undefined}>
         {w.board.settings}
       </a>
+      <a href={`#files/${desk.file}`} aria-current={page === "files" ? "page" : undefined}>
+        {w.files.title}
+      </a>
     </nav>
   {/if}
   <div class="space"></div>
@@ -45,7 +49,7 @@
   >
     <Icon name={preferences.look === "dark" ? "sun" : "moon"} />
   </button>
-  {#if link.known && (page === "patches" || page === "devices" || desk.draft.changed.length)}
+  {#if link.known && (page === "patches" || page === "devices" || page === "files" || desk.draft.changed.length)}
     <div class="draft"><DraftBar {desk} /></div>
   {/if}
   {#if link.known}
@@ -135,6 +139,13 @@
 
     header > b:not(.alone) {
       display: none;
+    }
+
+    nav {
+      width: 100%;
+      justify-content: space-between;
+      gap: 10px;
+      white-space: nowrap;
     }
   }
 </style>

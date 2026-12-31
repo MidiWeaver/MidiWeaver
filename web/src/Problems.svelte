@@ -16,7 +16,10 @@
   {#if help}<p>{help}</p>{/if}
   <ul>
     {#each problems as problem, place (place)}
-      <li><b>{w.atLine(problem.file, problem.line)}</b> <span>{problem.reason}</span></li>
+      <li>
+        <a href={`#files/${problem.file}`}>{w.atLine(problem.file, problem.line)}</a>
+        <span>{problem.reason}</span>
+      </li>
     {/each}
   </ul>
 </section>
@@ -53,8 +56,11 @@
     gap: 0 12px;
   }
 
-  li b {
+  li a {
     flex: none;
+    color: inherit;
+    text-underline-offset: 3px;
+    font-weight: 600;
   }
 
   span {

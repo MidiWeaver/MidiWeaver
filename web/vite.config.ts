@@ -3,7 +3,23 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vitest/config";
 
 /** What the page is made of, besides its own code. */
-const PARTS = ["svelte", "esm-env", "@fontsource/barlow"];
+const PARTS = [
+  "svelte",
+  "esm-env",
+  "@fontsource/barlow",
+  "@codemirror/commands",
+  "@codemirror/language",
+  "@codemirror/state",
+  "@codemirror/streamparser",
+  "@codemirror/view",
+  "@lezer/common",
+  "@lezer/highlight",
+  "@lezer/lr",
+  "@marijn/find-cluster-break",
+  "crelt",
+  "style-mod",
+  "w3c-keyname",
+];
 
 const licenses = {
   name: "licenses",

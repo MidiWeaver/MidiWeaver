@@ -40,11 +40,19 @@ export const LOAD = {
 
 type Files = { "hardware.toml"?: Hardware; "setup.toml"?: Setup; [patch: PatchPath]: PatchFile | null };
 
+type Texts = Record<string, string | null>;
+
 export class Studio {
   /** What the page has asked. */
   asked: { call?: string; id?: number; [key: string]: unknown }[] = [];
   /** The drafts that it has sent. */
-  drafts: { from: Files; files: Files }[] = [];
+  drafts: { from: Files; files: Files; texts: Texts; read: Texts }[] = [];
+  /** The files as they are written. */
+  texts: Texts = {
+    "hardware.toml": "[inputs]\n",
+    "setup.toml": '# Mine.\nstart = "verse"\n',
+    "patches/chord-bass.toml": "[inputs]\n",
+  };
   /** What it is told of them. */
   answer: object = { outdated: [], config: demo, texts: { "hardware.toml": "[inputs]\n" } };
   #page: Page;
@@ -84,6 +92,7 @@ export class Studio {
       this.drafts.push(route.request().postDataJSON());
       return route.fulfill({ json: this.answer });
     });
+    await this.#page.route("**/api/texts", (route) => route.fulfill({ json: { texts: this.texts } }));
     await this.#page.routeWebSocket("**/api/live", (socket) => {
       this.#socket = socket;
       socket.onMessage((text) => this.asked.push(JSON.parse(text.toString())));

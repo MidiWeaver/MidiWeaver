@@ -471,3 +471,97 @@ program = 0
   ]);
   await expect(page.getByText("Started by hold.")).toBeVisible();
 });
+
+/** What is said of a draft disappears once it is written. */
+async function apply(page: Page) {
+  await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled();
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByText(/^(Draft|Checking…|Applying…)$/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Apply" })).toBeDisabled();
+}
+const go = (page: Page, hash: string) => page.evaluate((hash) => void (location.hash = hash), hash);
+
+test("a text is written as it is typed, with the real server", async ({ page }) => {
+  const file = join(folder, "demo", "setup.toml");
+  // The ends of lines of Windows stay.
+  const before = readFileSync(file, "utf8").replaceAll("\n", "\r\n");
+  writeFileSync(file, before);
+  await enter(page);
+  await go(page, "#files/setup.toml");
+  const text = page.getByRole("textbox", { name: "setup.toml" });
+  await text.click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("# By   hand.\n");
+  await apply(page);
+  expect(readFileSync(file, "utf8")).toBe(`# By   hand.\r\n${before}`);
+  await expect(text).toContainText("# By hand.");
+
+  // What the other pages change goes into the same text.
+  await text.click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("# Again.\n");
+  await go(page, "#settings");
+  await page.getByRole("button", { name: /setup.toml$/ }).click();
+  await expect(page.locator("pre")).toContainText("# Again.");
+  await page.getByRole("region", { name: "At startup" }).getByRole("radio", { name: "chorus" }).check();
+  await expect(page.locator("pre")).toContainText('start = "chorus"');
+  await go(page, "#files/setup.toml");
+  await expect(text).toContainText('start = "chorus"');
+  await apply(page);
+  const after = readFileSync(file, "utf8");
+  expect(after).toContain("# Again.");
+  expect(after).toContain('start = "chorus"');
+
+  // Someone else changes no more than a comment.
+  await text.click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("# Lost.\n");
+  writeFileSync(file, `# Other.\n${after}`);
+  await expect(page.getByRole("alert")).toContainText("Nothing was overwritten");
+  await expect(page.getByRole("button", { name: "Apply" })).toBeDisabled();
+  expect(readFileSync(file, "utf8")).toBe(`# Other.\n${after}`);
+  await page.getByRole("button", { name: "Drop the draft" }).click();
+  await expect(text).toContainText("# Other.");
+  await expect(text).not.toContainText("# Lost.");
+});
+
+test("a patch that gets another name keeps its text, with the real server", async ({ page }) => {
+  await enter(page);
+  await go(page, "#files/patches/chord-bass.toml");
+  await page.getByRole("textbox", { name: "patches/chord-bass.toml" }).click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("# By hand.\n");
+  await expect(page.getByRole("button", { name: "Apply" })).toBeEnabled();
+  await go(page, "#patches/chord-bass");
+  for (const name of ["one", "two"]) {
+    await page.getByLabel("Name").first().fill(name);
+    await page.getByLabel("Name").first().press("Enter");
+    await expect(page).toHaveURL(new RegExp(`#patches/${name}$`));
+  }
+  await apply(page);
+  expect(readFileSync(join(folder, "demo", "patches", "two.toml"), "utf8")).toMatch(/^# By hand\./);
+  expect(existsSync(join(folder, "demo", "patches", "chord-bass.toml"))).toBe(false);
+});
+
+test("files with errors are corrected, with the real server", async ({ page }) => {
+  await enter(page);
+  const names = ["hardware.toml", "setup.toml"];
+  const files = names.map((name) => join(folder, "demo", name));
+  const before = files.map((file) => readFileSync(file, "utf8"));
+  files.forEach((file, at) => writeFileSync(file, `[[wrong\n${before[at]}`));
+  await page.reload();
+  await expect(page.getByText("The configuration has errors")).toBeVisible();
+  await page.getByRole("link", { name: "hardware.toml, line 1" }).click();
+  for (const name of names) {
+    const text = page.getByRole("textbox", { name });
+    await go(page, `#files/${name}`);
+    await expect(text.locator(".cm-wrong")).toHaveText("[[wrong");
+    await text.click();
+    await page.keyboard.press("Control+Home");
+    for (let i = 0; i < 8; i++) await page.keyboard.press("Delete");
+  }
+  await apply(page);
+  expect(files.map((file) => readFileSync(file, "utf8"))).toEqual(before);
+  await go(page, "#devices");
+  await expect(page.getByRole("button", { name: "Raspberry Pi" })).toBeVisible();
+});

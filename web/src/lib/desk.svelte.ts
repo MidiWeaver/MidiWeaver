@@ -1,7 +1,7 @@
 /** What someone is doing in the page of the devices. */
 import type { Config, Heard, Input, PatchPath, Port } from "./config";
 import { type Doc, type Side, brokenUses, hasBrokenStep, isDevice } from "./doc";
-import { Draft } from "./draft.svelte";
+import { Draft, type File } from "./draft.svelte";
 import { Sends, drafted, holes } from "./drafted";
 import type { Link } from "./link.svelte";
 import { unfinished } from "./patch";
@@ -15,6 +15,8 @@ export class Desk {
   draft: Draft;
   #chosen = $state.raw<Chosen | null>(null);
   adding = $state.raw<Adding | null>(null);
+  /** The last one that was read. */
+  file = $state<File>("setup.toml");
 
   hardware = $derived.by(() => this.draft.doc["hardware.toml"]);
   locked = $derived.by(() => this.hardware.locked ?? false);
@@ -50,7 +52,9 @@ export class Desk {
   /** The lines of the changed patches that are not complete. */
   unfinished = $derived.by(() => {
     const { doc, changed } = this.draft;
-    const patches = changed.filter((file): file is PatchPath => file.startsWith("patches/"));
+    // The server knows better what someone has written.
+    const isPatch = (file: string): file is PatchPath => file.startsWith("patches/");
+    const patches = changed.filter(isPatch).filter((file) => this.draft.typed(file) === null);
     return patches.reduce((sum, file) => sum + (doc[file] ? unfinished(doc[file]) : 0), 0);
   });
 
