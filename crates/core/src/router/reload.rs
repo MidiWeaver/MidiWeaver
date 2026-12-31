@@ -286,6 +286,7 @@ impl Router {
         let scene = self.flows.scene.map(|scene| &self.scenes[scene]);
         let scene = scene.and_then(|name| new.scenes.iter().position(|scene| scene == name));
         new.flows.scene = scene.or(new.flows.scene);
+        new.flows.wake();
         for (place, name) in new.outputs.iter().enumerate() {
             if let Some(from) = self.output(name) {
                 let tracker = &mut new.flows.tracker;

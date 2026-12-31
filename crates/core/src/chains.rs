@@ -99,6 +99,7 @@ impl<T: Copy> Chains<T> {
         let mut next = self.chains[chain].first;
         while let Some(id) = next {
             let Slot { item, links, .. } = self.slots[id.0];
+            crate::cost::add();
             next = links[link].last;
             if matches(&item) {
                 self.remove(id);
@@ -128,7 +129,10 @@ impl<T: Copy> Chains<T> {
 
     fn chain(&self, link: usize, chain: usize) -> impl Iterator<Item = (Id, &T)> {
         let next = move |id: &Id| self.slots[id.0].links[link].last;
-        std::iter::successors(self.chains[chain].first, next).map(|id| (id, &self.slots[id.0].item))
+        std::iter::successors(self.chains[chain].first, next).map(|id| {
+            crate::cost::add();
+            (id, &self.slots[id.0].item)
+        })
     }
 }
 

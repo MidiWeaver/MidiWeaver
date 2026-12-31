@@ -197,6 +197,11 @@ impl Agenda {
         self.keys.iter().map(|key| key.source)
     }
 
+    /// Where what waits comes from.
+    pub fn sources(&self) -> impl Iterator<Item = Source> {
+        self.entries.iter().map(|entry| entry.place.source)
+    }
+
     pub fn hold(&mut self, mut place: Place, signal: Signal<'static>) {
         let switch = matches!(signal, Signal::OnOff(true));
         let starts = switch
