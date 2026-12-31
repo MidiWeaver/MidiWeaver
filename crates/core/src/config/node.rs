@@ -9,6 +9,7 @@ use toml::{Spanned, Value};
 use super::fields::{Fields, Problems, RawTable};
 use super::params::{bank, duration, number, signed_unit, unit};
 use super::patch::{Port, PortType};
+use super::tap::Tap;
 use crate::value::{self, Time, TypeSet, ValueType};
 
 const BIPOLAR: TypeSet = TypeSet::of(&[ValueType::Bipolar]);
@@ -510,6 +511,8 @@ pub enum Node {
     ToDuration {
         out: [Duration; 2],
     },
+    /// Shows what goes through. Only in a [trial](crate::trial).
+    Tap(Tap),
 }
 
 /// The messages that a filter names. `None` when it does not give the setting.
@@ -873,6 +876,8 @@ impl Node {
             }
             Self::Envelope(_) | Self::Lfo(_) => TypeSet::of(&[ValueType::Note, ValueType::OnOff]),
             Self::Delay { .. } => NUMERIC.union(TypeSet::MIDI).union(SELECTOR),
+            // It is added once the flows are checked.
+            Self::Tap(_) => TypeSet::default(),
         }
     }
 
@@ -914,7 +919,8 @@ impl Node {
             | Self::Envelope(_)
             | Self::Lfo(_)
             | Self::Invert { .. }
-            | Self::Delay { .. } => accepted,
+            | Self::Delay { .. }
+            | Self::Tap(_) => accepted,
             Self::Map { out, .. } | Self::Zones { out, .. } => type_of(out),
             Self::ToDuration { .. } => TypeSet::of(&[ValueType::Duration]),
             Self::Abs
@@ -1070,6 +1076,7 @@ impl Node {
     pub(crate) const fn memory(&self) -> Option<&Memory> {
         match self {
             Self::Map { memory, .. } | Self::Zones { memory, .. } => Some(memory),
+            Self::Tap(tap) => Some(&tap.memory),
             _ => None,
         }
     }

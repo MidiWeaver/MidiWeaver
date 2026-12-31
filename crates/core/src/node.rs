@@ -305,6 +305,20 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
                 if !matches!(**message, Message::NoteOn { .. } | Message::NoteOff { .. }) => {}
             _ => next(signal),
         },
+        Node::Tap(tap) => {
+            // It only asks what would come out.
+            let is_real = node.memory().is_none_or(|m| m.mode() != Recall::Probe);
+            match &signal {
+                _ if !is_real => {}
+                Signal::Midi(message) => tap.see_message(message),
+                Signal::Number(value) => tap.see(Value::Number(*value)),
+                Signal::Bipolar(value) => tap.see(Value::Bipolar(*value)),
+                Signal::OnOff(on) => tap.see(Value::OnOff(*on)),
+                Signal::Position(position) => tap.see(Value::Position(*position)),
+                Signal::Duration(time) => tap.see(Value::Duration(*time)),
+            }
+            next(signal);
+        }
         Node::ToDuration { out } => next(match signal.number() {
             Some(value) => Signal::Duration(Time::Fixed(between(*out, value))),
             None => signal,

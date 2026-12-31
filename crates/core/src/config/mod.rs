@@ -10,6 +10,8 @@ mod patch;
 mod send;
 mod sent;
 mod setup;
+mod tap;
+mod trial;
 mod write;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,6 +41,9 @@ pub use sent::Sent;
 pub use setup::{
     Clock, Control, Flow, Live, Route, Selector, Setter, Setup, TempoControl, Trigger, Variable,
 };
+pub use tap::Tap;
+pub(crate) use tap::{Seen, Traffic};
+pub(crate) use trial::{Handle, Reads as TrialReads, Stage, stage};
 pub use write::{Draft, merge};
 
 /// A complete, valid configuration.
@@ -90,13 +95,13 @@ pub type Changes = BTreeMap<String, Option<String>>;
 /// # Errors
 /// Like [`load`].
 pub fn load_changed(dir: &Path, changes: &Changes) -> Result<Config, Vec<ConfigError>> {
-    load_all(Files { dir, changes }).0
+    load_all(Files::new(dir, changes)).0
 }
 
 /// Also gives the patches that were read, by name.
 fn load_all(files: Files) -> (Result<Config, Vec<ConfigError>>, Patches) {
     let mut report = Report::default();
-    let Files { dir, changes } = files;
+    let Files { dir, changes, .. } = files;
 
     let names = read(&files, "hardware.toml", &mut report, hardware::parse);
     let mut library = Library::new(files);
@@ -151,7 +156,7 @@ fn load_all(files: Files) -> (Result<Config, Vec<ConfigError>>, Patches) {
 pub fn load_hardware(dir: &Path) -> Result<Config, Vec<ConfigError>> {
     let mut report = Report::default();
     let changes = &Changes::new();
-    let files = Files { dir, changes };
+    let files = Files::new(dir, changes);
     let names = read(&files, "hardware.toml", &mut report, hardware::parse);
     let Report { errors, warnings } = report;
     match names.and_then(hardware::Names::complete) {
@@ -199,9 +204,20 @@ struct Files<'a> {
     dir: &'a Path,
     /// Used in place of the files themselves.
     changes: &'a Changes,
+    /// What to put between the nodes of the changed patches: for each flow, one
+    /// more than its nodes.
+    taps: Option<&'a [Vec<Tap>]>,
 }
 
-impl Files<'_> {
+impl<'a> Files<'a> {
+    const fn new(dir: &'a Path, changes: &'a Changes) -> Self {
+        Self {
+            dir,
+            changes,
+            taps: None,
+        }
+    }
+
     fn path(&self, file: &str) -> PathBuf {
         self.dir.join(file)
     }
@@ -292,6 +308,11 @@ impl<'a> Library<'a> {
                     None
                 }
             };
+            let taps = self
+                .files
+                .taps
+                .filter(|_| self.files.changes.contains_key(&file));
+            let patch = patch.map(|patch| patch.with_taps(taps.unwrap_or_default()));
             self.patches.insert(name.into(), patch);
         }
         Ok(self.patches.get(name).and_then(Option::as_ref))

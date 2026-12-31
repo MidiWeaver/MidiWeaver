@@ -87,7 +87,7 @@ pub fn overview(dir: &Path) -> Result<Overview, Vec<ConfigError>> {
 /// # Errors
 /// Like [`super::load`].
 pub fn overview_changed(dir: &Path, changes: &Changes) -> Result<Overview, Vec<ConfigError>> {
-    let files = Files { dir, changes };
+    let files = Files::new(dir, changes);
     let (config, mut patches) = load_all(files);
     let mut config = config?;
     let mut others = Library::new(files);

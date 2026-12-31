@@ -10,6 +10,7 @@ use toml::{Spanned, Value};
 use super::fields::{Fields, Problems, RawTable, is_title, table};
 use super::node::{self, Node, Oscillation, Shape, Slot, is_large};
 use super::params::{self, Param, Scope};
+use super::tap::Tap;
 use crate::value::{self, TypeSet, ValueType};
 
 /// Patches built into MidiWeaver. Their names are reserved.
@@ -28,6 +29,8 @@ pub(super) struct Patch {
     /// Never optional.
     pub signals: BTreeMap<String, Port>,
     flows: Vec<RawFlow>,
+    /// See [`Files::taps`](super::Files). Usually empty.
+    taps: Vec<Vec<Tap>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -245,6 +248,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Patch> {
         params,
         signals,
         flows: raw.flows,
+        taps: Vec::new(),
     };
     let used = patch.check(&declared[3].1, problems);
     for ((what, names), used) in declared.into_iter().zip(used) {
@@ -700,7 +704,8 @@ impl Patch {
             params: &self.params,
             values,
         };
-        let mut instance = |flow: &'a RawFlow| {
+        let mut instance = |(place, flow): (usize, &'a RawFlow)| {
+            let mut taps = self.taps.get(place).into_iter().flatten().cloned();
             let (mut through, mut uses) = (Vec::new(), Vec::new());
             let from = flow.from();
             let mut types = from
@@ -709,6 +714,8 @@ impl Patch {
             let mut positions = from
                 .and_then(|from| self.source(from).ok())
                 .and_then(|port| port.positions);
+            // Nothing comes before an `lfo` that runs by itself.
+            through.extend(taps.next().filter(|_| from.is_some()).map(Node::Tap));
             for raw in &flow.through {
                 let mut raw = raw.clone();
                 let found = scope.resolve(raw.get_mut(), problems)?;
@@ -719,6 +726,7 @@ impl Patch {
                 types = node.output(types);
                 positions = node.take_positions(positions);
                 through.push(node);
+                through.extend(taps.next().map(Node::Tap));
             }
             Some(Instance {
                 from,
@@ -727,6 +735,22 @@ impl Patch {
                 to: self.target(flow),
             })
         };
-        self.flows.iter().filter_map(&mut instance).collect()
+        let flows = self.flows.iter().enumerate();
+        flows.filter_map(&mut instance).collect()
+    }
+
+    pub fn with_taps(mut self, taps: &[Vec<Tap>]) -> Self {
+        self.taps = taps.to_vec();
+        self
+    }
+
+    /// Where each flow ends.
+    pub fn targets(&self) -> impl Iterator<Item = Target<'_>> {
+        self.flows.iter().map(|flow| self.target(flow))
+    }
+
+    /// How many nodes each flow has.
+    pub fn lengths(&self) -> impl Iterator<Item = usize> {
+        self.flows.iter().map(|flow| flow.through.len())
     }
 }
