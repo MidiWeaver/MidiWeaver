@@ -8,6 +8,7 @@ mod params;
 mod patch;
 mod send;
 mod setup;
+mod write;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -32,6 +33,7 @@ pub use send::Send;
 pub use setup::{
     Clock, Control, Flow, Live, Selector, Setter, Setup, TempoControl, Trigger, Variable,
 };
+pub use write::{Draft, merge};
 
 /// A complete, valid configuration.
 #[derive(Clone, Debug, PartialEq)]
