@@ -4,6 +4,7 @@
 
 mod access;
 mod draft;
+mod ears;
 mod http;
 mod load;
 mod watch;
@@ -339,7 +340,7 @@ impl Server {
             match socket.read() {
                 Ok(Message::Text(text)) => {
                     heard = Instant::now();
-                    if let Err(problem) = self.call(&text) {
+                    if let Err(problem) = self.call(&text, page) {
                         let answer = json!({ "failed": problem }).to_string();
                         socket.send(Message::text(answer))?;
                     }
@@ -364,9 +365,14 @@ impl Server {
         }
     }
 
-    /// What a page asks of the engine.
-    fn call(&self, text: &str) -> Result<(), String> {
+    /// What a page asks: to hear what comes from the devices, or something of
+    /// the engine.
+    fn call(&self, text: &str, page: &mut Page) -> Result<(), String> {
         let request: Value = serde_json::from_str(text).map_err(|_| "this is not JSON")?;
+        if request["call"] == "listen" {
+            page.listen(request["controls"] == true, request["pins"] == true);
+            return Ok(());
+        }
         let request = match request["call"].as_str() {
             Some("scene") => json!({ "call": "scene", "name": request["name"] }),
             Some("panic") => json!({ "call": "panic" }),

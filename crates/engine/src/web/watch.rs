@@ -1,7 +1,7 @@
 //! Follows the engine and the files for all the pages at once, and only while
 //! there is one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -9,10 +9,12 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use midiweaver_core::config;
+use midiweaver_io::midi::Alsa;
 use serde_json::{Value, json};
 use tungstenite::Utf8Bytes;
 
 use super::draft::shown;
+use super::ears::{self, Ears};
 use super::load::Load;
 use crate::control::Engine;
 
@@ -22,6 +24,9 @@ pub const TICK: Duration = Duration::from_millis(50);
 const STATE: u32 = 5;
 /// The files and the load.
 const SLOW: u32 = 20;
+
+/// How much of what comes from the devices is kept for a page that is slow.
+const HEARD: usize = 256;
 
 /// What a page receives, each time that it changes. Each is a whole message.
 #[derive(Clone, Copy)]
@@ -34,9 +39,11 @@ enum Topic {
     Live,
     /// `load`: how busy the processor and the outputs are.
     Load,
+    /// `ports`: what is plugged in.
+    Ports,
 }
 
-const TOPICS: usize = 4;
+const TOPICS: usize = 5;
 
 #[derive(Clone, Default)]
 struct Topical {
@@ -49,6 +56,19 @@ struct Topical {
 struct Shared {
     topics: [Topical; TOPICS],
     pages: usize,
+    /// How many of them listen.
+    listening: Wanted,
+    /// What was heard last. The first one has this number.
+    heard: VecDeque<Value>,
+    first: u64,
+}
+
+/// What a page wants to hear, or how many pages want it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wanted {
+    pub controls: usize,
+    /// The free pins of the Pi.
+    pub pins: usize,
 }
 
 /// Cloning gives another handle on the same news.
@@ -59,6 +79,9 @@ pub struct Watch(Arc<(Mutex<Shared>, Condvar)>);
 pub struct Page {
     watch: Watch,
     seen: [u64; TOPICS],
+    wanted: Wanted,
+    /// The number of the next thing to hear.
+    next: u64,
 }
 
 impl Watch {
@@ -92,6 +115,8 @@ impl Watch {
         Page {
             watch: self.clone(),
             seen: [0; TOPICS],
+            wanted: Wanted::default(),
+            next: 0,
         }
     }
 
@@ -117,6 +142,17 @@ impl Watch {
         }
     }
 
+    fn hear(&self, heard: Vec<Value>) {
+        let mut shared = self.lock();
+        for one in heard {
+            if shared.heard.len() == HEARD {
+                shared.heard.pop_front();
+                shared.first += 1;
+            }
+            shared.heard.push_back(one);
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, Shared> {
         self.0.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -134,12 +170,37 @@ impl Page {
                 topic.text.clone()
             })
         });
-        news.collect()
+        let mut news: Vec<Utf8Bytes> = news.collect();
+        if self.wanted != Wanted::default() {
+            let old = self.next.saturating_sub(shared.first);
+            let old = usize::try_from(old).unwrap_or(usize::MAX);
+            let heard: Vec<_> = shared.heard.iter().skip(old).collect();
+            if !heard.is_empty() {
+                news.push(json!({ "heard": heard }).to_string().into());
+            }
+            self.next = shared.first + shared.heard.len() as u64;
+        }
+        news
+    }
+
+    /// Begins or stops to receive what comes from the devices.
+    pub fn listen(&mut self, controls: bool, pins: bool) {
+        let mut shared = self.watch.lock();
+        let wanted = Wanted {
+            controls: controls.into(),
+            pins: pins.into(),
+        };
+        let all = &mut shared.listening;
+        all.controls = all.controls + wanted.controls - self.wanted.controls;
+        all.pins = all.pins + wanted.pins - self.wanted.pins;
+        self.wanted = wanted;
+        self.next = shared.first + shared.heard.len() as u64;
     }
 }
 
 impl Drop for Page {
     fn drop(&mut self) {
+        self.listen(false, false);
         self.watch.lock().pages -= 1;
     }
 }
@@ -157,6 +218,12 @@ struct Follower<'a> {
     marks: Option<Marks>,
     load: Load,
     outputs: Outputs,
+    ears: Ears<Alsa>,
+    /// Whether the engine is already listening: what it noted before that is
+    /// old.
+    listens: bool,
+    /// Not to say it again and again.
+    problem: Option<String>,
 }
 
 impl<'a> Follower<'a> {
@@ -170,6 +237,9 @@ impl<'a> Follower<'a> {
             marks: None,
             load: Load::default(),
             outputs: Outputs::default(),
+            ears: Ears::new(ears::alsa),
+            listens: false,
+            problem: None,
         }
     }
 
@@ -181,11 +251,14 @@ impl<'a> Follower<'a> {
             self.read_state();
         }
         self.read_values(tick.is_multiple_of(SLOW));
+        self.listen();
         if tick.is_multiple_of(SLOW) {
             let engine = self.engine.as_ref().and_then(|engine| engine.process);
             let cpu = self.load.measure(engine);
             let load = json!({ "cpu": cpu, "outputs": self.outputs.shares });
             self.watch.tell(Topic::Load, "load", &load.to_string());
+            let ports = self.ears.ports();
+            self.watch.tell(Topic::Ports, "ports", &ports.to_string());
         }
     }
 
@@ -242,6 +315,31 @@ impl<'a> Follower<'a> {
         }
         let live = live.unwrap_or_default();
         self.watch.tell(Topic::Live, "live", &live.to_string());
+    }
+
+    fn listen(&mut self) {
+        let wanted = self.watch.lock().listening;
+        self.ears.listen(wanted.controls > 0);
+        let problem = self.ears.find_pins(wanted.pins > 0, self.dir);
+        let problem = problem.map(str::to_owned);
+        let mut heard = self.ears.heard();
+        if self.problem != problem {
+            heard.extend(problem.iter().map(|problem| json!({ "problem": problem })));
+            self.problem = problem;
+        }
+        // Only the engine can read what is wired to the Pi and in use.
+        let from_engine = if wanted.controls > 0 && self.has_values {
+            self.ask("listen")
+        } else {
+            None
+        };
+        let was_listening = std::mem::replace(&mut self.listens, from_engine.is_some());
+        if let Some(Value::Array(more)) = from_engine
+            && was_listening
+        {
+            heard.extend(more);
+        }
+        self.watch.hear(heard);
     }
 
     /// An engine that does not answer is looked for again.
@@ -371,6 +469,32 @@ mod tests {
         assert_eq!(watch.lock().pages, 1);
         drop(page);
         assert_eq!(watch.lock().pages, 0);
+    }
+
+    #[test]
+    fn only_a_page_that_listens_hears() {
+        let watch = Watch::default();
+        let [mut page, mut other] = [watch.page(), watch.page()];
+        watch.hear(vec![json!(1)]);
+        page.listen(true, false);
+        assert!(page.news().is_empty());
+        watch.hear(vec![json!(2), json!(3)]);
+        assert_eq!(page.news(), ["{\"heard\":[2,3]}"]);
+        assert!(page.news().is_empty());
+        assert!(other.news().is_empty());
+        let one = |controls, pins| Wanted { controls, pins };
+        assert_eq!(watch.lock().listening, one(1, 0));
+        other.listen(false, true);
+        page.listen(true, false);
+        assert_eq!(watch.lock().listening, one(1, 1));
+        // A page that is slow loses the oldest ones.
+        watch.hear((0..1000).map(Value::from).collect());
+        let news: Value = serde_json::from_str(&page.news()[0]).unwrap();
+        let heard = news["heard"].as_array().unwrap();
+        assert_eq!((heard.len(), &heard[0]), (HEARD, &json!(1000 - HEARD)));
+        page.listen(false, false);
+        drop(other);
+        assert_eq!(watch.lock().listening, one(0, 0));
     }
 
     #[test]
