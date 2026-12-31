@@ -465,6 +465,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "midiweaver-checks"
+version = "0.0.0"
+dependencies = [
+ "midiweaver-core",
+]
+
+[[package]]
 name = "midiweaver-core"
 version = "0.0.0"
 dependencies = [
