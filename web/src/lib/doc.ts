@@ -9,6 +9,12 @@ import {
   type Kind,
   type Names,
   type Output,
+  type ParamFile,
+  type Patch,
+  type PatchFile,
+  type PatchPath,
+  type Plug,
+  type PlugFile,
   type Reads,
   type RouteFile,
   type Setup,
@@ -19,6 +25,39 @@ import { isBroken, result } from "./nodes";
 export interface Doc {
   "hardware.toml": Hardware;
   "setup.toml": Setup;
+  [patch: PatchPath]: PatchFile;
+}
+
+export const pathOf = (patch: string): PatchPath => `patches/${patch}.toml`;
+
+/** The names of the patches of the draft. */
+export const patchesOf = (doc: Doc): string[] =>
+  Object.keys(doc).flatMap((file) => /^patches\/(.+)\.toml$/.exec(file)?.[1] ?? []);
+
+const plugOf = (plug: PlugFile): Plug => ({
+  type: typeof plug === "string" ? plug : plug.type,
+  optional: typeof plug !== "string" && plug.optional === true,
+  positions: typeof plug === "string" ? null : (plug.positions ?? null),
+});
+const plugsOf = (plugs: Record<string, PlugFile> = {}) =>
+  Object.fromEntries(Object.entries(plugs).map(([name, plug]) => [name, plugOf(plug)]));
+
+/** The control that a parameter can follow. */
+export const followed = ({ type }: ParamFile): Kind | null =>
+  type === "unipolar" || type === "bipolar" || type === "on_off" || type === "selector" ? type : null;
+
+/** What the routes see of a patch: as it is in the draft, or of the system. */
+export function aboutPatch(doc: Doc, patch: string, config: Config): Patch | undefined {
+  const file = doc[pathOf(patch)];
+  if (!file) return config.patches[patch]?.system ? config.patches[patch] : undefined;
+  const params = Object.entries(file.params ?? {});
+  return {
+    system: false,
+    about: config.patches[patch]?.about ?? null,
+    inputs: plugsOf(file.inputs),
+    outputs: plugsOf(file.outputs),
+    params: Object.fromEntries(params.map(([name, param]) => [name, followed(param)])),
+  };
 }
 
 export type Side = "inputs" | "outputs";
@@ -110,7 +149,7 @@ export interface Use {
   holds?: boolean;
 }
 
-const routesOf = (setup: Setup): { scene: string | null; routes: RouteFile[] }[] => [
+export const routesOf = (setup: Setup): { scene: string | null; routes: RouteFile[] }[] => [
   { scene: null, routes: setup.routes ?? [] },
   ...Object.entries(setup.scenes ?? {}).map(([scene, { routes }]) => ({
     scene,
@@ -118,18 +157,16 @@ const routesOf = (setup: Setup): { scene: string | null; routes: RouteFile[] }[]
   })),
 ];
 
-const parameters = (config: Config, use: string) =>
-  config.files[`patches/${use}.toml`]?.params as Record<string, { default?: unknown }> | undefined;
+const parameters = (doc: Doc, use: string) => doc[pathOf(use)]?.params;
 
-/** Everything that uses an input, a group of buttons or an output. The patches
- * are those of `config`: this page does not change them. */
+/** Everything that uses an input, a group of buttons or an output. */
 export function usesOf(doc: Doc, name: string, side: Side, config: Config): Use[] {
   const setup = doc["setup.toml"];
   const uses: Use[] = [];
   for (const { scene, routes } of routesOf(setup)) {
     for (const route of routes) {
       const patch = route.use ?? "thru";
-      const about = config.patches[patch];
+      const about = aboutPatch(doc, patch, config);
       const plugs = about?.[side] ?? {};
       const [only] = Object.keys(plugs);
       const alone = side === "inputs" ? route.from : route.to;
@@ -145,7 +182,7 @@ export function usesOf(doc: Doc, name: string, side: Side, config: Config): Use[
       for (const [at, value] of Object.entries(route.params ?? {})) {
         const needs = about?.params[at];
         if (value !== name || !needs) continue;
-        const parameter = parameters(config, patch)?.[at];
+        const parameter = parameters(doc, patch)?.[at];
         const holds = parameter !== undefined && parameter.default === undefined;
         uses.push({ scene, what: "route", patch, at, needs, holds });
       }
@@ -192,10 +229,10 @@ export function choicesOf(doc: Doc, name: string, config: Config) {
   const chosen = doc["setup.toml"].controls?.scene;
   if (chosen && Array.isArray(chosen.scenes) && chosen.from === name) names = chosen.scenes;
   for (const { patch = "", at = "" } of usesOf(doc, name, "inputs", config)) {
-    const file = config.files[`patches/${patch}.toml`];
+    const file = doc[pathOf(patch)];
     for (const part of [file?.inputs?.[at], file?.params?.[at]]) {
-      if (typeof part !== "object" || part === null) continue;
-      const about = part as { names?: string[]; options?: unknown[]; positions?: number };
+      if (typeof part !== "object") continue;
+      const about: { names?: string[]; options?: unknown[]; positions?: number } = part;
       if (!names.length) names = about.names ?? [];
       size ||= about.options?.length ?? about.positions ?? 0;
     }
@@ -234,7 +271,7 @@ export function unlink(
   /** Returns whether the route stays. */
   const cut = (route: RouteFile): boolean => {
     const patch = route.use ?? "thru";
-    const about = config.patches[patch];
+    const about = aboutPatch(doc, patch, config);
     const plugs = about?.[side] ?? {};
     const alone = side === "inputs" ? "from" : "to";
     const names = route[alone];
@@ -259,7 +296,7 @@ export function unlink(
     for (const [at, value] of Object.entries(params ?? {})) {
       const needs = about?.params[at];
       if (!params || value !== name || !needs || !goes(needs)) continue;
-      const parameter = parameters(config, patch)?.[at];
+      const parameter = parameters(doc, patch)?.[at];
       if (parameter && parameter.default === undefined) return false;
       delete params[at];
     }
@@ -348,7 +385,7 @@ export function rename(doc: Doc, from: string, to: string, side: Side, config: C
     if (side === "outputs" || !params) continue;
     for (const at of Object.keys(params)) {
       // A word that an option of the patch also has is not a name.
-      if (params[at] === from && config.patches[route.use ?? "thru"]?.params[at]) params[at] = to;
+      if (params[at] === from && aboutPatch(doc, route.use ?? "thru", config)?.params[at]) params[at] = to;
     }
   }
   if (hardware[side]) hardware[side] = renamed<Input>(hardware[side], from, to);

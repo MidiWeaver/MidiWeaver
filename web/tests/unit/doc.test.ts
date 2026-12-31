@@ -22,11 +22,7 @@ import {
 import demo from "../demo.json";
 
 const config = demo as unknown as Config;
-const open = (): Doc =>
-  structuredClone({
-    "hardware.toml": config.files["hardware.toml"],
-    "setup.toml": config.files["setup.toml"],
-  });
+const open = (): Doc => structuredClone(config.files);
 const inputs = (doc: Doc) => doc["hardware.toml"].inputs ?? {};
 const uses = (doc: Doc, name: string, side: "inputs" | "outputs" = "inputs") =>
   usesOf(doc, name, side, config).map(({ scene, what, patch, at }) =>
