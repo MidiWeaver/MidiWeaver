@@ -2,7 +2,7 @@
 
 **Not yet tried on a real Pi.**
 
-A web page shows what is connected to what, scene by scene, and what moves while you play. Open it on a computer, a tablet or a phone of the same network. It also adds and sets the devices and their controls, and makes and changes the patches. For the rest, [edit the files](../reference/setup-toml.md): the page follows.
+A web page shows what is connected to what, scene by scene, and what moves while you play. Open it on a computer, a tablet or a phone of the same network. It also changes all of it: the links, the scenes, the patches, the devices and the tempo. You can still [edit the files](../reference/setup-toml.md) by hand: the page follows.
 
 ## 1. Start it
 The page is served by another program than the one that plays: if it stops, the music goes on. It is off until you turn it on:
@@ -39,7 +39,26 @@ midiweaver web-code
 
 Point at anything to see only what it is linked to, or click on it to keep that. *Switch to* starts the scene that you are looking at. On a phone, a list replaces the cables.
 
-Click on a patch, then on *Edit this patch*, to change it.
+What you change here is written in [`setup.toml`](../reference/setup-toml.md):
+
+- **Link two things**: drag a cable from a plug, or click on a control, then on *Link*. Only the places where it can go stay lit, and each one says what happens there: the link is added to the others, replaces one, or sets a parameter.
+- **A knob to a synthesizer**: a patch must turn its value into MIDI. Drop the cable on the synthesizer, then choose the patch, such as *CC*. *Create a patch* makes one that is already linked, and opens it.
+- **Remove a link**: click on its cable, or click on the patch and press the cross beside the name.
+- **Set a patch for one scene**: click on it. Its parameters are there: give each one a value, or link a control to it. *Edit this patch* changes the patch itself, wherever it is used.
+- **Choose with several buttons**: *Group buttons*, or link a button to a parameter that has several positions. Each button of the [group](../reference/setup-toml.md#buttons-that-choose-selectors) then picks one of them.
+
+What is in red is still to link: the draft cannot be applied before.
+
+## Scenes
+![The panel of a scene: what starts it, what it sends, and its name](web-scenes.png)
+
+*New scene* makes an empty one, or a copy. *Settings of* the scene, beside the tabs, opens the rest:
+
+- **What starts it**: a button for each scene, or one control for all of them. *Find it by pressing it* saves looking for its name.
+- **What it sends**: the [sound and the settings](../reference/setup-toml.md#settings-to-send-send) that the devices receive when it starts.
+- **Changed elsewhere, not here**: a setting that another scene changes. If this scene does not send it too, it stays as the other one left it.
+
+The links of *Every scene* stay active whatever the scene.
 
 ## Patches: transform what is played
 ![A patch with one line for each flow, the settings of a node on the right, and a few keys to try it](web-patches.png)
@@ -48,13 +67,13 @@ The first page lists the patches of the folder. Each line of a patch is one of i
 
 - **A new patch**: choose what it receives, or start from a copy. The dashed line is not finished: press *+* to see what can end it.
 - **A node**: press *+* where you want it. Only those that fit there are offered. Click on one to set it, move it or remove it.
-- **A value that a knob can change**: *Let it be set*, beside a setting, makes a [parameter](../reference/patch-toml.md#parameters-params) of it. A route then links a control to it, or gives it a value of its own, in [`setup.toml`](../reference/setup-toml.md).
+- **A value that a knob can change**: *Let it be set*, beside a setting, makes a [parameter](../reference/patch-toml.md#parameters-params) of it. In *Setup*, a control can then be linked to it, or it can have a value of its own in each scene.
 - **The end of a line** says where it goes: an output, a parameter, or a [signal](../reference/patch-toml.md#signals-signals) that other lines read. Its name is set there too.
 - **A new name**, of the patch or of what it has, follows in the routes. If you delete a patch, its routes go with it: the page says how many.
 
 **Try it here**, at the bottom, plays the patch alone, as it is in the draft: press the keys, move the knobs, and read what goes through each line. Nothing is sent to the devices, and what plays goes on.
 
-To use a new patch, add a route in [`setup.toml`](../reference/setup-toml.md). A few settings can only be changed in the file, such as a [bank](../nodes/to_program.md#banks) that another control chooses: the page shows them, and keeps them.
+To use a new patch, press *Add a patch* in *Setup*. A few settings can only be changed in the file, such as a [bank](../nodes/to_program.md#banks) that another control chooses: the page shows them, and keeps them.
 
 ## Devices: add a knob, a pedal, a synthesizer
 ![The devices with their controls and, on the right, the settings of a knob that is moving](web-devices.png)
@@ -62,13 +81,20 @@ To use a new patch, add a route in [`setup.toml`](../reference/setup-toml.md). A
 What this page sets is written in [`hardware.toml`](../reference/hardware-toml.md), and applies to every scene.
 
 - **A new USB device** appears at the top as soon as it is plugged in. *Add* gives it a name.
-- **A new knob or button**: *Add a knob or a button*, under its device, then move it. Its kind of message, its channel and its number are filled in, and it can then be linked in [`setup.toml`](../reference/setup-toml.md).
+- **A new knob or button**: *Add a knob or a button*, under its device, then move it. Its kind of message, its channel and its number are filled in, and it can then be linked in *Setup*.
 - **An endless encoder**: learn it like a knob, then tick *Endless encoder* and turn it by one click each way, as it asks.
 - **Something wired to the Pi**: *Add something wired* shows which pins are free, and what to wire where. If it is already wired, press it or turn it, and its pins are found.
 - **To set one**, click on it: how it is [read](../reference/hardware-toml.md), what it [goes through](../reference/hardware-toml.md#change-what-a-control-gives-through), what it is linked to. What it sends, and what MidiWeaver makes of it, follow while you move it.
 - **A new name** follows everywhere it is used. Before you delete something, the page says which links and routes go with it.
 
 What comes from a DIN socket or from the pins already in use is heard through the engine, which must be running. USB devices and free pins are heard without it.
+
+## Settings: tempo, startup, Panic
+![The tempo and what follows it, the first scene, and what the devices receive at startup](web-settings.png)
+
+- **Tempo**: MidiWeaver keeps it, or follows a knob or a [clock](tempo.md). Choose the devices that receive the clock, and a button that starts and stops them.
+- **At startup**: the first scene, and what the devices receive before anything plays.
+- **Panic**: the button that releases every note. It must be [wired to the Pi](../reference/hardware-toml.md).
 
 ## Draft, then Apply
 Nothing changes until you press *Apply*: until then, everything is a draft, and *Undo* goes back step by step. A draft with errors cannot be applied: the page shows them.
