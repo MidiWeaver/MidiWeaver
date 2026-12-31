@@ -23,12 +23,14 @@ use crate::switch::Switch;
 use crate::tempo::Tempo;
 use crate::value::{TypeSet, Value, ValueType};
 
+mod readers;
 mod reload;
 
+use readers::Readers;
 use reload::Positions;
 
 /// Position of an input or output name in alphabetical order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PortId(usize);
 
 impl PortId {
@@ -85,6 +87,8 @@ struct Flows {
     triggers: Vec<Trigger>,
     /// Those that send, after those that go to a `midi` signal.
     list: Vec<Flow>,
+    /// Which ones of `list` each event concerns.
+    readers: Readers,
     /// The flows that set a value. They run before those of `list`.
     setters: Vec<Flow>,
     variables: Variables,
@@ -698,8 +702,19 @@ impl Router {
             Some(TempoControl { origin, out: *out })
         });
         let panic = config.hardware.panic.as_deref().and_then(find_button);
+        let is_relay = |id: PortId| {
+            let place = id.0.checked_sub(first_variable);
+            place.is_some_and(|place| relays.contains(&place))
+        };
+        let readers = Readers::new(
+            &list,
+            |id| matches!(inputs.get(id.0), Some((_, Kind::Midi))) || is_relay(id),
+            // They follow the setting `hold`.
+            arpeggiators.iter().map(|arpeggiator| arpeggiator.flow),
+        );
         let mut router = Self {
             flows: Flows {
+                readers,
                 selectors,
                 scene: config.setup.start,
                 silent: false,
@@ -753,6 +768,7 @@ impl Router {
             panic,
         };
         router.flows.start();
+        router.flows.wake();
         router
     }
 
@@ -2421,6 +2437,23 @@ impl Flows {
         self.resume(send);
     }
 
+    /// The flows of the scene that has just begun react to everything. In the
+    /// others, some only release what they still hold.
+    fn wake(&mut self) {
+        let flows = self.list.iter().enumerate();
+        let active = flows.filter(|(_, flow)| flow.scene.is_none() || flow.scene == self.scene);
+        let held = (self.tracker.keys())
+            .chain(self.tracker.pedals())
+            .chain(self.tracker.springs())
+            .chain(self.agenda.keys())
+            .chain(self.agenda.sources())
+            .chain(self.arpeggiators.iter().flat_map(Arpeggiator::keys))
+            .chain(self.motions.iter().flat_map(Motion::keys));
+        let held = held.map(|source| source.flow);
+        self.readers
+            .wake(active.map(|(index, _)| index).chain(held));
+    }
+
     /// Selecting the active scene again only sends its settings.
     fn select(&mut self, scene: usize, send: &mut dyn FnMut(PortId, &Message)) {
         let selected = Some(scene);
@@ -2436,7 +2469,10 @@ impl Flows {
             // Before the settings of the new scene, which have the last word.
             self.relayed(send, |flows, send| flows.leave_scene(selected, send));
         }
-        self.scene = selected;
+        if selected != self.scene {
+            self.scene = selected;
+            self.wake();
+        }
         self.send_settings(|settings| settings.scene == selected, send);
     }
 
@@ -2473,7 +2509,10 @@ impl Flows {
             .any(elsewhere);
         let pedal_elsewhere = tracker.pedals().any(elsewhere);
         let given = event.map(|(input, _, event)| (input, event));
-        for (index, flow) in self.list.iter_mut().enumerate() {
+        let events = given.iter().chain(changed).copied();
+        for index in self.readers.find(events) {
+            crate::cost::add();
+            let flow = &mut self.list[index];
             let active = active(flow.scene);
             let shared = Shared {
                 tracker,

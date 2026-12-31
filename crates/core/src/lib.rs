@@ -6,6 +6,7 @@ mod agenda;
 mod arpeggiator;
 mod chains;
 pub mod config;
+mod cost;
 mod envelope;
 mod keys;
 mod lfo;

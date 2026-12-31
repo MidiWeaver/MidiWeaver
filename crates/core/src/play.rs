@@ -585,4 +585,37 @@ mod tests {
             assert!(scenes.iter().all(|seen| *seen));
         }
     }
+
+    /// How many flows and held notes an action looks at, on average.
+    fn cost(scenes: usize, routes: usize, sources: Sources) -> usize {
+        let config = large(scenes, routes, sources).unwrap();
+        let mut router = Router::new(&config);
+        let mut player = Player::new(&config, &router);
+        // The same scene all along, and the same notes in every case.
+        player.controls.clear();
+        crate::cost::take();
+        for _ in 0..800 {
+            let (now, action) = player.play().unwrap();
+            action.play(&mut router, now, |_, _| ());
+        }
+        crate::cost::take() / 800
+    }
+
+    #[test]
+    fn the_cost_follows_the_number_of_routes() {
+        for sources in [Sources::Mixed, Sources::Keyboard] {
+            let [few, many] = [25, 100].map(|routes| cost(1, routes, sources));
+            assert!(
+                few > 5 && many < few * 5,
+                "{sources:?}: {few}, then {many} with 4 times as many routes"
+            );
+        }
+    }
+
+    #[test]
+    fn the_other_scenes_cost_nothing() {
+        for sources in [Sources::Mixed, Sources::Keyboard] {
+            assert_eq!(cost(10, 50, sources), cost(1, 50, sources), "{sources:?}");
+        }
+    }
 }

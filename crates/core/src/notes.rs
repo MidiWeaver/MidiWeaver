@@ -273,6 +273,11 @@ impl Tracker {
         self.sustain.iter().map(|(.., source)| *source)
     }
 
+    /// The controls that hold pitch bends or aftertouch.
+    pub fn springs(&self) -> impl Iterator<Item = Source> {
+        self.bent.iter().copied().flatten()
+    }
+
     /// Whether this control holds a pedal.
     pub fn holds_pedal(&self, control: Source) -> bool {
         let mut own = self.sustain.of(control.flow);
