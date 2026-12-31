@@ -199,6 +199,11 @@
           {w.switchTo(view)}
         </button>
       {/if}
+      {#if !board.isBusy}
+        <button class="main live" disabled={!link.online} onclick={() => link.setStage(true)}>
+          <Icon name="lock" size={20} />{w.stage.go}
+        </button>
+      {/if}
     </div>
   </div>
   {#if isNaming}
@@ -323,6 +328,12 @@
 
   .actions span {
     font-weight: 600;
+  }
+
+  .live {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
 
   .strong {

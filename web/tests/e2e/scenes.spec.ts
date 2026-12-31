@@ -118,4 +118,8 @@ test("the settings hold for the whole setup", async ({ page }) => {
   await expect(panic.getByRole("option")).toHaveText(["No button", "hold"]);
   await panic.getByLabel("With a button").selectOption("hold");
   await expect.poll(() => studio.drafts.at(-1)?.files["hardware.toml"]?.panic).toBe("hold");
+  const live = page.getByRole("region", { name: "Live" });
+  await expect(live.getByRole("option")).toHaveText(["No switch", "hold"]);
+  await live.getByLabel("With a switch").selectOption("hold");
+  await expect.poll(() => studio.drafts.at(-1)?.files["hardware.toml"]?.live).toBe("hold");
 });

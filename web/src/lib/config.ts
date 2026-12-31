@@ -65,6 +65,8 @@ export interface Hardware {
   inputs?: Record<string, Input>;
   outputs?: Record<string, Output>;
   panic?: string;
+  /** The switch that locks the page. */
+  live?: string;
   locked?: boolean;
 }
 
@@ -223,8 +225,16 @@ export interface Engine {
 
 export type Value = number | boolean;
 
+/** Whether nothing can be changed, and the switch that decides it, if it does. */
+export interface Stage {
+  on: boolean;
+  switch: string | null;
+}
+
 export interface Live {
   scene: string | null;
+  /** `null` without a clock. */
+  tempo?: number | null;
   /** Of the controls that have moved. */
   values: Record<string, Value>;
   /** How many messages each device has sent. */

@@ -8,6 +8,7 @@ import type {
   PatchFile,
   Ports,
   Problem,
+  Stage,
   Trial,
 } from "./config";
 import type { Played } from "./ears.svelte";
@@ -18,6 +19,7 @@ const HEARD = 250;
 const AGAIN = 2000;
 
 type News = {
+  stage?: Stage;
   config?: Config | { errors: Problem[] };
   engine?: Engine;
   live?: Live | null;
@@ -66,6 +68,9 @@ export class Link {
   engine = $state.raw<Engine | null>(null);
   live = $state.raw<Live | null>(null);
   load = $state.raw<Load | null>(null);
+  stage = $state.raw<Stage | null>(null);
+  /** It has just ended, and nobody has gone back to the page yet. */
+  over = $state(false);
   ports = $state.raw<Ports | null>(null);
   /** Of the patch that this page tries. */
   trial = $state.raw<Trial | null>(null);
@@ -108,6 +113,11 @@ export class Link {
 
   changeScene(name: string) {
     this.#ask({ call: "scene", name });
+  }
+
+  /** Locks every page, or unlocks them. */
+  setStage(on: boolean) {
+    this.#ask({ call: "stage", on });
   }
 
   panic() {
@@ -215,6 +225,10 @@ export class Link {
   }
 
   receive(news: News) {
+    if (news.stage) {
+      this.over = !news.stage.on && (this.over || !!this.stage?.on);
+      this.stage = news.stage;
+    }
     if (news.config) {
       // Nothing of a wrong configuration is shown: it would be the last one.
       this.errors = "errors" in news.config ? news.config.errors : [];

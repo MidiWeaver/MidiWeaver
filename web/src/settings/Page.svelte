@@ -4,6 +4,7 @@
   import FileText from "../devices/FileText.svelte";
   import type { Desk } from "../lib/desk.svelte";
   import { preferences } from "../lib/prefs.svelte";
+  import Live from "./Live.svelte";
   import Panic from "./Panic.svelte";
   import Start from "./Start.svelte";
   import Tempo from "./Tempo.svelte";
@@ -20,6 +21,7 @@
     <div>
       <section aria-label={b.boot}><h1>{b.boot}</h1><Start {desk} /></section>
       <section aria-label={w.panic}><h1>{w.panic}</h1><Panic {desk} /></section>
+      <section aria-label={w.stage.title}><h1>{w.stage.title}</h1><Live {desk} /></section>
     </div>
   </div>
   <div class="files">
@@ -59,7 +61,7 @@
     gap: 12px 24px;
   }
 
-  /* What the three cards share. */
+  /* What the cards share. */
   main :global {
     .box {
       padding: 16px 18px 20px;
