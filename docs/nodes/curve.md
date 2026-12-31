@@ -66,6 +66,6 @@ to = "out"
 ## Good to know
 - To only narrow or reverse a movement, [`range`](range.md) is shorter.
 - `as` is needed to change the type, because the numbers do not tell: 0.5 is CC 64 as a `unipolar`, and CC 96 as a `bipolar`.
-- For a rounder curve, add points.
+- For a rounder curve, add points. For steps, use [`zones`](zones.md).
 - A value received beyond the ends of `in` gives the result of the nearest end.
 - As with [`range`](range.md), a result may go beyond the usual values, and a number beyond 10 gives a warning.

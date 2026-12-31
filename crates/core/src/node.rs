@@ -151,6 +151,28 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
                 next(out[usize::from(place)].into());
             }
         }
+        Node::Zones {
+            at,
+            out,
+            margin,
+            memory,
+        } => {
+            let (value, lowest) = match (signal.number(), &signal) {
+                (_, Signal::Bipolar(value)) => (*value, -1.0),
+                (Some(value), _) => (value, 0.0),
+                (None, _) => return next(signal),
+            };
+            let last = memory.last().filter(|_| memory.mode() != Recall::Probe);
+            let zone = enter(at, last, value, *margin, lowest);
+            if memory.mode() != Recall::Probe {
+                memory.set_last(Some(zone));
+            }
+            let result = out[usize::from(zone)];
+            let same = last.is_some_and(|last| out[usize::from(last)] == result);
+            if !same || memory.mode() == Recall::Again {
+                next(result.into());
+            }
+        }
         Node::Combine {
             operation,
             with,
@@ -313,6 +335,15 @@ pub(crate) fn is_release(signal: &Signal<'_>) -> bool {
     }
 }
 
+/// Whether a button has just gone down, or the note that it plays.
+pub(crate) fn is_press(signal: &Signal<'_>) -> bool {
+    match signal {
+        Signal::OnOff(on) => *on,
+        Signal::Midi(message) => matches!(**message, Message::NoteOn { .. }),
+        _ => false,
+    }
+}
+
 /// Leaves out what is not known yet. `None` if there is nothing to give.
 pub(crate) fn combine(operation: Operation, first: Option<f64>, with: &[Operand]) -> Option<f64> {
     // Nothing to subtract from.
@@ -353,6 +384,21 @@ fn interpolate(points: &[f64], out: &[f64], value: f64) -> f64 {
     let start = points[next - 1];
     let progress = (value - start) / (points[next] - start);
     out[next - 1] + progress * (out[next] - out[next - 1])
+}
+
+/// The zone between these borders where `value` is, when it was in `last`. Both
+/// ends of the travel, `lowest` and 1, are always within reach.
+fn enter(at: &[f64], last: Option<u8>, value: f64, margin: f64, lowest: f64) -> u8 {
+    let zone = |value: f64| {
+        let zone = at.partition_point(|border| *border <= value);
+        u8::try_from(zone).unwrap_or(u8::MAX)
+    };
+    match last {
+        Some(last) if value > lowest && value < 1.0 => {
+            last.clamp(zone(value - margin), zone(value + margin))
+        }
+        _ => zone(value),
+    }
 }
 
 /// Equal movements multiply the duration by the same amount: half way from 10 ms

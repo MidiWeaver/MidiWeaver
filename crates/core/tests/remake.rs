@@ -469,3 +469,315 @@ to = "out"
         "{errors:?}"
     );
 }
+
+const THRESHOLD: &str = r#"{ node = "zones", at = [0.4], out = [false, true] }"#;
+
+impl Rig {
+    fn pot(&mut self, raw: u16) -> Vec<Message> {
+        let input = self.0.input("pot").unwrap();
+        let mut sent = Vec::new();
+        self.0
+            .adc(input, raw, |_, message| sent.push(message.clone()));
+        sent
+    }
+}
+
+#[test]
+fn a_pedal_has_a_threshold() {
+    let kind = r#""unipolar""#;
+    let mut rig = Rig::new("zones_note", "knob", kind, &[THRESHOLD, TO_NOTE]);
+    // There is no note to release yet.
+    assert_eq!(rig.cc(1, 20), []);
+    assert_eq!(rig.cc(1, 60), [note_on(60)]);
+    // Still down: this is not another press.
+    assert_eq!(rig.cc(1, 100), []);
+    assert_eq!(rig.cc(1, 70), []);
+    assert_eq!(rig.cc(1, 10), [note_off(60)]);
+    assert_eq!(rig.cc(1, 0), []);
+    assert_eq!(rig.cc(1, 127), [note_on(60)]);
+    // Forgotten when the device leaves: the same zone is new.
+    assert_eq!(rig.unplug(), [note_off(60)]);
+    assert_eq!(rig.cc(1, 127), [note_on(60)]);
+}
+
+#[test]
+fn zones_choose() {
+    let zones = r#"{ node = "zones", at = [0.1, 0.7], out = [1, 2, 9] }"#;
+    let mut rig = Rig::new(
+        "zones_program",
+        "knob",
+        r#""unipolar""#,
+        &[zones, TO_PROGRAM],
+    );
+    assert_eq!(rig.cc(1, 127), [program(9)]);
+    // Straight to the zone where it arrives.
+    assert_eq!(rig.cc(1, 0), [program(1)]);
+    assert_eq!(rig.cc(1, 12), []);
+    assert_eq!(rig.cc(1, 13), [program(2)]);
+    assert_eq!(rig.cc(1, 88), []);
+    assert_eq!(rig.cc(1, 89), [program(9)]);
+
+    let zones = r#"{ node = "zones", at = [-0.5, 0.5], out = [-1, 0, 1], as = "bipolar" }"#;
+    let bend = r#"{ node = "to_pitchbend", channel = 1 }"#;
+    let mut rig = Rig::new("zones_bend", "wheel", r#""bipolar""#, &[zones, bend]);
+    let bend = |value| Message::PitchBend { channel: 1, value };
+    assert_eq!(rig.message(&bend(100)), [bend(0)]);
+    assert_eq!(rig.message(&bend(-7000)), [bend(-8192)]);
+    assert_eq!(rig.message(&bend(6000)), [bend(8191)]);
+}
+
+/// Two zones with the same result are one.
+#[test]
+fn only_a_new_result_is_given() {
+    let zones = r#"{ node = "zones", at = [0.3, 0.6], out = [0, 1, 1] }"#;
+    let mut rig = Rig::new("zones_same", "knob", r#""unipolar""#, &[zones, TO_PROGRAM]);
+    assert_eq!(rig.cc(1, 50), [program(1)]);
+    assert_eq!(rig.cc(1, 100), []);
+    assert_eq!(rig.cc(1, 50), []);
+    assert_eq!(rig.cc(1, 0), [program(0)]);
+}
+
+#[test]
+fn a_margin_holds_the_zone() {
+    let zones = r#"{ node = "zones", at = [0.4], out = [false, true], margin = 0.05 }"#;
+    let mut rig = Rig::new("margin", "knob", r#""unipolar""#, &[zones, TO_NOTE]);
+    // The first value has no margin: 51 is 0.402.
+    assert_eq!(rig.cc(1, 51), [note_on(60)]);
+    assert_eq!(rig.cc(1, 45), []);
+    assert_eq!(rig.cc(1, 44), [note_off(60)]);
+    assert_eq!(rig.cc(1, 57), []);
+    assert_eq!(rig.cc(1, 58), [note_on(60)]);
+
+    // Both ends are always within reach.
+    let zones = r#"{ node = "zones", at = [0.05, 0.95], out = [0, 1, 2], margin = 0.2 }"#;
+    let mut rig = Rig::new("margin_ends", "knob", r#""unipolar""#, &[zones, TO_PROGRAM]);
+    assert_eq!(rig.cc(1, 64), [program(1)]);
+    assert_eq!(rig.cc(1, 1), []);
+    assert_eq!(rig.cc(1, 0), [program(0)]);
+    assert_eq!(rig.cc(1, 127), [program(2)]);
+}
+
+/// A potentiometer on a border: its noise must not make it hesitate.
+#[test]
+fn the_noise_of_a_pot_changes_nothing() {
+    let zones = r#"{ node = "zones", at = [0.5], out = [0, 1] }"#;
+    let mut rig = Rig::new("noise", "pot", r#""unipolar""#, &[zones, TO_PROGRAM]);
+    assert_eq!(rig.pot(513), [program(1)]);
+    for raw in [511, 512, 510, 513, 511] {
+        assert_eq!(rig.pot(raw), []);
+    }
+    assert_eq!(rig.pot(508), [program(0)]);
+}
+
+/// Above the threshold at startup, a potentiometer has not been pressed.
+#[test]
+fn a_pot_is_not_pressed_at_startup() {
+    let kind = r#""unipolar""#;
+    let mut rig = Rig::new("pot_note", "pot", kind, &[THRESHOLD, TO_NOTE]);
+    assert_eq!(rig.pot(900), []);
+    assert_eq!(rig.pot(1000), []);
+    rig.pot(0);
+    assert_eq!(rig.pot(900), [note_on(60)]);
+
+    // Its value goes out all the same.
+    let mut rig = Rig::new("pot_cc", "pot", kind, &[THRESHOLD, TO_CC]);
+    assert_eq!(rig.pot(900), [cc(80, 127)]);
+}
+
+/// The bank comes with its program each time.
+#[test]
+fn a_bank_is_sent_whole() {
+    let program_in_bank = r#"{ node = "to_program", channel = 1, bank = 0 }"#;
+    let zones = r#"{ node = "zones", at = [0.5], out = [0, 1] }"#;
+    let mut rig = Rig::new("bank", "pot", r#""unipolar""#, &[zones, program_in_bank]);
+    for (raw, number) in [(0, 0), (1023, 1), (0, 0)] {
+        assert_eq!(rig.pot(raw), [cc(0, 0), cc(32, 0), program(number)]);
+    }
+}
+
+/// The result moves with the other input, even if the zone is the same.
+#[test]
+fn zones_in_a_calculation() {
+    let inputs = "\"unipolar\"\nother = \"unipolar\"";
+    let setup = "[[routes]]\nuse = \"test\"\ninputs = { in = \"knob\", other = \"other\" }\nto = \"synth\"\n";
+    let before = [
+        r#"{ node = "zones", at = [0.5], out = [0, 0.6], as = "unipolar" }"#,
+        r#"{ node = "sum", with = "other" }"#,
+        TO_CC,
+    ];
+    let mut rig = Rig::with("zones_sum", setup, &patch(inputs, &before));
+    assert_eq!(rig.cc(1, 127), [cc(80, 76)]);
+    assert_eq!(rig.cc(2, 20), [cc(80, 96)]);
+    assert_eq!(rig.cc(1, 100), []);
+    assert_eq!(rig.cc(2, 30), [cc(80, 106)]);
+    assert_eq!(rig.cc(1, 0), [cc(80, 30)]);
+
+    let after = [
+        r#"{ node = "sum", with = "other" }"#,
+        r#"{ node = "zones", at = [0.5], out = [false, true] }"#,
+        TO_NOTE,
+    ];
+    let mut rig = Rig::with("sum_zones", setup, &patch(inputs, &after));
+    assert_eq!(rig.cc(1, 40), []);
+    assert_eq!(rig.cc(2, 40), [note_on(60)]);
+    assert_eq!(rig.cc(1, 50), []);
+    assert_eq!(rig.cc(2, 0), [note_off(60)]);
+}
+
+/// The way back: the release waits as long as the note.
+#[test]
+fn a_calculated_note_after_a_delay() {
+    let through = [
+        r#"{ node = "sum", with = "other" }"#,
+        r#"{ node = "zones", at = [0.5], out = [false, true] }"#,
+        TO_NOTE,
+        r#"{ node = "delay", time = "10ms" }"#,
+    ];
+    let setup = format!(
+        "start = \"a\"\n[controls]\nscene = {{ a = \"verse\", b = \"chorus\" }}\n[[scenes.a.routes]]\nuse = \"test\"\ninputs = {{ in = \"knob\", other = \"other\" }}\nto = \"synth\"\n{}",
+        "[[scenes.b.routes]]\nuse = \"to_cc\"\nfrom = \"wheel_cc\"\nto = \"synth\"\nparams = { cc = 81, channel = 1 }\n"
+            .replace("wheel_cc", "endless")
+    );
+    let inputs = "\"unipolar\"\nother = \"unipolar\"";
+    let mut rig = Rig::with("sum_delay", &setup, &patch(inputs, &through));
+    assert_eq!(rig.cc(1, 100), []);
+    assert_eq!(rig.poll(10), [note_on(60)]);
+    assert_eq!(rig.cc(1, 0), []);
+    assert_eq!(rig.poll(20), [note_off(60)]);
+
+    // The scene changes while the note waits: it still ends.
+    assert_eq!(rig.cc(1, 100), []);
+    assert_eq!(rig.cc(31, 127), []);
+    assert_eq!(rig.cc(1, 0), []);
+    let mut playing = 0_i32;
+    for time in 20..60 {
+        for message in rig.poll(time) {
+            match message {
+                Message::NoteOn { .. } => playing += 1,
+                Message::NoteOff { .. } => playing = 0,
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(playing, 0);
+}
+
+/// An LFO opens and closes a note.
+#[test]
+fn an_lfo_plays_a_note() {
+    let patch = r#"
+[outputs]
+out = "midi"
+[[flows]]
+through = [
+  { node = "lfo", period = "100ms", shape = "square" },
+  { node = "zones", at = [0.5], out = [false, true] },
+  { node = "to_note", note = 60, channel = 1 },
+]
+to = "out"
+"#;
+    let mut rig = Rig::with("lfo", "[[routes]]\nuse = \"test\"\nto = \"synth\"\n", patch);
+    let mut notes = Vec::new();
+    for time in 0..200 {
+        let sent = rig.poll(time);
+        notes.extend(sent.into_iter().map(|message| (time, message)));
+    }
+    let expected = [
+        (0, note_on(60)),
+        (50, note_off(60)),
+        (100, note_on(60)),
+        (150, note_off(60)),
+    ];
+    assert_eq!(notes, expected);
+}
+
+/// A pedal starts an envelope with a threshold.
+#[test]
+fn zones_move_an_envelope() {
+    let through = [
+        THRESHOLD,
+        r#"{ node = "envelope", attack = "0ms", release = "0ms" }"#,
+        TO_CC,
+    ];
+    let mut rig = Rig::new("envelope", "knob", r#""unipolar""#, &through);
+    let mut play = |value, time| {
+        let mut sent = rig.cc(1, value);
+        sent.extend(rig.poll(time));
+        sent
+    };
+    assert_eq!(play(100, 10), [cc(80, 127)]);
+    assert_eq!(play(120, 20), []);
+    assert_eq!(play(0, 30), [cc(80, 0)]);
+}
+
+#[test]
+fn an_encoder_starts_in_the_zone_in_use() {
+    let zones = r#"{ node = "zones", at = [0.25, 0.5, 0.75], out = [0, 1, 2, 3] }"#;
+    let setup = route("endless") + "[[routes]]\nfrom = \"desk\"\nto = \"synth\"\n";
+    let patch = patch(r#""unipolar""#, &[zones, TO_PROGRAM]);
+    let mut rig = Rig::with("zones_encoder", &setup, &patch);
+    assert_eq!(rig.message(&program(2)), [program(2)]);
+    // The nearest position of zone 2, seen from 0, is just above the border.
+    assert_eq!(rig.cc(7, 127)[0], program(1));
+    assert_eq!(rig.message(&program(3)), [program(3)]);
+    assert_eq!(rig.cc(7, 127)[0], program(2));
+}
+
+#[test]
+fn wrong_zones() {
+    let kind = r#""unipolar""#;
+    let cases = [
+        (
+            r#"{ node = "zones", out = [0] }"#,
+            "node `zones`: missing key `at`",
+        ),
+        (
+            r#"{ node = "zones", at = [], out = [0] }"#,
+            "node `zones`: `at` must be a list of 1 to 127 numbers",
+        ),
+        (
+            r#"{ node = "zones", at = [0.5, 0.5], out = [0, 1, 2] }"#,
+            "node `zones`: `at` must be in increasing order",
+        ),
+        (
+            r#"{ node = "zones", at = [0.5], out = [0] }"#,
+            "node `zones`: `out` must have one value more than `at`: 2, not 1",
+        ),
+        (
+            r#"{ node = "zones", at = [0.5], out = [0, 1], margin = -1 }"#,
+            "node `zones`: `margin` must be a number from 0 to 1",
+        ),
+    ];
+    for (i, (node, expected)) in cases.into_iter().enumerate() {
+        let errors = errors(&format!("zones_{i}"), kind, &[node, TO_PROGRAM]);
+        assert_eq!(errors, [expected]);
+    }
+    let selector = r#"{ type = "selector", positions = 4 }"#;
+    let zones = r#"{ node = "zones", at = [0.5], out = [0, 1] }"#;
+    assert_eq!(
+        errors("zones_selector", selector, &[zones, TO_PROGRAM]),
+        ["node `zones` expects unipolar 0..1 or bipolar -1..1 but receives selector"]
+    );
+}
+
+/// What needs keys cannot follow a calculation.
+#[test]
+fn keys_do_not_come_from_a_calculation() {
+    let expected = "cannot come after a movement or a calculation with other inputs: put the result in a signal, from which another flow begins";
+    let arpeggiator = r#"{ node = "arpeggiator", step = "10ms" }"#;
+    let sum = r#"{ node = "sum", with = "other" }"#;
+    let envelope = r#"{ node = "envelope" }"#;
+    let cases = [
+        ("arpeggiator", vec![sum, THRESHOLD, TO_NOTE, arpeggiator]),
+        ("envelope", vec![sum, THRESHOLD, envelope, TO_CC]),
+        (
+            "envelope",
+            vec![THRESHOLD, envelope, THRESHOLD, envelope, TO_CC],
+        ),
+    ];
+    let inputs = "\"unipolar\"\nother = { type = \"unipolar\", optional = true }";
+    for (i, (node, through)) in cases.into_iter().enumerate() {
+        let errors = errors(&format!("keys_{i}"), inputs, &through);
+        assert_eq!(errors[0], format!("node `{node}` {expected}"));
+    }
+}
