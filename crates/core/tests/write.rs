@@ -422,3 +422,23 @@ proptest! {
         }
     }
 }
+
+/// One reads what a patch declares before the flows that use it.
+#[test]
+fn a_new_table_comes_before_the_flows() {
+    let text = "# A patch.
+[inputs]
+knob = \"unipolar\"
+
+[outputs]
+out = \"midi\"
+
+# The knob.
+[[flows]]
+from = \"knob\"
+to = \"out\"
+";
+    let tables = "[params]\ncc = 1\n\n[signals]\nsweep = \"unipolar\"\n\n";
+    let wanted = text.replace("# The knob", &format!("{tables}# The knob"));
+    assert_eq!(change(text, &wanted), wanted);
+}
