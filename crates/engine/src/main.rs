@@ -17,6 +17,7 @@ mod store;
 #[cfg(test)]
 mod test_support;
 mod tools;
+mod web;
 
 use std::env;
 use std::ffi::OsString;
@@ -41,6 +42,8 @@ usage: midiweaver check <dir>
        midiweaver reload
        midiweaver latency <send to> <receive from>
        midiweaver bench [<dir>...]
+       midiweaver web <dir> [--port <number>] [--page <folder>]
+       midiweaver web-code [--new]
        midiweaver mcp <dir>";
 
 fn main() -> ExitCode {
@@ -80,6 +83,12 @@ fn main() -> ExitCode {
             bench::bench(&dirs.iter().map(Path::new).collect::<Vec<_>>())
         }
         [command, dir] if command == "mcp" => mcp::mcp(Path::new(dir)),
+        [command, dir, options @ ..] if command == "web" => match web_options(options) {
+            Some(options) => exit(web::web(Path::new(dir), &options)),
+            None => usage(),
+        },
+        [command] if command == "web-code" => exit(web::code(false)),
+        [command, option] if command == "web-code" && option == "--new" => exit(web::code(true)),
         _ => usage(),
     }
 }
@@ -109,6 +118,21 @@ fn take_options(args: &mut Vec<OsString>) -> Option<Options> {
     }
     drop(words);
     *args = others;
+    Some(options)
+}
+
+/// `None` if they are wrong.
+fn web_options(words: &[OsString]) -> Option<web::Options> {
+    let mut options = web::Options::default();
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        let value = words.next()?;
+        match word.to_str()? {
+            "--port" => options.port = value.to_str()?.parse().ok()?,
+            "--page" => options.page = value.into(),
+            _ => return None,
+        }
+    }
     Some(options)
 }
 
@@ -220,6 +244,23 @@ mod tests {
             "run a --for -1",
             "run a --x",
         ] {
+            assert_eq!(take(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_web_page_has_options() {
+        let take = |text: &str| {
+            let words: Vec<OsString> = text.split_whitespace().map(OsString::from).collect();
+            web_options(&words)
+        };
+        assert_eq!(take(""), Some(web::Options::default()));
+        let options = web::Options {
+            port: 80,
+            page: "a".into(),
+        };
+        assert_eq!(take("--port 80 --page a"), Some(options));
+        for text in ["--port", "--port x", "--port 70000", "a", "a b", "--x 1"] {
             assert_eq!(take(text), None, "{text}");
         }
     }

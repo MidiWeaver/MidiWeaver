@@ -374,8 +374,10 @@ fn serve(client: &UnixStream, control: &Control) -> io::Result<()> {
 }
 
 /// An engine that runs.
-struct Engine {
+pub struct Engine {
     stream: BufReader<UnixStream>,
+    /// The number of its process.
+    pub process: Option<u32>,
 }
 
 impl Engine {
@@ -383,12 +385,32 @@ impl Engine {
         let stream = UnixStream::connect(file)?;
         stream.set_read_timeout(Some(PATIENCE))?;
         stream.set_write_timeout(Some(PATIENCE))?;
+        let process = file.file_stem().and_then(|name| name.to_str());
         Ok(Self {
             stream: BufReader::new(stream),
+            process: process.and_then(|name| name.parse().ok()),
         })
     }
 
-    fn ask(&mut self, request: &Value) -> Result<Value, String> {
+    /// The one that runs the configuration in `dir`.
+    pub fn find(folders: &[PathBuf], dir: &Path) -> Result<Option<Self>, String> {
+        let (mut engines, _) = running(folders);
+        let real = |dir: &Path| fs::canonicalize(dir).unwrap_or_else(|_| dir.into());
+        let dir = real(dir);
+        engines.retain_mut(|engine| {
+            let state = engine.ask(&json!({ "call": "state" }));
+            let folder = state
+                .ok()
+                .and_then(|state| Some(state["folder"].as_str()?.to_owned()));
+            folder.is_some_and(|folder| real(Path::new(&folder)) == dir)
+        });
+        match (engines.pop(), engines.is_empty()) {
+            (engine, true) => Ok(engine),
+            _ => Err("several MidiWeavers are running this folder: stop all but one".into()),
+        }
+    }
+
+    pub fn ask(&mut self, request: &Value) -> Result<Value, String> {
         let failed = |error: io::Error| format!("MidiWeaver does not answer: {error}");
         let line = format!("{request}\n");
         self.stream
@@ -419,7 +441,7 @@ impl Engine {
 }
 
 /// The folders where an engine may have its socket.
-fn folders() -> Vec<PathBuf> {
+pub fn folders() -> Vec<PathBuf> {
     let services = fs::read_dir("/run").into_iter().flatten().flatten();
     let services = services
         .filter(|entry| {
@@ -489,21 +511,8 @@ pub fn reload_folder(dir: &Path) -> Result<Option<Vec<String>>, String> {
 }
 
 fn load_folder(folders: &[PathBuf], dir: &Path) -> Result<Option<Vec<String>>, String> {
-    let (mut engines, _) = running(folders);
-    let real = |dir: &Path| fs::canonicalize(dir).unwrap_or_else(|_| dir.into());
-    let dir = real(dir);
-    engines.retain_mut(|engine| {
-        let state = engine.ask(&json!({ "call": "state" }));
-        let folder = state
-            .ok()
-            .and_then(|state| Some(state["folder"].as_str()?.to_owned()));
-        folder.is_some_and(|folder| real(Path::new(&folder)) == dir)
-    });
-    match &mut engines[..] {
-        [] => Ok(None),
-        [engine] => engine.reload().map(Some),
-        _ => Err("several MidiWeavers are running this folder: stop all but one".into()),
-    }
+    let engine = Engine::find(folders, dir)?;
+    engine.map(|mut engine| engine.reload()).transpose()
 }
 
 fn describe_all(folders: &[PathBuf]) -> Result<String, String> {
@@ -588,7 +597,7 @@ fn panic_all(folders: &[PathBuf]) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::sync::mpsc::{self, sync_channel};
 
     use midiweaver_core::router::Router;
@@ -598,14 +607,14 @@ mod tests {
     use crate::test_support::config;
 
     /// `name` must be unique, because tests run in parallel.
-    fn folder(name: &str) -> PathBuf {
+    pub fn folder(name: &str) -> PathBuf {
         let folder = env::temp_dir().join(format!("midiweaver-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         folder
     }
 
     /// Runs an example without devices. The socket is to be kept.
-    fn run(folder: &Path, example: &str) -> (Socket, Links, thread::JoinHandle<usize>) {
+    pub fn run(folder: &Path, example: &str) -> (Socket, Links, thread::JoinHandle<usize>) {
         let config = config(example);
         let router = Router::new(&config);
         let (events, received) = mpsc::channel();
