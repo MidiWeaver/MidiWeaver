@@ -114,6 +114,7 @@ Only `filter` drops by choice.
 | `range` | `out = [min, max]`, usually within 0..1, or -1..1 for a bipolar value | maps a unipolar or on/off value to a unipolar value, and a bipolar value to a bipolar one, whose centre stays 0; `min` may be larger than `max` |
 | `curve` | `in` and `out`, lists of 2 to 16 numbers, optional `as` | maps a unipolar, on/off or bipolar value through points joined by straight lines. `in` goes from 0 (-1 for a bipolar value) to 1, strictly increasing. The type is kept, unless `as` is `unipolar` or `bipolar` |
 | `abs` | none | absolute value of a unipolar or bipolar value, as a unipolar |
+| `invert` | none | 1 - value for a unipolar, the opposite of a bipolar, the other state of an on/off value, and the position counted from the last one for a selector. The type is kept |
 | `sum`, `diff`, `avg`, `mul`, `min`, `max` | `with`: an input of the patch, or a list without duplicates | calculates with the value received and these inputs, which must be unipolar, bipolar or on/off. The result is bipolar if one of them is, otherwise unipolar |
 | `to_cc` | `cc`, `channel` | unipolar, on/off or bipolar value (0 becomes 64) to Control Change |
 | `to_pitchbend` | `channel` | unipolar, on/off or bipolar value to Pitch Bend, on 14 bits, 0 being the centre for all of them |

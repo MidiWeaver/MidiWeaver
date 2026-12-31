@@ -262,6 +262,12 @@ impl Tracker {
         self.release_notes(|source| source == key, velocity, send)
     }
 
+    /// The same, for all the presses of the key.
+    pub fn release_presses(&mut self, key: Source, send: &mut dyn FnMut(PortId, &Message)) {
+        let key = Source { press: 0, ..key };
+        self.release_notes(|source| Source { press: 0, ..source } == key, 0, send);
+    }
+
     /// Releases the pedals that `pedal` still holds.
     pub fn release_pedal(&mut self, pedal: Source, send: &mut dyn FnMut(PortId, &Message)) {
         self.release_pedals(|source| source == pedal, send);

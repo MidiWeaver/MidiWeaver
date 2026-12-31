@@ -674,6 +674,9 @@ impl Patch {
             let mut types = from
                 .and_then(|from| self.source(from).ok())
                 .map_or_else(TypeSet::default, |port| port.kind.carries());
+            let mut positions = from
+                .and_then(|from| self.source(from).ok())
+                .and_then(|port| port.positions);
             for raw in &flow.through {
                 let mut raw = raw.clone();
                 let found = scope.resolve(raw.get_mut(), problems)?;
@@ -682,6 +685,7 @@ impl Patch {
                 let mut node = node::parse(raw, problems)?.1;
                 node.connect(types, |name| self.source(name)).ok()?;
                 types = node.output(types);
+                positions = node.take_positions(positions);
                 through.push(node);
             }
             Some(Instance {

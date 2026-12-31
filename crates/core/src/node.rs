@@ -113,6 +113,16 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             Signal::Bipolar(value) | Signal::Number(value) => Signal::Number(value.abs()),
             _ => signal,
         }),
+        Node::Invert { positions } => next(match signal {
+            Signal::Number(value) => Signal::Number(1.0 - value),
+            Signal::Bipolar(value) => Signal::Bipolar(-value),
+            Signal::OnOff(on) => Signal::OnOff(!on),
+            Signal::Position(position) => Signal::Position(match positions {
+                Some(positions) => (positions - 1).saturating_sub(position),
+                None => position,
+            }),
+            _ => signal,
+        }),
         Node::Combine {
             operation,
             with,
@@ -263,6 +273,15 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             signal,
             next,
         ),
+    }
+}
+
+/// Whether a button has just gone up, or the note that it plays.
+pub(crate) fn is_release(signal: &Signal<'_>) -> bool {
+    match signal {
+        Signal::OnOff(on) => !on,
+        Signal::Midi(message) => matches!(**message, Message::NoteOff { .. }),
+        _ => false,
     }
 }
 
