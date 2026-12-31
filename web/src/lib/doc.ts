@@ -73,10 +73,11 @@ export const kindOf = (input: Input): Kind =>
 
 export const hasBrokenStep = (input: Input) => isBroken(input.through ?? [], reads(input));
 
-/** Only what goes from one end to the other can be waited for. */
+/** Only a knob, read from one end to the other, can wait for the value in use. */
 export function canWait(input: Input): boolean {
   const smooth = (kind: Kind) => kind === "unipolar" || kind === "bipolar";
-  return !turns(input) && input.type !== "switch" && smooth(reads(input)) && smooth(kindOf(input));
+  const isKnob = (input.type === "cc" || input.type === "adc") && !turns(input);
+  return isKnob && smooth(reads(input)) && smooth(kindOf(input));
 }
 export const canToggle = (input: Input) => !turns(input) && kindOf(input) === "on_off";
 

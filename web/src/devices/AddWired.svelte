@@ -291,6 +291,10 @@
     background: var(--card);
   }
 
+  .find b {
+    display: block;
+  }
+
   .find button {
     margin-top: 8px;
   }
