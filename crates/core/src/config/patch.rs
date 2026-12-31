@@ -78,7 +78,7 @@ impl PortType {
             })
     }
 
-    const fn carries(self) -> TypeSet {
+    pub const fn carries(self) -> TypeSet {
         match self {
             Self::Midi => TypeSet::MIDI,
             Self::Unipolar => TypeSet::of(&[ValueType::Unipolar]),

@@ -4,9 +4,11 @@ mod controllers;
 mod fields;
 mod hardware;
 mod node;
+mod overview;
 mod params;
 mod patch;
 mod send;
+mod sent;
 mod setup;
 mod write;
 
@@ -30,10 +32,12 @@ pub use node::{
     Order, Oscillation, Outside, Selection, Setting, Shape, Slot,
 };
 pub(crate) use node::{Recall, last_position};
+pub use overview::{Overview, overview};
 use patch::{Patch, SYSTEM};
 pub use send::Send;
+pub use sent::Sent;
 pub use setup::{
-    Clock, Control, Flow, Live, Selector, Setter, Setup, TempoControl, Trigger, Variable,
+    Clock, Control, Flow, Live, Route, Selector, Setter, Setup, TempoControl, Trigger, Variable,
 };
 pub use write::{Draft, merge};
 
@@ -86,8 +90,13 @@ pub type Changes = BTreeMap<String, Option<String>>;
 /// # Errors
 /// Like [`load`].
 pub fn load_changed(dir: &Path, changes: &Changes) -> Result<Config, Vec<ConfigError>> {
+    load_all(Files { dir, changes }).0
+}
+
+/// Also gives the patches that were read, by name.
+fn load_all(files: Files) -> (Result<Config, Vec<ConfigError>>, Patches) {
     let mut report = Report::default();
-    let files = Files { dir, changes };
+    let Files { dir, changes } = files;
 
     let names = read(&files, "hardware.toml", &mut report, hardware::parse);
     let mut library = Library::new(files);
@@ -124,14 +133,15 @@ pub fn load_changed(dir: &Path, changes: &Changes) -> Result<Config, Vec<ConfigE
         }
     }
 
-    match (names.and_then(hardware::Names::complete), setup) {
+    let config = match (names.and_then(hardware::Names::complete), setup) {
         (Some(hardware), Some(setup)) if errors.is_empty() => Ok(Config {
             hardware,
             setup,
             warnings,
         }),
         _ => Err(errors),
-    }
+    };
+    (config, library.patches)
 }
 
 /// Reads and validates `hardware.toml` alone: the setup is empty.
@@ -209,11 +219,14 @@ impl Files<'_> {
     }
 }
 
+/// By name. `None` for a patch with problems.
+type Patches = BTreeMap<String, Option<Patch>>;
+
 /// The patches used by the routes, each read once.
 struct Library<'a> {
     files: Files<'a>,
-    /// `None` for a patch with problems, which are in `report`.
-    patches: BTreeMap<String, Option<Patch>>,
+    /// The problems of the patches are in `report`.
+    patches: Patches,
     report: Report,
 }
 
