@@ -47,6 +47,7 @@ const PING: Duration = Duration::from_secs(15);
 const CODE: usize = 256;
 const DRAFT: usize = 1024 * 1024;
 const COOKIE: &str = "midiweaver";
+const ON_STAGE: &str = "nothing can be changed on stage";
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Options {
@@ -215,11 +216,27 @@ impl Server {
             }),
             ("POST", "/api/apply") => self.answer(&request, &mut stream, |content| {
                 let reload = || Ok(control::reload_folder(&self.dir)?.is_some());
+                self.leave_alone()?;
                 draft::apply(&self.dir, content, reload)
             }),
             ("GET", path) => self.send_file(path, &mut stream),
             _ => respond(&mut stream, 405, "", b""),
         }
+    }
+
+    /// Fails on stage. The engine is asked, since nobody follows the switch while
+    /// no page is open.
+    fn leave_alone(&self) -> Result<(), String> {
+        let engine = Engine::find(&control::folders(), &self.dir);
+        let live = engine.ok().flatten().and_then(|mut engine| {
+            let live = engine.ask(&json!({ "call": "live" }));
+            live.ok()
+        });
+        let by_switch = live.is_some_and(|live| live["stage"].is_string());
+        if by_switch || self.watch.is_on_stage() {
+            return Err(ON_STAGE.into());
+        }
+        Ok(())
     }
 
     fn send_file(&self, path: &str, stream: &mut TcpStream) -> io::Result<()> {
@@ -348,6 +365,9 @@ impl Server {
                 rest = next;
                 socket.get_ref().set_read_timeout(Some(rest))?;
             }
+            if self.watch.is_on_stage() {
+                tries = Tries::new();
+            }
             match socket.read() {
                 Ok(Message::Text(text)) => {
                     heard = Instant::now();
@@ -382,13 +402,21 @@ impl Server {
         }
     }
 
-    /// What a page asks: to hear what comes from the devices, to try a patch, or
-    /// something of the engine.
+    /// What a page asks: to hear what comes from the devices, to go on stage or
+    /// leave it, to try a patch, or something of the engine.
     fn call(&self, text: &str, page: &mut Page, tries: &mut Tries) -> Result<(), String> {
         let request: Value = serde_json::from_str(text).map_err(|_| "this is not JSON")?;
         if request["call"] == "listen" {
             page.listen(request["controls"] == true, request["pins"] == true);
             return Ok(());
+        }
+        if request["call"] == "stage" {
+            self.watch.set_stage(request["on"] == true);
+            return Ok(());
+        }
+        // A page that stops its trial is right to.
+        if request["call"] == "try" && !request["patch"].is_null() && self.watch.is_on_stage() {
+            return Err(ON_STAGE.into());
         }
         if tries.call(&request) {
             return Ok(());

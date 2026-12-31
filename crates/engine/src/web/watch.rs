@@ -31,6 +31,9 @@ const HEARD: usize = 256;
 /// What a page receives, each time that it changes. Each is a whole message.
 #[derive(Clone, Copy)]
 enum Topic {
+    /// `stage`: whether nothing can be changed. First, so that a page never shows
+    /// anything else in the meantime.
+    Stage,
     /// `config`: what the files say, or their errors.
     Config,
     /// `engine`: whether it runs, and its devices.
@@ -43,7 +46,7 @@ enum Topic {
     Ports,
 }
 
-const TOPICS: usize = 5;
+const TOPICS: usize = 6;
 
 #[derive(Clone, Default)]
 struct Topical {
@@ -52,10 +55,20 @@ struct Topical {
     version: u64,
 }
 
+/// While someone plays on stage, nothing can be changed.
+#[derive(Default)]
+struct Stage {
+    /// Somebody has asked for it in a page.
+    asked: bool,
+    /// The switch that is on.
+    switch: Option<String>,
+}
+
 #[derive(Default)]
 struct Shared {
     topics: [Topical; TOPICS],
     pages: usize,
+    stage: Stage,
     /// How many of them listen.
     listening: Wanted,
     /// What was heard last. The first one has this number.
@@ -134,12 +147,24 @@ impl Watch {
     }
 
     fn tell(&self, topic: Topic, name: &str, content: &str) {
-        let text = format!("{{\"{name}\":{content}}}");
-        let topic = &mut self.lock().topics[topic as usize];
-        if topic.text.as_str() != text {
-            topic.text = text.into();
-            topic.version += 1;
-        }
+        self.lock().tell(topic, name, content);
+    }
+
+    pub fn is_on_stage(&self) -> bool {
+        self.lock().stage.is_on()
+    }
+
+    /// For every page, until one of them asks for the contrary.
+    pub fn set_stage(&self, on: bool) {
+        self.change_stage(|stage| stage.asked = on);
+    }
+
+    fn change_stage(&self, change: impl FnOnce(&mut Stage)) {
+        let mut shared = self.lock();
+        change(&mut shared.stage);
+        let Stage { switch, .. } = &shared.stage;
+        let stage = json!({ "on": shared.stage.is_on(), "switch": switch });
+        shared.tell(Topic::Stage, "stage", &stage.to_string());
     }
 
     fn hear(&self, heard: Vec<Value>) {
@@ -155,6 +180,23 @@ impl Watch {
 
     fn lock(&self) -> MutexGuard<'_, Shared> {
         self.0.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Stage {
+    const fn is_on(&self) -> bool {
+        self.asked || self.switch.is_some()
+    }
+}
+
+impl Shared {
+    fn tell(&mut self, topic: Topic, name: &str, content: &str) {
+        let text = format!("{{\"{name}\":{content}}}");
+        let topic = &mut self.topics[topic as usize];
+        if topic.text.as_str() != text {
+            topic.text = text.into();
+            topic.version += 1;
+        }
     }
 }
 
@@ -215,6 +257,8 @@ struct Follower<'a> {
     engine: Option<Engine>,
     /// Without a configuration, the engine has no value to give.
     has_values: bool,
+    /// The switch that locks the pages, while it is on.
+    switch: Option<String>,
     marks: Option<Marks>,
     load: Load,
     outputs: Outputs,
@@ -234,6 +278,7 @@ impl<'a> Follower<'a> {
             folders,
             engine: None,
             has_values: false,
+            switch: None,
             marks: None,
             load: Load::default(),
             outputs: Outputs::default(),
@@ -244,13 +289,14 @@ impl<'a> Follower<'a> {
     }
 
     fn follow(&mut self, tick: u32) {
-        if tick.is_multiple_of(SLOW) {
-            self.read_files();
-        }
         if tick.is_multiple_of(STATE) {
             self.read_state();
         }
         self.read_values(tick.is_multiple_of(SLOW));
+        // Once the page knows whether it is on stage.
+        if tick.is_multiple_of(SLOW) {
+            self.read_files();
+        }
         self.listen();
         if tick.is_multiple_of(SLOW) {
             let engine = self.engine.as_ref().and_then(|engine| engine.process);
@@ -284,6 +330,10 @@ impl<'a> Follower<'a> {
         self.has_values = state
             .as_ref()
             .is_some_and(|state| state["problem"].is_null());
+        if !self.has_values {
+            // Nobody could unlock the pages to see what is wrong.
+            self.switch = None;
+        }
         let engine = match &state {
             Some(state) => json!({
                 "runs": true,
@@ -307,7 +357,14 @@ impl<'a> Follower<'a> {
         let outputs = live.as_mut().map(|live| live["outputs"].take());
         if let Some(live) = live.as_mut().and_then(Value::as_object_mut) {
             live.remove("outputs");
+            // An engine that is only late says nothing: the switch has not moved.
+            self.switch = match live.remove("stage") {
+                Some(Value::String(switch)) => Some(switch),
+                _ => None,
+            };
         }
+        let switch = self.switch.clone();
+        self.watch.change_stage(|stage| stage.switch = switch);
         if measured {
             self.outputs
                 .measure(outputs.unwrap_or_default(), Instant::now());
@@ -400,9 +457,63 @@ fn marks(dir: &Path) -> Marks {
 
 #[cfg(test)]
 mod tests {
-    use crate::control::tests::{folder, run};
+    use midiweaver_core::router::Router;
+
+    use crate::control::tests::{folder, on_stage, run, run_config};
+    use crate::engine::Event;
 
     use super::*;
+
+    #[test]
+    fn the_stage_locks_every_page() {
+        let folder = folder("watch-stage");
+        let folders = [folder.clone()];
+        let config = on_stage();
+        let (socket, _, engine, play) = run_config(&folder, "stage", &config);
+        let push = Router::new(&config).input("push").unwrap();
+        play.send(Event::Initial(push, true)).unwrap();
+        let watch = Watch::start(Path::new("/x/stage"), &folders);
+        let mut page = watch.page();
+        let mut names = Vec::new();
+        let mut wait = |on: bool, switch: Value| {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(10) {
+                let mut is_there = false;
+                for text in page.news() {
+                    let news: Value = serde_json::from_str(&text).unwrap();
+                    names.extend(news.as_object().unwrap().keys().cloned());
+                    is_there |= news["stage"] == json!({ "on": on, "switch": switch });
+                }
+                if is_there {
+                    return;
+                }
+                thread::sleep(TICK);
+            }
+            panic!("never {on} by {switch}");
+        };
+        wait(true, json!("push"));
+        // A page cannot unlock what the switch locks.
+        watch.set_stage(true);
+        watch.set_stage(false);
+        assert!(watch.is_on_stage());
+        play.send(Event::Initial(push, false)).unwrap();
+        wait(false, Value::Null);
+        // With a page, the switch being off.
+        watch.set_stage(true);
+        wait(true, Value::Null);
+        watch.set_stage(false);
+        wait(false, Value::Null);
+        // An engine that is gone does not keep the pages locked.
+        play.send(Event::Initial(push, true)).unwrap();
+        wait(true, json!("push"));
+        play.send(Event::Panic).unwrap();
+        engine.join().unwrap();
+        drop(socket);
+        wait(false, Value::Null);
+        let place = |name: &str| names.iter().position(|other| other == name).unwrap();
+        assert!(place("stage") < place("config"));
+        fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn a_page_follows_the_engine() {
@@ -431,7 +542,7 @@ mod tests {
         assert_eq!(engine["scenes"], json!(["verse", "chorus"]));
         assert_eq!(
             wait("live", &Value::is_object),
-            json!({ "scene": "verse", "tempo": null, "stage": null, "values": {}, "messages": { "controller": 0, "keyboard": 0 } })
+            json!({ "scene": "verse", "tempo": null, "values": {}, "messages": { "controller": 0, "keyboard": 0 } })
         );
         // Several times, since the first ones cannot be compared with anything.
         let load = wait("load", &|load| load["outputs"]["synth"]["rate"] == 0.0);
