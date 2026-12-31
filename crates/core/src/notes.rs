@@ -2,6 +2,7 @@
 //! pitch bends and aftertouch. A note off is sent only when nothing holds the
 //! note any more. Also the last value of each controller.
 
+use crate::chains::Chains;
 use crate::midi::Message;
 use crate::router::PortId;
 
@@ -63,12 +64,14 @@ impl Spring {
 pub(crate) struct Tracker {
     /// From this one, the outputs are signals of the patches.
     signals: usize,
-    /// In the order the notes started.
-    notes: Vec<(Target, Source)>,
-    /// How many note ons each sounding note received.
-    strikes: Vec<(Target, u8)>,
+    /// In the order they started.
+    notes: Chains<(Target, Source)>,
+    /// For each output, channel and note, in this order.
+    targets: Vec<Sounding>,
     /// Pedals that are down: output, channel and what holds them.
-    sustain: Vec<(PortId, u8, Source)>,
+    sustain: Chains<(PortId, u8, Source)>,
+    /// For each output and channel, in this order, how many hold the pedal.
+    pedals: Vec<u16>,
     /// For each output, channel and [`Spring`], in this order, what moved it
     /// last. `None` when it is at 0.
     bent: Vec<Option<Source>>,
@@ -77,6 +80,15 @@ pub(crate) struct Tracker {
     controllers: Controllers,
     /// The last program sent for each output and channel, in this order.
     programs: Vec<Option<u8>>,
+}
+
+/// A note of an output.
+#[derive(Clone, Copy, Debug, Default)]
+struct Sounding {
+    /// How many hold it.
+    holders: u16,
+    /// How many note ons it received.
+    strikes: u8,
 }
 
 /// The last value sent for each output, channel and CC, in this order.
@@ -102,16 +114,42 @@ impl Controllers {
     }
 }
 
+impl Sounding {
+    /// Sends as many note offs as there were note ons: a synthesizer may have
+    /// started a voice for each. Behind a signal, one of those from `signals`, the
+    /// flows that read it do this.
+    fn silence(
+        &mut self,
+        target: Target,
+        signals: usize,
+        velocity: u8,
+        send: &mut dyn FnMut(PortId, &Message),
+    ) {
+        let strikes = std::mem::take(&mut self.strikes);
+        let is_signal = target.output.index() >= signals;
+        for _ in 0..if is_signal { strikes.min(1) } else { strikes } {
+            send(target.output, &note_off(target, velocity));
+        }
+    }
+}
+
+impl Target {
+    fn place(self) -> usize {
+        Controllers::place(self.output, self.channel, self.note)
+    }
+}
+
 impl Tracker {
     /// The signals come after the outputs.
-    pub fn new(outputs: usize, signals: usize) -> Self {
+    pub fn new(outputs: usize, signals: usize, flows: usize) -> Self {
         let (signals, outputs) = (outputs, outputs + signals);
         Self {
             signals,
             // Large enough not to grow while playing.
-            notes: Vec::with_capacity(1024),
-            strikes: Vec::with_capacity(1024),
-            sustain: Vec::with_capacity(64),
+            notes: Chains::new(flows, 1024),
+            targets: vec![Sounding::default(); outputs * Controllers::PER_OUTPUT],
+            sustain: Chains::new(flows, 64.max(flows)),
+            pedals: vec![0; outputs * 16],
             bent: vec![None; outputs * 16 * Spring::ALL.len()],
             used: vec![0; outputs],
             controllers: Controllers(vec![None; outputs * Controllers::PER_OUTPUT]),
@@ -178,13 +216,12 @@ impl Tracker {
                     },
                     source,
                 );
-                match self.strikes.iter_mut().find(|(t, _)| *t == held.0) {
-                    Some((_, count)) => *count = MAX_STRIKES.min(*count + 1),
-                    None => self.strikes.push((held.0, 1)),
-                }
+                let target = &mut self.targets[held.0.place()];
+                target.strikes = MAX_STRIKES.min(target.strikes + 1);
                 // A repeated note on from the same key counts once.
-                if !self.notes.contains(&held) {
-                    self.notes.push(held);
+                if !self.notes.of(source.flow).any(|(_, other)| *other == held) {
+                    self.notes.push(source.flow, held);
+                    target.holders += 1;
                 }
             }
             Message::NoteOff { channel, note, .. } => {
@@ -193,10 +230,16 @@ impl Tracker {
                     channel,
                     note,
                 };
-                if let Some(i) = self.notes.iter().position(|n| *n == (target, source)) {
-                    self.notes.remove(i);
+                let mut own = self.notes.of(source.flow);
+                let found = own.find(|(_, held)| **held == (target, source));
+                let found = found.map(|(id, _)| id);
+                drop(own);
+                let holders = &mut self.targets[target.place()].holders;
+                if let Some(id) = found {
+                    self.notes.remove(id);
+                    *holders -= 1;
                 }
-                return !self.notes.iter().any(|(held, _)| *held == target);
+                return *holders == 0;
             }
             Message::ControlChange {
                 channel,
@@ -204,9 +247,15 @@ impl Tracker {
                 value,
             } => {
                 let pedal = (output, channel, source);
-                self.sustain.retain(|held| *held != pedal);
+                let holders = &mut self.pedals[output.index() * 16 + usize::from(channel - 1)];
+                self.sustain.remove_all(
+                    Some(source.flow),
+                    |held| *held == pedal,
+                    |_| *holders -= 1,
+                );
                 if value >= 64 {
-                    self.sustain.push(pedal);
+                    self.sustain.push(source.flow, pedal);
+                    *holders += 1;
                 }
             }
             _ => {}
@@ -214,25 +263,31 @@ impl Tracker {
         true
     }
 
-    /// Whether a matching key holds a note.
-    pub fn holds_note(&self, matches: impl Fn(Source) -> bool) -> bool {
-        self.notes.iter().any(|(_, source)| matches(*source))
+    /// The keys that hold notes.
+    pub fn keys(&self) -> impl Iterator<Item = Source> {
+        self.notes.iter().map(|(_, source)| *source)
     }
 
-    /// Whether a matching pedal is down.
-    pub fn holds_pedal(&self, matches: impl Fn(Source) -> bool) -> bool {
-        self.sustain.iter().any(|(_, _, source)| matches(*source))
+    /// The controls that hold pedals.
+    pub fn pedals(&self) -> impl Iterator<Item = Source> {
+        self.sustain.iter().map(|(.., source)| *source)
+    }
+
+    /// Whether this control holds a pedal.
+    pub fn holds_pedal(&self, control: Source) -> bool {
+        let mut own = self.sustain.of(control.flow);
+        own.any(|(_, (.., source))| *source == control)
     }
 
     /// Whether this control holds a pedal, a pitch bend or an aftertouch.
     pub fn holds(&self, control: Source) -> bool {
-        self.holds_pedal(|held| held == control) || self.bent.contains(&Some(control))
+        self.holds_pedal(control) || self.bent.contains(&Some(control))
     }
 
     /// Releases what `input` holds and nothing else holds.
     pub fn release(&mut self, input: PortId, send: &mut dyn FnMut(PortId, &Message)) {
-        self.release_notes(|source| source.input == input, 0, send);
-        self.release_pedals(|source| source.input == input, send);
+        self.release_notes(None, |source| source.input == input, 0, send);
+        self.release_pedals(None, |source| source.input == input, send);
         self.straighten(|_, source| source.input == input, send);
     }
 
@@ -270,88 +325,80 @@ impl Tracker {
         velocity: u8,
         send: &mut dyn FnMut(PortId, &Message),
     ) -> bool {
-        self.release_notes(|source| source == key, velocity, send)
+        self.release_notes(Some(key.flow), |source| source == key, velocity, send)
     }
 
     /// The same, for all the presses of the key.
     pub fn release_presses(&mut self, key: Source, send: &mut dyn FnMut(PortId, &Message)) {
         let key = Source { press: 0, ..key };
-        self.release_notes(|source| Source { press: 0, ..source } == key, 0, send);
+        let matches = |source| Source { press: 0, ..source } == key;
+        self.release_notes(Some(key.flow), matches, 0, send);
     }
 
     /// Releases the pedals that `pedal` still holds.
     pub fn release_pedal(&mut self, pedal: Source, send: &mut dyn FnMut(PortId, &Message)) {
-        self.release_pedals(|source| source == pedal, send);
+        self.release_pedals(Some(pedal.flow), |source| source == pedal, send);
     }
 
-    /// `false` if no note matches.
+    /// Looks only at the notes of `flow`, if there is one. `false` if no note
+    /// matches.
     fn release_notes(
         &mut self,
+        flow: Option<usize>,
         matches: impl Fn(Source) -> bool,
         velocity: u8,
         send: &mut dyn FnMut(PortId, &Message),
     ) -> bool {
         let mut found = false;
-        let mut i = 0;
-        while i < self.notes.len() {
-            let (target, source) = self.notes[i];
-            if !matches(source) {
-                i += 1;
-                continue;
-            }
-            found = true;
-            self.notes.remove(i);
-            if !self.notes.iter().any(|(held, _)| *held == target) {
-                self.silence(target, velocity, send);
-            }
-        }
+        let (targets, signals) = (&mut self.targets, self.signals);
+        self.notes.remove_all(
+            flow,
+            |(_, source)| matches(*source),
+            |(target, _)| {
+                found = true;
+                let sounding = &mut targets[target.place()];
+                sounding.holders -= 1;
+                if sounding.holders == 0 {
+                    sounding.silence(target, signals, velocity, send);
+                }
+            },
+        );
         found
-    }
-
-    /// Sends as many note offs as there were note ons: a synthesizer may have
-    /// started a voice for each. Behind a signal, the flows that read it do this.
-    fn silence(&mut self, target: Target, velocity: u8, send: &mut dyn FnMut(PortId, &Message)) {
-        if let Some(i) = self.strikes.iter().position(|(t, _)| *t == target) {
-            let strikes = self.strikes.swap_remove(i).1;
-            let is_signal = target.output.index() >= self.signals;
-            for _ in 0..if is_signal { 1 } else { strikes } {
-                send(target.output, &note_off(target, velocity));
-            }
-        }
     }
 
     fn release_pedals(
         &mut self,
+        flow: Option<usize>,
         matches: impl Fn(Source) -> bool,
         send: &mut dyn FnMut(PortId, &Message),
     ) {
-        let mut i = 0;
-        while i < self.sustain.len() {
-            let (output, channel, source) = self.sustain[i];
-            if !matches(source) {
-                i += 1;
-                continue;
-            }
-            self.sustain.remove(i);
-            let still_held = self
-                .sustain
-                .iter()
-                .any(|&(o, c, _)| (o, c) == (output, channel));
-            if !still_held {
-                let message = control_change(channel, SUSTAIN);
-                self.controllers.set(output, &message);
-                send(output, &message);
-            }
-        }
+        let (pedals, controllers) = (&mut self.pedals, &mut self.controllers);
+        self.sustain.remove_all(
+            flow,
+            |(.., source)| matches(*source),
+            |(output, channel, _)| {
+                let holders = &mut pedals[output.index() * 16 + usize::from(channel - 1)];
+                *holders -= 1;
+                if *holders == 0 {
+                    let message = control_change(channel, SUSTAIN);
+                    controllers.set(output, &message);
+                    send(output, &message);
+                }
+            },
+        );
     }
 
     /// Releases every note, then resets every channel that was used.
     pub fn panic(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
-        while let Some((target, _)) = self.notes.first().copied() {
-            self.notes.retain(|(held, _)| *held != target);
-            self.silence(target, 0, send);
+        for (target, _) in self.notes.iter() {
+            let sounding = &mut self.targets[target.place()];
+            if std::mem::take(&mut sounding.holders) > 0 {
+                sounding.silence(*target, self.signals, 0, send);
+            }
         }
+        self.notes.clear();
         self.sustain.clear();
+        self.pedals.fill(0);
         self.straighten(|_, _| true, send);
 
         for (output, used) in self.used.iter().enumerate() {

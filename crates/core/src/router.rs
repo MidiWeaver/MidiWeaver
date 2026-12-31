@@ -704,7 +704,6 @@ impl Router {
                 scene: config.setup.start,
                 silent: false,
                 triggers,
-                list,
                 // Each may change once for an event, and the variables again when
                 // a motion stops in the middle.
                 changed: Vec::with_capacity(groups.len() + 2 * setters.len() + 1),
@@ -726,7 +725,7 @@ impl Router {
                 },
                 settings,
                 outputs: outputs.len(),
-                tracker: Tracker::new(outputs.len(), relays.len()),
+                tracker: Tracker::new(outputs.len(), relays.len(), list.len()),
                 passing: Vec::with_capacity(if relays.is_empty() { 0 } else { PASSING }),
                 relays: relays
                     .into_iter()
@@ -735,8 +734,9 @@ impl Router {
                         muted: false,
                     })
                     .collect(),
-                agenda: Agenda::new(),
+                agenda: Agenda::new(list.len()),
                 notes: Vec::with_capacity(if arpeggiators.is_empty() { 0 } else { NOTES }),
+                list,
                 arpeggiators,
                 motions,
                 setter_motions,
@@ -2466,11 +2466,13 @@ impl Flows {
                 || changed.iter().any(|(id, _)| *id == source.input);
             is_from && !active(self.list[source.flow].scene)
         };
-        let key_elsewhere = tracker.holds_note(elsewhere)
-            || agenda.holds_key(elsewhere)
-            || arpeggiators.iter().any(|a| a.holds_key(elsewhere))
-            || motions.iter().any(|e| e.holds_key(elsewhere));
-        let pedal_elsewhere = tracker.holds_pedal(elsewhere);
+        let key_elsewhere = (tracker.keys())
+            .chain(agenda.keys())
+            .chain(arpeggiators.iter().flat_map(Arpeggiator::keys))
+            .chain(motions.iter().flat_map(Motion::keys))
+            .any(elsewhere);
+        let pedal_elsewhere = tracker.pedals().any(elsewhere);
+        let given = event.map(|(input, _, event)| (input, event));
         for (index, flow) in self.list.iter_mut().enumerate() {
             let active = active(flow.scene);
             let shared = Shared {
@@ -2479,7 +2481,6 @@ impl Flows {
                 waiting,
                 first,
             };
-            let given = event.map(|(input, _, event)| (input, event));
             let mut moved = false;
             flow.changed = 0;
             for (id, event) in given.iter().chain(changed) {
@@ -3178,7 +3179,7 @@ impl Exit<'_> {
                 Message::NoteOff { .. } => self.key_elsewhere,
                 _ if is_pedal_up(message) => {
                     let tracker = &self.shared.tracker;
-                    self.pedal_elsewhere && !tracker.holds_pedal(|held| held == source)
+                    self.pedal_elsewhere && !tracker.holds_pedal(source)
                 }
                 _ => false,
             }
