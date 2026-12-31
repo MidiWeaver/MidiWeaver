@@ -1,0 +1,16 @@
+[package]
+name = "midiweaver-checks"
+description = "Checks of MidiWeaver that need `unsafe` code. Never a part of the program"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+midiweaver-core.workspace = true
+
+# `unsafe` is allowed here, unlike in the other crates.
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
