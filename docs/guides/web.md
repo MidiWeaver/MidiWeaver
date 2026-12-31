@@ -73,6 +73,14 @@ The first page lists the patches of the folder. Each line of a patch is one of i
 
 **Try it here**, at the bottom, plays the patch alone, as it is in the draft: press the keys, move the knobs, and read what goes through each line. Nothing is sent to the devices, and what plays goes on.
 
+**Listen**, beside it, makes the trial heard, on the computer or the phone that shows the page: put on headphones.
+
+- *Before* is what you play, *After* is what the patch makes of it. *One in each ear* plays both at once, before on the left and after on the right.
+- The sound comes from a small synthesizer in the page. It follows the volume (CC 7 and 11), the pan (10), the modulation (1), the sustain pedal (64), the filter (74) and its resonance (71), the pitch bend and the aftertouch. Channel 10 plays drums, and a program only changes the kind of sound. Your devices sound different.
+- A patch that receives no note, such as one that turns a knob into a CC, is heard on a note that is held: *Hold a note* stops it.
+
+It is made to check a patch, not to play: the network adds a small delay, the same for both ears. With *One in each ear*, a pan is not heard. If there is no sound, look at the volume of the computer, and at the silent mode of the phone.
+
 To use a new patch, press *Add a patch* in *Setup*. A few settings can only be changed in the file, such as a [bank](../nodes/to_program.md#banks) that another control chooses: the page shows them, and keeps them.
 
 ## Devices: add a knob, a pedal, a synthesizer
