@@ -1021,18 +1021,14 @@ impl Flow {
         let Some(signal) = self.origin.signal(event) else {
             return;
         };
-        let released = match &signal {
-            Signal::Midi(message) => matches!(**message, Message::NoteOff { .. }),
-            Signal::OnOff(on) => !on,
-            _ => false,
-        };
-        if released {
-            motion.release(source);
-        } else if active {
-            pass(&self.through, signal, &mut |signal| {
-                motion.take(source, &signal);
-            });
-        }
+        let (before, after) = self.through.split_at(self.remade());
+        pass(before, signal, &mut |signal| {
+            if node::is_release(&signal) {
+                motion.release(source);
+            } else if active {
+                pass(after, signal, &mut |signal| motion.take(source, &signal));
+            }
+        });
     }
 
     /// Updates the settings that follow `input`. Nothing is sent.
@@ -1073,6 +1069,17 @@ impl Flow {
             self.update_ends();
         }
         change
+    }
+
+    /// How many of its first nodes decide what is a press and what is a release:
+    /// up to the last one that does, or to what interrupts the way.
+    fn remade(&self) -> usize {
+        let interrupts = |node: &Node| {
+            matches!(node, Node::Delay { .. } | Node::Arpeggiator(_)) || Motion::id(node).is_some()
+        };
+        let nodes = self.through.iter().take_while(|node| !interrupts(node));
+        let last = nodes.enumerate().filter(|(_, node)| node.remakes_presses());
+        last.last().map_or(0, |(i, _)| i + 1)
     }
 
     /// Keeps what a flow that combines several inputs receives on its own.
@@ -1156,6 +1163,7 @@ impl Flow {
             pedal_up: false,
             at_rest: None,
             motion: None,
+            remakes: self.through.iter().any(Node::remakes_presses),
             shared,
         };
         (&self.through, exit)
@@ -1185,7 +1193,9 @@ impl Flow {
         match place {
             Some(place) if active => {
                 calculate(&through[..place.node], first, &mut |signal| {
-                    agenda.hold(place, signal.into_owned());
+                    if !node::is_release(&signal) || !agenda.release(place, 0) {
+                        agenda.hold(place, signal.into_owned());
+                    }
                 });
             }
             _ => {
@@ -1199,68 +1209,24 @@ impl Flow {
     /// position that gives this value, or the nearest one.
     fn align(&mut self, tracker: &Tracker) {
         let (to, through) = (self.to, &self.through);
-        if let Some(positions) = self.origin.positions {
-            let mut known = None;
-            let current = Signal::Position(self.origin.state.unwrap_or(0));
-            run(through, current, &mut |message| {
-                if let Message::ProgramChange { channel, .. } = *message {
-                    known = tracker.program(to, channel);
-                }
-            });
-            if let Some(known) = known {
-                self.origin.state = Some(known.min(positions - 1));
-            }
-            return;
-        }
-        let bipolar = self.origin.is_bipolar();
-        let Some(encoder) = &mut self.origin.encoder else {
-            return;
-        };
-        let cc = |position| {
+        self.origin.seek(|signal| {
             let mut found = None;
-            run(
-                through,
-                Signal::numeric(position, bipolar),
-                &mut |message| {
-                    if let Message::ControlChange {
+            run(through, signal, &mut |message| {
+                let (value, target) = match *message {
+                    Message::ControlChange {
                         channel,
                         number,
                         value,
-                    } = *message
-                    {
-                        found = Some((channel, number, value));
+                    } => (value, tracker.controller(to, channel, number)),
+                    Message::ProgramChange { channel, number } => {
+                        (number, tracker.program(to, channel))
                     }
-                },
-            );
+                    _ => return,
+                };
+                found = target.map(|target| value.abs_diff(target).into());
+            });
             found
-        };
-        let start = encoder.value;
-        let Some((channel, number, value)) = cc(start) else {
-            return;
-        };
-        let Some(target) = tracker.controller(to, channel, number) else {
-            return;
-        };
-        let mut nearest = (value.abs_diff(target), 0.0);
-        if nearest.0 == 0 {
-            return;
-        }
-        for position in 0..=127 {
-            let position = if bipolar {
-                node::bipolar_from_midi(position)
-            } else {
-                node::from_midi(position)
-            };
-            let Some((.., value)) = cc(position) else {
-                continue;
-            };
-            // Several positions may give the same value.
-            let distance = (value.abs_diff(target), (position - start).abs());
-            if distance < nearest {
-                nearest = distance;
-                encoder.value = position;
-            }
-        }
+        });
     }
 
     /// Makes an encoder start from the value of the variable that it sets, as
@@ -1270,49 +1236,30 @@ impl Flow {
         if self.through.iter().any(Node::is_combined) || !variable.known {
             return;
         }
-        let target = variable.value;
-        if let Value::Position(position) = target {
-            if self.origin.encoder.is_some() {
-                self.origin.state = Some(position);
-            }
-            return;
-        }
-        let bipolar = self.origin.is_bipolar();
-        let Some(encoder) = &mut self.origin.encoder else {
-            return;
-        };
-        let distance = |position| {
-            let mut found = f64::INFINITY;
-            let signal = Signal::numeric(position, bipolar);
-            pass(&self.through, signal, &mut |signal| {
-                found = match (target, variable.read(&signal)) {
-                    (Value::Number(target), Value::Number(value))
-                    | (Value::Bipolar(target), Value::Bipolar(value)) => (value - target).abs(),
-                    (Value::Duration(target), Value::Duration(value)) => {
-                        value.at(beat).abs_diff(target.at(beat)).as_secs_f64()
-                    }
-                    _ => f64::INFINITY,
-                };
+        let through = &self.through;
+        self.origin.seek(|signal| {
+            let mut found = None;
+            pass(through, signal, &mut |signal| {
+                found = distance(variable.read(&signal), variable.value, beat);
             });
             found
-        };
-        let start = encoder.value;
-        let mut nearest = (distance(start), 0.0);
-        if nearest.0 < SAME {
+        });
+    }
+
+    /// Makes a toggle start from the state that gives the value of the variable.
+    fn align_toggle(&mut self, variable: &Variable) {
+        let (Some(state), Value::OnOff(_)) = (&mut self.origin.toggle, variable.value) else {
             return;
-        }
-        for position in 0..=127 {
-            let position = if bipolar {
-                node::bipolar_from_midi(position)
-            } else {
-                node::from_midi(position)
-            };
-            // Several positions may give the same value.
-            let candidate = (distance(position), (position - start).abs());
-            if candidate < nearest {
-                nearest = candidate;
-                encoder.value = position;
-            }
+        };
+        let gives = |on: bool| {
+            let mut value = None;
+            pass(&self.through, Signal::OnOff(on), &mut |signal| {
+                value = Some(variable.read(&signal));
+            });
+            value == Some(variable.value)
+        };
+        if !gives(*state) && gives(!*state) {
+            *state = !*state;
         }
     }
 
@@ -1469,6 +1416,50 @@ impl Origin {
             encoder.value = value;
             if self.positions.is_some() {
                 self.state = Some(value as u8);
+            }
+        }
+    }
+
+    /// Moves an encoder to the position whose result is the nearest to what is
+    /// wanted, or leaves it where it is if there is none better. `distance` says
+    /// how far that of a position is, if it can tell. Several positions may be as
+    /// good: the encoder takes the nearest one.
+    fn seek(&mut self, distance: impl Fn(Signal<'static>) -> Option<f64>) {
+        let Some(encoder) = &mut self.encoder else {
+            return;
+        };
+        let start = match self.positions {
+            Some(_) => self.state.unwrap_or(0).into(),
+            None => encoder.value,
+        };
+        let bipolar = encoder.bipolar;
+        let result = |position: f64| {
+            distance(if self.positions.is_some() {
+                Signal::Position(position as u8)
+            } else {
+                Signal::numeric(position, bipolar)
+            })
+        };
+        let mut nearest = (result(start).unwrap_or(f64::INFINITY), 0.0);
+        if nearest.0 < SAME {
+            return;
+        }
+        for place in 0..self.positions.unwrap_or(128) {
+            let position = match self.positions {
+                Some(_) => place.into(),
+                None if bipolar => node::bipolar_from_midi(place),
+                None => node::from_midi(place),
+            };
+            let Some(distance) = result(position) else {
+                continue;
+            };
+            let candidate = (distance, (position - start).abs());
+            if candidate < nearest {
+                nearest = candidate;
+                match self.positions {
+                    Some(_) => self.state = Some(place),
+                    None => encoder.value = position,
+                }
             }
         }
     }
@@ -1730,9 +1721,7 @@ impl Flows {
                 setter.align_setter(variable, self.tempo.beat);
             }
             // The same for a toggle: the variable may have changed since.
-            if let (Some(state), Value::OnOff(on)) = (&mut setter.origin.toggle, variable.value) {
-                *state = on;
-            }
+            setter.align_toggle(variable);
             let mut change = Change::Nothing;
             for (id, event) in changed {
                 change = change.max(setter.follow(*id, *event, active));
@@ -2203,6 +2192,12 @@ impl Flows {
             let Some(signal) = flow.origin.signal(event) else {
                 continue;
             };
+            let start = flow.remade();
+            let mut remade = None;
+            pass(&flow.through[..start], signal, &mut |signal| {
+                remade = Some(signal);
+            });
+            let Some(signal) = remade else { continue };
             let source = Source {
                 input,
                 flow: index,
@@ -2247,7 +2242,7 @@ impl Flows {
             // values that give the same one again are not sent.
             let fine = match event {
                 // It has just changed, and may give several messages.
-                _ if flow.origin.positions.is_some() => None,
+                _ if matches!(signal, Signal::Position(_) | Signal::OnOff(_)) => None,
                 Event::Raw { raw, deadband } => Some((raw, deadband)),
                 Event::Midi(Message::PitchBend { .. }) if flow.origin.control.is_some() => {
                     Some((0, 0))
@@ -2266,7 +2261,7 @@ impl Flows {
             exit.motion = motion;
             exit.key_elsewhere = key_elsewhere;
             exit.pedal_elsewhere = pedal_elsewhere;
-            exit.run((through, 0), signal, arpeggiator, place, agenda, send);
+            exit.run((through, start), signal, arpeggiator, place, agenda, send);
             if let Some(key) = pressed {
                 flow.exchange(key);
             }
@@ -2602,6 +2597,9 @@ struct Exit<'a> {
     at_rest: Option<(Spring, i16)>,
     /// What comes out goes to it instead.
     motion: Option<&'a mut Motion>,
+    /// A node turns presses into releases, or makes one of either: what the
+    /// control does is not enough to know which notes to release.
+    remakes: bool,
     shared: Shared<'a>,
 }
 
@@ -2617,14 +2615,16 @@ impl Exit<'_> {
         agenda: &mut Agenda,
         send: &mut dyn FnMut(PortId, &Message),
     ) {
-        let holder = (self.mode == Mode::Send).then_some(self.source);
+        let (source, holds) = (self.source, self.mode == Mode::Send);
         match &signal {
             Signal::Midi(message) => {
                 self.pedal_up = is_pedal_up(message);
                 // The pitch bend or aftertouch that is back to 0.
                 self.at_rest = Spring::of(message);
             }
-            Signal::OnOff(closed) => self.pedal_up = !closed,
+            Signal::OnOff(closed) if !through[start..].iter().any(Node::remakes_presses) => {
+                self.pedal_up = !closed;
+            }
             _ => {}
         }
         let Some(place) = delay.filter(|_| self.mode != Mode::Follow) else {
@@ -2632,7 +2632,7 @@ impl Exit<'_> {
                 through,
                 start..through.len(),
                 signal,
-                (arpeggiator, holder),
+                (arpeggiator, source, holds),
                 &mut |signal| {
                     self.give(&signal, send);
                 },
@@ -2644,7 +2644,7 @@ impl Exit<'_> {
             through,
             start..place.node,
             signal,
-            (arpeggiator, holder),
+            (arpeggiator, source, holds),
             &mut |signal| {
                 match &signal {
                     // The clock cannot wait: another flow may bring it at once.
@@ -2678,6 +2678,11 @@ impl Exit<'_> {
             return;
         };
         let message = &**message;
+        // The settings may have changed since its notes began.
+        if self.remakes && node::is_release(signal) {
+            let source = self.source;
+            return self.shared.tracker.release_presses(source, send);
+        }
         if self.mode != Mode::Leave && self.is_repeated(message) {
             return;
         }
@@ -2904,12 +2909,12 @@ fn pass<'a>(through: &[Node], signal: Signal<'a>, give: &mut dyn FnMut(Signal<'a
 }
 
 /// Runs these nodes. The notes that reach the arpeggiator go no further: it
-/// takes them, unless `holder` is `None`.
+/// takes them for `source`, or only their releases unless it `holds`.
 fn pass_others<'a>(
     through: &[Node],
     nodes: Range<usize>,
     signal: Signal<'a>,
-    (arpeggiator, holder): (Option<&mut Arpeggiator>, Option<Source>),
+    (arpeggiator, source, holds): (Option<&mut Arpeggiator>, Source, bool),
     give: &mut dyn FnMut(Signal<'a>),
 ) {
     let Some(arpeggiator) = arpeggiator.filter(|a| nodes.contains(&a.node)) else {
@@ -2923,8 +2928,12 @@ fn pass_others<'a>(
             Signal::Midi(message)
                 if matches!(**message, Message::NoteOn { .. } | Message::NoteOff { .. }) =>
             {
-                if let Some(source) = holder {
-                    arpeggiator.take(source, message);
+                match **message {
+                    Message::NoteOff { .. } => {
+                        arpeggiator.release(source);
+                    }
+                    _ if holds => arpeggiator.take(source, message),
+                    _ => {}
                 }
             }
             _ => pass(&through[node + 1..nodes.end], signal, give),
@@ -2942,6 +2951,20 @@ fn converted(signal: &Signal<'_>, last: Value) -> Value {
         (Value::Number(_), signal) => signal.number().map_or(last, Value::Number),
         _ => last,
     }
+}
+
+/// How far apart two values of the same type are, when a beat lasts `beat`.
+fn distance(value: Value, target: Value, beat: Duration) -> Option<f64> {
+    Some(match (value, target) {
+        (Value::Number(value), Value::Number(target))
+        | (Value::Bipolar(value), Value::Bipolar(target)) => (value - target).abs(),
+        (Value::Position(value), Value::Position(target)) => value.abs_diff(target).into(),
+        (Value::OnOff(value), Value::OnOff(target)) => f64::from(value != target),
+        (Value::Duration(value), Value::Duration(target)) => {
+            value.at(beat).abs_diff(target.at(beat)).as_secs_f64()
+        }
+        _ => return None,
+    })
 }
 
 /// The value within the limits of its type.

@@ -11,6 +11,7 @@ use super::patch::{Port, PortType};
 use crate::value::{Time, TypeSet, ValueType};
 
 const BIPOLAR: TypeSet = TypeSet::of(&[ValueType::Bipolar]);
+const SELECTOR: TypeSet = TypeSet::of(&[ValueType::Selector]);
 
 /// What the nodes that calculate take. A switch is read as 0 or 1.
 const NUMERIC: TypeSet = TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar, ValueType::Bipolar]);
@@ -337,6 +338,11 @@ pub enum Node {
     },
     /// Makes a negative value positive.
     Abs,
+    /// Turns a control the other way round.
+    Invert {
+        /// How many positions the selector received has.
+        positions: Option<u8>,
+    },
     /// Calculates with the value received and other inputs.
     Combine {
         operation: Operation,
@@ -753,15 +759,14 @@ impl Node {
             Self::ToAftertouch { .. } | Self::ToDuration { .. } => {
                 TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar])
             }
-            Self::ToProgram { .. } => TypeSet::of(&[ValueType::Selector]),
+            Self::ToProgram { .. } => SELECTOR,
             Self::ToNote { .. } => TypeSet::of(&[ValueType::OnOff]),
+            Self::Invert { .. } => NUMERIC.union(SELECTOR),
             Self::Chord { .. } | Self::Velocity { .. } | Self::Arpeggiator(_) => {
                 TypeSet::of(&[ValueType::Note])
             }
             Self::Envelope(_) | Self::Lfo(_) => TypeSet::of(&[ValueType::Note, ValueType::OnOff]),
-            Self::Delay { .. } => NUMERIC
-                .union(TypeSet::MIDI)
-                .union(TypeSet::of(&[ValueType::Selector])),
+            Self::Delay { .. } => NUMERIC.union(TypeSet::MIDI).union(SELECTOR),
         }
     }
 
@@ -802,6 +807,7 @@ impl Node {
             | Self::Arpeggiator(_)
             | Self::Envelope(_)
             | Self::Lfo(_)
+            | Self::Invert { .. }
             | Self::Delay { .. } => accepted,
             Self::ToDuration { .. } => TypeSet::of(&[ValueType::Duration]),
             Self::Abs
@@ -836,7 +842,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 26] = [
+const NODES: [(&str, Read); 27] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -869,6 +875,7 @@ const NODES: [(&str, Read); 26] = [
     }),
     ("curve", |fields, _| curve(fields)),
     ("abs", |_, _| Some(Node::Abs)),
+    ("invert", |_, _| Some(Node::Invert { positions: None })),
     ("sum", |fields, _| combine(fields, Operation::Sum)),
     ("diff", |fields, _| combine(fields, Operation::Diff)),
     ("avg", |fields, _| combine(fields, Operation::Avg)),
@@ -922,6 +929,20 @@ impl Node {
     /// Whether it runs again when one of its other inputs moves.
     pub(crate) fn is_combined(&self) -> bool {
         self.with().next().is_some()
+    }
+
+    /// Whether it can turn a press into a release, or make one of either.
+    pub(crate) const fn remakes_presses(&self) -> bool {
+        matches!(self, Self::Invert { .. })
+    }
+
+    /// Takes the number of positions of the selector it receives, if this is
+    /// one. Returns that of its result.
+    pub(crate) const fn take_positions(&mut self, received: Option<u8>) -> Option<u8> {
+        if let Self::Invert { positions } = self {
+            *positions = received;
+        }
+        received
     }
 
     /// What each position of its other input gives, if that is a selector.
