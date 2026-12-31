@@ -69,18 +69,50 @@ export interface Hardware {
 export interface Output {
   type: string;
   device?: string;
+  usb_id?: string;
+  usb_serial?: string;
+  usb_path?: string;
+  /** Of a DIN socket. */
+  port?: string;
   icon?: string;
 }
+
+export type Reads = "unipolar" | "bipolar" | "on_off" | "selector";
 
 export interface Input extends Output {
   source?: string;
   channel?: number;
   cc?: number;
   note?: number;
+  as?: Reads;
+  through?: NodeFile[];
+  pickup?: boolean;
+  toggle?: boolean;
+  exclusive?: boolean;
+  release?: "keep" | "zero";
+  right?: number;
+  left?: number;
+  steps?: number;
+  clicks_per_pulse?: number;
   chip?: string;
+  bus?: string;
+  address?: number;
+  interrupt?: string;
   pin?: string;
   pins?: string[];
-  exclusive?: boolean;
+  deadband?: number;
+  debounce_ms?: number;
+}
+
+/** A node that changes what a control gives. */
+export interface NodeFile {
+  node: string;
+  in?: (number | boolean)[];
+  out?: (number | boolean)[];
+  at?: number[];
+  as?: "unipolar" | "bipolar";
+  margin?: number;
+  with?: number | number[];
 }
 
 export type Names = string | string[];
@@ -110,7 +142,7 @@ export interface Setup {
   selectors?: Record<string, Record<string, number>>;
   controls?: { scene?: Record<string, string> | { from: string; scenes: string[] } };
   clock?: {
-    tempo: string | { from: string };
+    tempo: string | { from: string; default?: string };
     from?: string;
     to?: Names;
     play?: string;
@@ -166,3 +198,46 @@ export interface Load {
 
 export const list = (names: Names | undefined): string[] =>
   names === undefined ? [] : typeof names === "string" ? [names] : names;
+
+/** What is plugged in. */
+export interface Ports {
+  midi: Port[];
+  /** Where a DIN socket can be wired. */
+  serial: string[];
+  /** Why there is no MIDI. */
+  problem: string | null;
+}
+
+export interface Port {
+  name: string;
+  usb: { id: string; serial: string | null; path: string } | null;
+  sends: boolean;
+  receives: boolean;
+}
+
+/** Something that comes from a device, or from what is wired to the Pi. */
+export interface Heard {
+  /** That of a control in `hardware.toml`, or `pin` for a contact that nothing
+   * uses yet. */
+  type?: string;
+  channel?: number;
+  cc?: number;
+  note?: number;
+  value?: number | boolean;
+  /** Its MIDI port. */
+  port?: string;
+  /** For what only the engine can read, its name there. */
+  input?: string;
+  pin?: number;
+  /** Why the pins cannot be read. */
+  problem?: string;
+}
+
+/** What the server says of a draft. */
+export interface Checked {
+  /** The files that someone else has changed. */
+  outdated: string[];
+  config: Config | { errors: Problem[] };
+  /** The new text of the files. */
+  texts: Record<string, string | null>;
+}
