@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  # The other branches are checked by their pull request, then by the merge queue.
   push:
+    branches: [main]
   pull_request:
   merge_group:
 
