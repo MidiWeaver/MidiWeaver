@@ -5,6 +5,7 @@
 //! [`Router::poll`] moves it forward, and events happen at the last one given.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::time::Duration;
 
@@ -342,6 +343,9 @@ struct Origin {
     /// For a control that changes its state at each press: this state. Like the
     /// position of an encoder, it belongs to what the control changes.
     toggle: Option<bool>,
+    /// For all the messages of a device: the exclusive controls, with their
+    /// channel, whose messages are left out.
+    left_out: Vec<(u8, ControlMessage)>,
 }
 
 /// An encoder has no position of its own: this one belongs to what it moves.
@@ -386,6 +390,21 @@ enum Event<'a> {
     Set(Value),
 }
 
+/// The messages of `device` that only their control receives.
+fn exclusive_controls(inputs: &BTreeMap<String, Input>, device: &str) -> Vec<(u8, ControlMessage)> {
+    let controls = inputs.values().filter_map(|input| match input {
+        Input::Control {
+            source,
+            channel,
+            message,
+            exclusive: true,
+            ..
+        } if source == device => Some((*channel, *message)),
+        _ => None,
+    });
+    controls.collect()
+}
+
 impl Router {
     #[must_use]
     pub fn new(config: &Config) -> Self {
@@ -423,6 +442,7 @@ impl Router {
                     raw: None,
                     encoder: None,
                     toggle: None,
+                    left_out: Vec::new(),
                 });
             }
             let mut encoder = None;
@@ -459,6 +479,11 @@ impl Router {
                 }
                 _ => (name, None),
             };
+            let left_out = if control.is_none() {
+                exclusive_controls(&config.hardware.inputs, name)
+            } else {
+                Vec::new()
+            };
             Some(Origin {
                 device: input_id(device)?,
                 control,
@@ -467,6 +492,7 @@ impl Router {
                 raw: None,
                 encoder,
                 toggle,
+                left_out,
             })
         };
 
@@ -1405,7 +1431,16 @@ impl Origin {
             raw: None,
             encoder: None,
             toggle: None,
+            left_out: Vec::new(),
         }
+    }
+
+    /// Whether this message belongs to an exclusive control.
+    fn leaves_out(&self, message: &Message) -> bool {
+        let mut controls = self.left_out.iter();
+        controls.any(|(channel, control)| {
+            message.channel() == Some(*channel) && control.includes(message)
+        })
     }
 
     /// What this input alone holds down. The same as for its own messages.
@@ -1492,7 +1527,9 @@ impl Origin {
     /// What an event of the device gives, if anything.
     fn signal<'a>(&mut self, event: Event<'a>) -> Option<Signal<'a>> {
         match (event, self.control) {
-            (Event::Midi(message), None) => Some(Signal::Midi(Cow::Borrowed(message))),
+            (Event::Midi(message), None) => {
+                (!self.leaves_out(message)).then_some(Signal::Midi(Cow::Borrowed(message)))
+            }
             (Event::Midi(message), Some((channel, control, reads))) => {
                 if message.channel() != Some(channel) {
                     return None;

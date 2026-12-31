@@ -86,7 +86,7 @@ toggle = true           # on at one press, off at the next
 
 In the route, `params = { hold = "hold_button" }`. Both hands are then free, for the knobs or for another keyboard.
 
-The sustain pedal can do the same, for as long as it is down: name CC 64 as a control, without `toggle`, and use it for `hold`. Add `{ node = "filter", except_cc = [64] }` before the arpeggiator, so that the synthesizer does not hold the notes too.
+The sustain pedal can do the same, for as long as it is down: name CC 64 as a control, without `toggle`, and use it for `hold`. Add [`exclusive = true`](../reference/hardware-toml.md#exclusive), so that the synthesizer does not receive the pedal and hold the notes too.
 
 ### Make it dance
 `swing` delays every second note. Try 0.3 for a light effect, and 0.67 for a ternary rhythm. On a knob, it goes from a machine to a shuffle while you play.

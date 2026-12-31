@@ -67,6 +67,7 @@ One CC of a MIDI device, used as a control.
 | `as` | `unipolar`, `bipolar`, `on_off`, `selector` | [depends on the CC](midi-messages.md#control-changes) |
 | `pickup` | `true`, `false`; `true` needs `unipolar` or `bipolar` | `false` |
 | `toggle` | `true`, `false`; `true` needs `on_off`: see [Toggle](#toggle) | `false` |
+| `exclusive` | `true`, `false`: see [Exclusive](#exclusive) | `false` |
 
 | `as` | Conversion | Typical use |
 |---|---|---|
@@ -77,7 +78,7 @@ One CC of a MIDI device, used as a control.
 
 - `on_off` and `selector` report changes only.
 - With `pickup`, the control sends a CC only once it has reached the value in use. See [Avoid jumps with a knob](../guides/pickup.md).
-- The CC also stays in the messages of its device: if the whole device is routed too, the CC still passes there. To leave it out, use [`filter`](../nodes/filter.md) with `except_cc`.
+- The CC also stays in the messages of its device, unless it is [exclusive](#exclusive).
 
 **An endless encoder that sends movements** needs two more keys. See [Use endless encoders](../guides/encoders.md).
 
@@ -107,11 +108,12 @@ note = 36
 | `as` | `on_off`, `unipolar` | `on_off` |
 | `release` | `"keep"`, `"zero"`; needs `as = "unipolar"` | `"keep"` |
 | `toggle` | `true`, `false`; `true` needs `on_off`: see [Toggle](#toggle) | `false` |
+| `exclusive` | `true`, `false`: see [Exclusive](#exclusive) | `false` |
 
 - `on_off`: on when the pad is hit, however hard, and off when it is released.
 - `unipolar`: the velocity, 0..127 to 0.0..1.0. When the pad is released, `"keep"` leaves the value until the next hit, for example to set a volume, and `"zero"` gives 0, for an effect that lasts as long as the pad is held.
 - The same pad can be named several times, to read it in several ways.
-- The note also stays in the messages of its device: if the whole device is routed too, the pad still plays there. If the pads have their own channel, leave them out with [`filter`](../nodes/filter.md) and `except_channels`.
+- The note also stays in the messages of its device, unless it is [exclusive](#exclusive). To leave out all the pads at once, if they have their own channel, use [`filter`](../nodes/filter.md) with `except_channels`.
 
 ### type = "pitchbend", "aftertouch" or "program"
 Another message of a MIDI device, used as a control.
@@ -129,13 +131,13 @@ channel = 1
 | `aftertouch` | Channel Pressure | `unipolar` (default), `on_off`, `selector` |
 | `program` | Program Change | `selector` |
 
-`source` and `channel` are required, as for a CC.
+`source` and `channel` are required, as for a CC. `exclusive` is optional.
 
 - `pitchbend` has 14 bits. Values that would give the same CC twice in a row are not sent.
 - `aftertouch` is the pressure of the whole channel. The pressure of each key (polyphonic) cannot be a control.
 - `program` gives its own number as the position: program 2 is position 2, counting from 0. A program beyond the last position does nothing.
 - `on_off` and `selector` report changes only.
-- The message also stays in the messages of its device. To leave it out, use [`filter`](../nodes/filter.md) with `except_type`.
+- The message also stays in the messages of its device, unless it is [exclusive](#exclusive).
 
 ### type = "adc"
 A potentiometer. See [MCP3008](../hardware/mcp3008.md).
@@ -194,6 +196,26 @@ toggle = true
 - Where only the presses count, `toggle` changes nothing, and each press acts: to [change scenes](setup-toml.md#changing-scenes-controls), in a [group of buttons](setup-toml.md#buttons-that-choose-selectors), and for [`play`](setup-toml.md#tempo-clock).
 - Some controllers can do this by themselves, with a setting called *toggle* or *latch*. Use one or the other: with both, only every second press counts. With `toggle = true`, set the button to *momentary*.
 - A light on the button does not follow: it belongs to the controller.
+
+### Exclusive
+A `cc`, a `note`, a `pitchbend`, an `aftertouch` or a `program` is also one of the messages of its device. If a route sends the whole device to a synthesizer, the synthesizer receives it too. With `exclusive = true`, only the control receives it:
+
+```toml
+[inputs.chord_knob]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 17
+as = "selector"
+exclusive = true
+```
+
+- It is the same everywhere: in all the routes, in all the scenes, and even if nothing uses the control.
+- Only this message is left out, on this channel. For a note, its release and its pressure go with it.
+- For a `program`, the bank, CC 0 and 32, still passes.
+- If several controls read the same message, one exclusive control is enough to leave it out. They all still receive it.
+- `midiweaver monitor` still shows it.
+- To leave a message out of one route only, use [`filter`](../nodes/filter.md) in its patch.
 
 ### Where it is wired
 `pin` and `pins` are those of the Pi, `GPIO2`..`GPIO27`. See [Switches wired directly to the Pi](../hardware/gpio-switches.md#free-pins).

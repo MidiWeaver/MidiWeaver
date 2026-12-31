@@ -62,4 +62,5 @@ to = "rest"
 - MIDI time code, song select, tune request and system reset have no type: `type` always drops them, `except_type` never does.
 - `cc` needs `"cc"` in `type`.
 - A setting to keep cannot be used with its own `except_`, and a list cannot be empty.
+- To leave out the message of a knob or a button that you use as a control, [`exclusive`](../reference/hardware-toml.md#exclusive) is simpler: it applies to all the routes.
 - To keep a part of the keyboard, use [`split`](split.md).
