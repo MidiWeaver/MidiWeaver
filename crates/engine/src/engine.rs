@@ -10,6 +10,7 @@ use midiweaver_core::router::{PortId, Router, Waiting};
 use midiweaver_core::value::Value;
 use midiweaver_io::midi::Sink;
 
+use crate::listen::is_control;
 use crate::state::SharedScene;
 
 pub enum Event {
@@ -34,6 +35,8 @@ pub enum Event {
     Load(Box<Load>),
     /// Fills in what somebody wants to see.
     Look(Box<Look>),
+    /// Exchanges what was noted for room to note more.
+    Listen(Box<Tape>),
     Panic,
     Stop,
 }
@@ -67,6 +70,49 @@ pub struct Look {
     pub outputs: Vec<Traffic>,
     /// With room for the answer, so that the real-time thread never waits.
     pub done: SyncSender<Box<Self>>,
+}
+
+/// What some inputs receive, as it comes. Nothing is noted unless somebody makes
+/// room for it, again and again.
+#[derive(Debug, Default)]
+pub struct Tape {
+    /// For each input, whether it is wanted.
+    pub inputs: Vec<bool>,
+    /// What comes when it is full is lost.
+    pub heard: Vec<(PortId, Reading)>,
+    /// With room for the answer. `None` in the engine.
+    pub done: Option<SyncSender<Box<Self>>>,
+}
+
+/// What an input gives, before it means anything.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reading {
+    /// Only one that a control can have, so that nothing is allocated.
+    Message(Message),
+    /// Of a potentiometer.
+    Raw(u16),
+    /// Of a switch: whether it is closed.
+    Closed(bool),
+    /// Of an encoder wired to the Pi.
+    Clicks(i16),
+}
+
+impl Tape {
+    fn note(&mut self, event: &Event) {
+        let (input, reading) = match event {
+            Event::Midi(input, message) if is_control(message) => {
+                (*input, Reading::Message(message.clone()))
+            }
+            Event::Adc(input, raw) => (*input, Reading::Raw(*raw)),
+            Event::Switch(input, closed) => (*input, Reading::Closed(*closed)),
+            Event::Turn(input, clicks) => (*input, Reading::Clicks(*clicks)),
+            _ => return,
+        };
+        let is_wanted = self.inputs.get(input.index()) == Some(&true);
+        if is_wanted && self.heard.len() < self.heard.capacity() {
+            self.heard.push((input, reading));
+        }
+    }
 }
 
 /// What an output has received since it exists.
@@ -141,6 +187,7 @@ pub struct Engine {
     outputs: Vec<Output>,
     /// See [`Look::heard`].
     heard: Vec<u64>,
+    tape: Tape,
     now: Duration,
     bytes: Vec<u8>,
     /// Entries are dropped rather than waiting for the printer.
@@ -155,6 +202,7 @@ impl Engine {
         Self {
             heard: vec![0; router.inputs()],
             router,
+            tape: Tape::default(),
             inputs: Vec::new(),
             outputs: (0..outputs).map(|_| Output::default()).collect(),
             now: Duration::ZERO,
@@ -277,6 +325,9 @@ impl Engine {
         std::mem::swap(&mut self.log, &mut load.log);
         std::mem::swap(&mut self.inputs, &mut load.inputs);
         std::mem::swap(&mut self.heard, &mut load.heard);
+        // The inputs have other places now: whoever listens asks again.
+        self.tape.inputs.clear();
+        self.tape.heard.clear();
         if let Some(outputs) = &mut load.outputs {
             std::mem::swap(&mut self.outputs, outputs);
         }
@@ -304,6 +355,14 @@ impl Engine {
         let _ = done.try_send(look);
     }
 
+    fn listen(&mut self, mut tape: Box<Tape>) {
+        let done = tape.done.take();
+        std::mem::swap(&mut self.tape, &mut tape);
+        if let Some(done) = done {
+            let _ = done.try_send(tape);
+        }
+    }
+
     /// Handles an event at time `now`. Returns `false` once the engine has to
     /// stop.
     pub fn handle(&mut self, event: Event, now: Duration) -> bool {
@@ -318,6 +377,10 @@ impl Engine {
             }
             Event::Look(look) => {
                 self.look(look);
+                return true;
+            }
+            Event::Listen(tape) => {
+                self.listen(tape);
                 return true;
             }
             Event::Midi(input, _) => {
@@ -345,6 +408,7 @@ impl Engine {
             }
             _ => {}
         }
+        self.tape.note(&event);
         let entry = match &event {
             Event::Silent(input) => Some(Log::Silent(*input)),
             _ if !self.log_events => None,
@@ -381,7 +445,8 @@ impl Engine {
             | Event::OutputConnected(..)
             | Event::OutputDisconnected(..)
             | Event::Load(_)
-            | Event::Look(_) => {}
+            | Event::Look(_)
+            | Event::Listen(_) => {}
         }
         true
     }
@@ -644,5 +709,34 @@ mod tests {
         let (heard, third) = look(Duration::from_secs(1));
         assert_eq!((heard, third.late), (3, NOW));
         assert!(third.busy > second.busy);
+    }
+
+    #[test]
+    fn what_is_wanted_is_noted_until_there_is_no_room() {
+        let router = Router::new(&config("02-gpio"));
+        let [pot, button] = ["pot", "button"].map(|name| router.input(name).unwrap());
+        let mut engine = Engine::new(router, 1, sync_channel(1).0, false);
+        let (done, noted) = sync_channel(1);
+        let listen = |engine: &mut Engine, inputs: [bool; 2]| {
+            let tape = Tape {
+                inputs: inputs.to_vec(),
+                heard: Vec::with_capacity(2),
+                done: Some(done.clone()),
+            };
+            engine.handle(Event::Listen(Box::new(tape)), NOW);
+            noted.try_recv().unwrap().heard
+        };
+        // Nobody listened yet.
+        engine.handle(Event::Adc(pot, 1), NOW);
+        assert_eq!(listen(&mut engine, [true, true]), []);
+        engine.handle(Event::Adc(pot, 2), NOW);
+        engine.handle(Event::Switch(button, true), NOW);
+        engine.handle(Event::Adc(pot, 3), NOW);
+        assert_eq!(
+            listen(&mut engine, [pot.index() == 0, pot.index() == 1]),
+            [(pot, Reading::Raw(2)), (button, Reading::Closed(true))]
+        );
+        engine.handle(Event::Switch(button, false), NOW);
+        assert_eq!(listen(&mut engine, [true, true]), []);
     }
 }

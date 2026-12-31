@@ -1,21 +1,21 @@
 //! `midiweaver monitor`: shows what the inputs receive, without routing it.
 
-use std::any::Any;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use midiweaver_core::config::{Config, ControlMessage, Input};
 use midiweaver_core::midi::{Message, RealTime};
 use midiweaver_core::router::{PortId, Router};
-use midiweaver_io::midi::{Alsa, Backend, Received};
+use midiweaver_io::midi::Alsa;
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 
 use crate::engine::Event;
+use crate::listen::{Heard, Listener};
 use crate::rig;
 use crate::run::SCAN;
 
@@ -494,71 +494,12 @@ fn print(heard: &Receiver<Heard>) {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct Heard {
-    /// The name of the port.
-    port: String,
-    message: Message,
-}
-
-/// Keeps every MIDI input open, as devices come and go.
-struct Listener<B> {
-    backend: B,
-    /// By port id. `None` for a port that could not be opened, not to try
-    /// again at each scan.
-    ports: BTreeMap<String, Option<Box<dyn Any>>>,
-    heard: Sender<Heard>,
-}
-
-impl<B: Backend> Listener<B> {
-    const fn new(backend: B, heard: Sender<Heard>) -> Self {
-        Self {
-            backend,
-            ports: BTreeMap::new(),
-            heard,
-        }
-    }
-
-    /// Returns what is new.
-    fn scan(&mut self) -> Vec<String> {
-        let present = self.backend.inputs();
-        self.ports
-            .retain(|id, _| present.iter().any(|port| port.id == *id));
-        let mut notices = Vec::new();
-        for port in present {
-            if self.ports.contains_key(&port.id) {
-                continue;
-            }
-            let (heard, name) = (self.heard.clone(), port.name.clone());
-            let opened = self.backend.open_input(
-                &port,
-                Box::new(move |received| {
-                    if let Received::Message(bytes) = received
-                        && let Some(message) = Message::parse(bytes)
-                    {
-                        let _ = heard.send(Heard {
-                            port: name.clone(),
-                            message,
-                        });
-                    }
-                }),
-            );
-            notices.push(match &opened {
-                Ok(_) => format!("listening to `{}`", port.name),
-                Err(error) => format!("cannot listen to `{}`: {error}", port.name),
-            });
-            self.ports.insert(port.id, opened.ok());
-        }
-        notices
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use midiweaver_core::router::Router;
 
     use super::*;
-    use crate::test_support::{FakeBackend, config};
+    use crate::test_support::config;
 
     const fn ms(ms: u64) -> Duration {
         Duration::from_millis(ms)
@@ -759,30 +700,6 @@ mod tests {
             contact.advice(),
             "1 change, bounces of up to 8.0 ms, set debounce_ms to at least 9"
         );
-    }
-
-    #[test]
-    fn every_device_is_heard_as_it_comes_and_goes() {
-        let fake = FakeBackend::default();
-        let (heard, received) = mpsc::channel();
-        let mut listener = Listener::new(fake.clone(), heard);
-        assert!(listener.scan().is_empty());
-        fake.plug_input("1", "MPK mini");
-        assert_eq!(listener.scan(), ["listening to `MPK mini`"]);
-        assert!(listener.scan().is_empty());
-        fake.receive("1", &[0xF8]);
-        fake.receive("1", &[0xFE]);
-        let clock = Heard {
-            port: "MPK mini".into(),
-            message: message(&[0xF8]),
-        };
-        assert_eq!(received.try_iter().collect::<Vec<_>>(), [clock]);
-
-        fake.unplug("1");
-        listener.scan();
-        assert!(!fake.is_open("1"));
-        fake.plug_input("1", "MPK mini");
-        assert_eq!(listener.scan().len(), 1);
     }
 
     #[test]
