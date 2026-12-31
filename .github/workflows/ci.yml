@@ -56,6 +56,53 @@ jobs:
         run: |
           { echo "## Dependencies"; python3 .github/summary.py deny deny.txt; } >> "$GITHUB_STEP_SUMMARY"
 
+  web:
+    name: Web page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - run: rustup toolchain install
+      # The page is tested with the real server.
+      - run: cargo build --package midiweaver --locked
+      - run: npm ci --ignore-scripts
+        working-directory: web
+      - run: npm audit
+        working-directory: web
+      - run: npm run check
+        working-directory: web
+      - run: npm test 2>&1 | tee tests.txt
+        shell: bash
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: npx playwright install --with-deps --only-shell chromium
+        working-directory: web
+      - run: npm run e2e 2>&1 | tee pages.txt
+        shell: bash
+        working-directory: web
+      - name: Summary
+        if: ${{ !cancelled() }}
+        working-directory: web
+        env:
+          NO_COLOR: 1
+        run: |
+          {
+            echo "## Web page"
+            for file in tests.txt pages.txt; do
+              echo '```'
+              sed 's/\x1b\[[0-9;]*m//g' "$file" || echo "Not run."
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
   hardware:
     name: Schematics
     runs-on: ubuntu-24.04
@@ -106,6 +153,12 @@ jobs:
             cat bench.txt || echo "Not run."
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts && npm run build
+        working-directory: web
       - run: cargo install cargo-deb --version 3.8.0 --locked
       # The commit date makes each version newer than the previous one.
       - name: Build the Debian package
