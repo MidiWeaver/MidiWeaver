@@ -274,7 +274,7 @@ impl Server {
         &self,
         request: &Request,
         stream: &mut TcpStream,
-        answer: impl FnOnce(&[u8]) -> Result<Value, String>,
+        answer: impl FnOnce(&[u8]) -> Result<String, String>,
     ) -> io::Result<()> {
         if !request.is_from_here() {
             return respond(stream, 403, "", b"");
@@ -284,10 +284,10 @@ impl Server {
         }
         let (status, answer) = match answer(&request.body) {
             Ok(answer) => (200, answer),
-            Err(problem) => (400, json!({ "failed": problem })),
+            Err(problem) => (400, json!({ "failed": problem }).to_string()),
         };
         let headers = "Content-Type: application/json\r\nCache-Control: no-store\r\n";
-        respond(stream, status, headers, answer.to_string().as_bytes())
+        respond(stream, status, headers, answer.as_bytes())
     }
 
     /// Keeps a page up to date until it is closed.
