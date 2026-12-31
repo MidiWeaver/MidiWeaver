@@ -1,0 +1,76 @@
+# The studio that the tests of the page show.
+[inputs.controller]
+type = "midi"
+device = "nanoKONTROL"
+icon = "controller"
+
+[inputs.filter_knob]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 16
+exclusive = true
+
+[inputs.chord_knob]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 17
+as = "selector"
+exclusive = true
+
+[inputs.kick_button]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 34
+as = "on_off"
+exclusive = true
+
+[inputs.button_1]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 35
+as = "on_off"
+exclusive = true
+
+[inputs.button_2]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 36
+as = "on_off"
+exclusive = true
+
+[inputs.keyboard]
+type = "midi"
+device = "KeyStep"
+icon = "keyboard"
+
+[inputs.pedal]
+type = "cc"
+source = "keyboard"
+channel = 1
+cc = 11
+icon = "pedal"
+
+[inputs.volume]
+type = "adc"
+chip = "mcp3008"
+bus = "spi0.0"
+channel = 0
+
+[inputs.hold]
+type = "switch"
+pin = "GPIO17"
+icon = "switch"
+
+[outputs.synth]
+type = "midi_din"
+icon = "synth"
+
+[outputs.drums]
+type = "midi"
+device = "BeatStep"
+icon = "drums"

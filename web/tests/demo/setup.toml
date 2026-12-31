@@ -1,0 +1,54 @@
+start = "verse"
+
+[controls]
+scene = { verse = "button_1", chorus = "button_2" }
+
+[selectors]
+chord_choice = { hold = 0, kick_button = 2 }
+
+[clock]
+tempo = "100bpm"
+to = ["drums"]
+
+[[send]]
+to = "synth"
+channel = 3
+cc = { 7 = 0.8, 64 = false }
+
+[[routes]]
+from = "kick_button"
+use = "to_note"
+params = { note = 36, channel = 10 }
+to = "drums"
+
+[[scenes.verse.send]]
+to = "synth"
+channel = 1
+program = 12
+
+[[scenes.verse.routes]]
+use = "moving-filter"
+inputs = { keys = "keyboard", cutoff = "filter_knob" }
+to = "synth"
+
+[[scenes.verse.routes]]
+from = "pedal"
+use = "to_cc"
+params = { cc = 74, channel = 1 }
+to = "synth"
+
+[[scenes.chorus.send]]
+to = "synth"
+channel = 1
+bank = [63, 2]
+program = 48
+
+[[scenes.chorus.routes]]
+use = "chord-bass"
+inputs = { keys = "keyboard", knob = "volume" }
+params = { chord = "chord_knob" }
+outputs = { high = "synth", low = "drums" }
+
+[[scenes.chorus.routes]]
+from = "controller"
+to = "synth"
