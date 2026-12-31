@@ -21,4 +21,9 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: cargo install cargo-deny --version 0.22.3 --locked
-      - run: cargo deny --locked check advisories
+      - run: cargo deny --locked check advisories 2>&1 | tee deny.txt
+        shell: bash
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          { echo "## Dependencies"; python3 .github/summary.py deny deny.txt; } >> "$GITHUB_STEP_SUMMARY"
