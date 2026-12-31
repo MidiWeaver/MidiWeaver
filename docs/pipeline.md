@@ -39,6 +39,7 @@ Active Sensing and malformed messages stop here. The queue keeps the order of ar
 ## 2. Prepare
 - A note on with velocity 0 becomes a note off.
 - The change of a switch is taken at once, then its bounces are ignored for `debounce_ms`.
+- A control with nodes in [`hardware.toml`](reference/hardware-toml.md#change-what-a-control-gives-through) goes through them, once the noise of a potentiometer has been left out. All that follows only sees the result.
 - If the switch is the one named by `panic`, every note is released first.
 - A control with [`toggle`](reference/hardware-toml.md#toggle) becomes a change of state at each press, and nothing at a release. Each setting or flow that reads it has its own state, which starts from its own value.
 - If a button belongs to a [group](reference/setup-toml.md#buttons-that-choose-selectors), it gives its position to the group.

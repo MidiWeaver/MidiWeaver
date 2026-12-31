@@ -101,6 +101,10 @@ impl<'a> Fields<'a> {
         &self.owner
     }
 
+    pub fn problems(&mut self) -> &mut Problems {
+        self.problems
+    }
+
     pub fn set_owner(&mut self, owner: String) {
         self.owner = owner;
     }

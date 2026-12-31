@@ -8,13 +8,16 @@ use serde::Deserialize;
 use toml::{Spanned, Value};
 
 use super::controllers::default_reads;
-use super::fields::{Fields, Problems, RawTable, take};
+use super::fields::{Fields, Problems, RawTable, table, take};
+use super::node::{self, Node};
 use crate::midi::Message;
 use crate::value::{TypeSet, ValueType};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Hardware {
     pub inputs: BTreeMap<String, Input>,
+    /// The nodes that change what a control gives, for those that have some.
+    pub through: BTreeMap<String, Vec<Node>>,
     pub outputs: BTreeMap<String, Output>,
     /// Name of the switch that triggers panic.
     pub panic: Option<String>,
@@ -41,6 +44,8 @@ pub enum Input {
         selector: bool,
         /// Sends a CC only once it has reached the current value.
         pickup: bool,
+        /// The same as for a control message.
+        toggle: bool,
     },
     /// One kind of message of a MIDI input, used as a control.
     Control {
@@ -53,8 +58,8 @@ pub enum Input {
         pickup: bool,
         /// Only for an encoder that sends its movements.
         relative: Option<Relative>,
-        /// Read as on/off, each press changes the state, and releases do
-        /// nothing.
+        /// On/off once it has gone through its nodes, each press changes the
+        /// state, and releases do nothing.
         toggle: bool,
         /// Its message is not among those of `source`.
         exclusive: bool,
@@ -218,6 +223,8 @@ pub enum Reads {
 }
 
 impl Reads {
+    const ALL: [Self; 4] = [Self::Unipolar, Self::Bipolar, Self::OnOff, Self::Selector];
+
     pub(super) const fn name(self) -> &'static str {
         match self {
             Self::Unipolar => "unipolar",
@@ -225,6 +232,13 @@ impl Reads {
             Self::OnOff => "on_off",
             Self::Selector => "selector",
         }
+    }
+
+    /// `None` if this is not a single one.
+    fn of(types: TypeSet) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|reads| reads.produces() == types)
     }
 
     const fn produces(self) -> TypeSet {
@@ -238,7 +252,7 @@ impl Reads {
 }
 
 impl Input {
-    /// The types of value this input produces.
+    /// The types of value this input produces, before its nodes.
     #[must_use]
     pub const fn produces(&self) -> TypeSet {
         match self {
@@ -325,6 +339,7 @@ struct RawHardware {
 /// not reported a second time as unknown.
 pub(super) struct Names {
     pub inputs: BTreeMap<String, Option<Input>>,
+    pub through: BTreeMap<String, Vec<Node>>,
     pub outputs: BTreeMap<String, Option<Output>>,
     panic: Option<String>,
     /// The inputs with `pickup`, and the line of each.
@@ -336,6 +351,7 @@ impl Names {
     pub fn complete(self) -> Option<Hardware> {
         Some(Hardware {
             inputs: all_valid(self.inputs)?,
+            through: self.through,
             outputs: all_valid(self.outputs)?,
             panic: self.panic,
         })
@@ -350,6 +366,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
     let raw: RawHardware = super::deserialize(text, problems)?;
 
     let mut inputs = BTreeMap::new();
+    let mut chains = BTreeMap::new();
     let mut wires = Wires::default();
     let mut sources = Vec::new();
     let mut pickups = Vec::new();
@@ -365,7 +382,11 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
             problems,
         );
         let pickup = fields.span_of("pickup");
-        let input = input(fields, &mut wires, &mut sources);
+        let mut chain = Chain::default();
+        let input = input(fields, &mut chain, &mut wires, &mut sources);
+        if !chain.nodes.is_empty() {
+            chains.insert(name.get_ref().clone(), chain.nodes);
+        }
         if let Some(Input::Adc { pickup: true, .. } | Input::Control { pickup: true, .. }) = &input
             && let Some(span) = pickup
         {
@@ -411,7 +432,20 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
 
     if let Some(name) = &raw.panic {
         match inputs.get(name.get_ref()) {
-            Some(Some(Input::Switch { .. }) | None) => {}
+            Some(Some(Input::Switch { .. })) => {
+                let reads = Some(Reads::OnOff);
+                let result = chains.get(name.get_ref()).map_or(reads, |nodes| {
+                    Reads::of(result(nodes, Reads::OnOff.produces()).0)
+                });
+                if result != reads {
+                    let reason = format!(
+                        "panic: input `{}` must be on_off once it has gone through its nodes",
+                        name.get_ref()
+                    );
+                    problems.add(name.span(), reason);
+                }
+            }
+            Some(None) => {}
             Some(Some(_)) => problems.add(
                 name.span(),
                 format!("panic: input `{}` is not a switch", name.get_ref()),
@@ -425,6 +459,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
 
     Some(Names {
         inputs,
+        through: chains,
         outputs,
         panic: raw.panic.map(Spanned::into_inner),
         pickups,
@@ -468,36 +503,158 @@ fn check_icon(owner: &str, icon: &Spanned<Value>, icons: &[&str], problems: &mut
     }
 }
 
+/// The key `through` of a control.
+#[derive(Default)]
+struct Chain {
+    nodes: Vec<Node>,
+    /// Where it is, and the name of each node, until [`Self::check`].
+    unchecked: Option<(Range<usize>, Vec<String>)>,
+}
+
+/// The nodes that can change what a control gives. The others need several
+/// inputs, or make messages.
+const CONTROL_NODES: [&str; 12] = [
+    "range", "curve", "abs", "invert", "map", "zones", "sum", "diff", "avg", "mul", "min", "max",
+];
+
+impl Chain {
+    /// Reads the nodes, without knowing what they receive. `None` if one is
+    /// wrong.
+    fn parse(fields: &mut Fields) -> Option<Self> {
+        let Some(value) = fields.optional("through") else {
+            return Some(Self::default());
+        };
+        let span = value.span();
+        let Some(items) = value.get_ref().as_array() else {
+            fields.error(span, "`through` must be a list of nodes");
+            return None;
+        };
+        let owner = fields.owner().to_owned();
+        let mut chain = Self::default();
+        let mut names = Vec::new();
+        for item in items {
+            let Value::Table(_) = item else {
+                fields.error(span, "`through` must be a list of nodes");
+                return None;
+            };
+            let raw = table(
+                Spanned::new(span.clone(), item.clone()),
+                &owner,
+                fields.problems(),
+            )?;
+            if let Some(name) = item.get("node").and_then(Value::as_str)
+                && !CONTROL_NODES.contains(&name)
+            {
+                let reason = format!(
+                    "node `{name}` cannot be used here (expected {}): put it in a patch",
+                    CONTROL_NODES.join(", ")
+                );
+                fields.error(span, reason);
+                return None;
+            }
+            let (name, node) = node::parse(Spanned::new(span.clone(), raw), fields.problems())?;
+            if let Some(other) = node.with().next() {
+                let reason = format!(
+                    "node `{name}`: `with` can only have numbers here, not `{other}`: use a patch to combine controls"
+                );
+                fields.error(span, reason);
+                return None;
+            }
+            chain.nodes.push(node);
+            names.push(name);
+        }
+        chain.unchecked = Some((span, names));
+        Some(chain)
+    }
+
+    /// Checks that each node can receive what the one before gives, when the
+    /// control is read as `reads`. Returns what comes out.
+    fn check(&mut self, fields: &mut Fields, reads: Reads) -> Option<Reads> {
+        let Some((span, names)) = self.unchecked.take() else {
+            return Some(reads);
+        };
+        let mut types = reads.produces();
+        let mut positions = None;
+        for (node, name) in self.nodes.iter_mut().zip(names) {
+            if let Some(key) = node.large() {
+                let reason = format!(
+                    "node `{name}`: `{key}` has a number beyond 10: the usual values go up to 1, not 127"
+                );
+                fields.warn(span.clone(), &reason);
+            }
+            // Only the type of the value counts: there are no other inputs.
+            let connected = node.connect(types, |_| Err(String::new()));
+            let checked = if types.intersection(node.accepts()).is_empty() {
+                Err(format!(
+                    "node `{name}` expects {} but receives {types}",
+                    node.accepts()
+                ))
+            } else {
+                connected
+                    .and_then(|()| node.check(types))
+                    .and_then(|()| node.check_positions(positions))
+                    .map_err(|reason| format!("node `{name}`: {reason}"))
+            };
+            if let Err(reason) = checked {
+                fields.error(span, reason);
+                return None;
+            }
+            positions = node.take_positions(positions);
+            types = node.output(types);
+        }
+        Reads::of(types)
+    }
+}
+
+/// What nodes give when they receive `types`: the types, and the highest position
+/// if they choose it.
+pub(super) fn result(nodes: &[Node], types: TypeSet) -> (TypeSet, Option<u8>) {
+    let mut positions = None;
+    let types = nodes.iter().fold(types, |types, node| {
+        positions = node.clone().take_positions(positions);
+        node.output(types)
+    });
+    (types, positions.map(|count: u8| count - 1))
+}
+
 /// `sources` receives what a control message names, with the owner of that name.
 fn input(
     mut fields: Fields,
+    chain: &mut Chain,
     wires: &mut Wires,
     sources: &mut Vec<(String, Spanned<String>)>,
 ) -> Option<Input> {
     let value = fields.required("type");
     let kind = fields.string("type", value)?;
+    let span = fields.span_of("through");
+    let parsed = Chain::parse(&mut fields);
+    let wrong = parsed.is_none();
+    *chain = parsed.unwrap_or_default();
     let input = match kind.get_ref().as_str() {
         "midi" => port(&mut fields).map(|(device, usb)| Input::Midi { device, usb }),
         "midi_din" => din(&mut fields, kind.span(), "input", wires).map(|port| Input::Din { port }),
-        "adc" => adc(&mut fields, wires),
-        "switch" => switch(&mut fields, wires),
-        "encoder" => encoder(&mut fields, wires),
-        "cc" => cc(&mut fields, sources),
-        "note" => note(&mut fields, sources),
+        "adc" => adc(&mut fields, chain, wires),
+        "switch" => switch(&mut fields, chain, wires),
+        "encoder" => encoder(&mut fields, chain, wires),
+        "cc" => cc(&mut fields, chain, sources),
+        "note" => note(&mut fields, chain, sources),
         "pitchbend" => message(
             &mut fields,
+            chain,
             sources,
             ControlMessage::PitchBend,
             Reads::Bipolar,
         ),
         "aftertouch" => message(
             &mut fields,
+            chain,
             sources,
             ControlMessage::Aftertouch,
             Reads::Unipolar,
         ),
         "program" => message(
             &mut fields,
+            chain,
             sources,
             ControlMessage::Program,
             Reads::Selector,
@@ -510,8 +667,14 @@ fn input(
             return None;
         }
     };
+    if let (Some(Input::Midi { .. } | Input::Din { .. }), Some(span)) = (&input, span) {
+        let reason = "`through` is for a control: to change the messages of a device, use a patch";
+        fields.error(span, reason);
+        fields.finish();
+        return None;
+    }
     fields.finish();
-    input
+    input.filter(|_| !wrong)
 }
 
 fn output(mut fields: Fields, wires: &mut Wires) -> Option<Output> {
@@ -598,7 +761,7 @@ fn optional(
     parsed(fields, key, expected, parse).map(Some)
 }
 
-fn adc(fields: &mut Fields, wires: &mut Wires) -> Option<Input> {
+fn adc(fields: &mut Fields, chain: &mut Chain, wires: &mut Wires) -> Option<Input> {
     let chip = chip(fields, "mcp3008");
     let bus = parsed(fields, "bus", "like \"spi0.0\"", |text| {
         let (bus, chip_select) = text.strip_prefix("spi")?.split_once('.')?;
@@ -617,7 +780,9 @@ fn adc(fields: &mut Fields, wires: &mut Wires) -> Option<Input> {
     let deadband = fields.integer("deadband", deadband, 0..=1023);
     let reads = reads(fields, &[Reads::Unipolar, Reads::Selector])
         .map(|reads| reads.unwrap_or(Reads::Unipolar));
-    let pickup = pickup(fields, reads);
+    let result = reads.and_then(|reads| chain.check(fields, reads));
+    let toggle = late_toggle(fields, result);
+    let pickup = pickup(fields, reads.zip(result));
     chip?;
     Some(Input::Adc {
         bus: bus?,
@@ -625,6 +790,7 @@ fn adc(fields: &mut Fields, wires: &mut Wires) -> Option<Input> {
         deadband: or_default(has_deadband, deadband, 4)?,
         selector: reads? == Reads::Selector,
         pickup: pickup?,
+        toggle: toggle?,
     })
 }
 
@@ -645,6 +811,7 @@ fn origin(
 
 fn message(
     fields: &mut Fields,
+    chain: &mut Chain,
     sources: &mut Vec<(String, Spanned<String>)>,
     message: ControlMessage,
     default: Reads,
@@ -652,6 +819,9 @@ fn message(
     let (source, channel) = origin(fields, sources);
     let exclusive = exclusive(fields);
     let reads = reads(fields, message.allowed())?.unwrap_or(default);
+    let result = chain.check(fields, reads);
+    let toggle = late_toggle(fields, result);
+    result?;
     Some(Input::Control {
         source: source?,
         channel: channel?,
@@ -659,12 +829,16 @@ fn message(
         reads,
         pickup: false,
         relative: None,
-        toggle: false,
+        toggle: toggle?,
         exclusive: exclusive?,
     })
 }
 
-fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Option<Input> {
+fn cc(
+    fields: &mut Fields,
+    chain: &mut Chain,
+    sources: &mut Vec<(String, Spanned<String>)>,
+) -> Option<Input> {
     let (source, channel) = origin(fields, sources);
     let exclusive = exclusive(fields);
     let number = fields.required("cc");
@@ -688,14 +862,20 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
         },
     };
     let relative = relative(fields, reads);
-    let toggle = toggle(fields, reads);
-    let pickup = pickup(fields, Some(reads));
+    let result = chain.check(fields, reads);
+    let toggle = match (relative, result) {
+        // It has no presses.
+        (Some(Some(_)), Some(Reads::OnOff)) => Some(false),
+        _ => toggle(fields, result),
+    };
+    let pickup = pickup(fields, Some(reads).zip(result));
     if let (Some(Some(_)), Some(true)) = (relative, pickup) {
         let reason = "`pickup` is not for an encoder: it has no position to reach a value with";
         fields.error(pickup_span?, reason);
         return None;
     }
     number?;
+    result?;
     Some(Input::Control {
         source: source?,
         channel: channel?,
@@ -708,7 +888,11 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
     })
 }
 
-fn note(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Option<Input> {
+fn note(
+    fields: &mut Fields,
+    chain: &mut Chain,
+    sources: &mut Vec<(String, Spanned<String>)>,
+) -> Option<Input> {
     let (source, channel) = origin(fields, sources);
     let exclusive = exclusive(fields);
     let note = fields.required("note");
@@ -719,7 +903,8 @@ fn note(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Op
     };
     let release = fields.optional("release");
     let reads = reads(fields, message.allowed())?.unwrap_or(Reads::OnOff);
-    let toggle = toggle(fields, reads);
+    let result = chain.check(fields, reads);
+    let toggle = toggle(fields, result);
     if let Some(release) = release {
         let text = fields.string("release", Some(release))?;
         let zero = match text.get_ref().as_str() {
@@ -740,6 +925,7 @@ fn note(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Op
         };
     }
     note?;
+    result?;
     Some(Input::Control {
         source: source?,
         channel: channel?,
@@ -810,8 +996,9 @@ fn steps(fields: &mut Fields, reads: Reads) -> Option<u16> {
     }
 }
 
-/// The optional key `pickup`, for an input read as `reads`.
-fn pickup(fields: &mut Fields, reads: Option<Reads>) -> Option<bool> {
+/// The optional key `pickup`, for an input read as the first of `reads`, that
+/// gives the second one after its nodes.
+fn pickup(fields: &mut Fields, reads: Option<(Reads, Reads)>) -> Option<bool> {
     let Some(value) = fields.optional("pickup") else {
         return Some(false);
     };
@@ -819,10 +1006,13 @@ fn pickup(fields: &mut Fields, reads: Option<Reads>) -> Option<bool> {
         fields.error(value.span(), "`pickup` must be true or false");
         return None;
     };
-    if pickup && matches!(reads?, Reads::OnOff | Reads::Selector) {
+    let (first, last) = reads?;
+    let mut all = [first, last].into_iter();
+    let wrong = all.find(|reads| matches!(reads, Reads::OnOff | Reads::Selector));
+    if let Some(wrong) = wrong.filter(|_| pickup) {
         let reason = format!(
             "`pickup` is for unipolar and bipolar controls, but this one is {}",
-            reads?.name()
+            wrong.name()
         );
         fields.error(value.span(), reason);
         return None;
@@ -830,8 +1020,17 @@ fn pickup(fields: &mut Fields, reads: Option<Reads>) -> Option<bool> {
     Some(pickup)
 }
 
-/// The optional key `toggle`, for an input read as `reads`.
-fn toggle(fields: &mut Fields, reads: Reads) -> Option<bool> {
+/// The optional key `toggle`, for an input that is not on/off by itself: it is
+/// unknown if its nodes do not make it so.
+fn late_toggle(fields: &mut Fields, result: Option<Reads>) -> Option<bool> {
+    match result {
+        Some(Reads::OnOff) => toggle(fields, result),
+        _ => Some(false),
+    }
+}
+
+/// The optional key `toggle`, for an input that gives `result`.
+fn toggle(fields: &mut Fields, result: Option<Reads>) -> Option<bool> {
     let Some(value) = fields.optional("toggle") else {
         return Some(false);
     };
@@ -839,10 +1038,11 @@ fn toggle(fields: &mut Fields, reads: Reads) -> Option<bool> {
         fields.error(value.span(), "`toggle` must be true or false");
         return None;
     };
-    if toggle && reads != Reads::OnOff {
+    let result = result?;
+    if toggle && result != Reads::OnOff {
         let reason = format!(
             "`toggle` is for on_off controls, but this one is {}",
-            reads.name()
+            result.name()
         );
         fields.error(value.span(), reason);
         return None;
@@ -871,12 +1071,14 @@ fn reads(fields: &mut Fields, allowed: &[Reads]) -> Option<Option<Reads>> {
     found.map(Some)
 }
 
-fn switch(fields: &mut Fields, wires: &mut Wires) -> Option<Input> {
+fn switch(fields: &mut Fields, chain: &mut Chain, wires: &mut Wires) -> Option<Input> {
     let pins = pins(fields, "pin", wires);
     let debounce = fields.optional("debounce_ms");
     let has_debounce = debounce.is_some();
     let debounce = fields.integer("debounce_ms", debounce, 0..=1000);
-    let toggle = toggle(fields, Reads::OnOff);
+    let result = chain.check(fields, Reads::OnOff);
+    let toggle = toggle(fields, result);
+    result?;
     Some(Input::Switch {
         pins: pins?,
         debounce_ms: or_default(has_debounce, debounce, 10)?,
@@ -884,7 +1086,7 @@ fn switch(fields: &mut Fields, wires: &mut Wires) -> Option<Input> {
     })
 }
 
-fn encoder(fields: &mut Fields, wires: &mut Wires) -> Option<Input> {
+fn encoder(fields: &mut Fields, chain: &mut Chain, wires: &mut Wires) -> Option<Input> {
     let pins = pins(fields, "pins", wires);
     let span = fields.span_of("clicks_per_pulse");
     let clicks = fields.optional("clicks_per_pulse");
@@ -897,6 +1099,7 @@ fn encoder(fields: &mut Fields, wires: &mut Wires) -> Option<Input> {
     }
     let reads = reads(fields, ENCODER)?.unwrap_or(Reads::Unipolar);
     let steps = steps(fields, reads);
+    chain.check(fields, reads)?;
     Some(Input::Encoder {
         pins: pins?,
         clicks_per_pulse: or_default(span.is_some(), clicks, 1)?,

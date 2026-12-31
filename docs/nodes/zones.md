@@ -57,3 +57,4 @@ A potentiometer wired to the Pi rarely needs it: its [`deadband`](../reference/h
 - With the velocity of a pad, two strikes in the same zone give a single result. This suits the choice of a sound. To play a note at each strike, read the pad as `on_off`, or add [`release = "zero"`](../reference/hardware-toml.md#type--note).
 - Positions are counted from 0, as everywhere: `out = [1, 2, 3]` never gives the first one.
 - For a switch or a selector, use [`map`](map.md).
+- If the threshold is always the same for this control, put the node in [its description](../reference/hardware-toml.md#change-what-a-control-gives-through) instead of a patch.
