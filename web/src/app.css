@@ -1,0 +1,115 @@
+@import "./fonts.css";
+
+/* Two looks. Types that are close have colours that are close. */
+:root {
+  color-scheme: light;
+  --page: #e3e3df;
+  --card: #ffffff;
+  --bar: #1d1d1b;
+  --on-bar: #ffffff;
+  --bar-2: #d2d2cc;
+  --ink: #1d1d1b;
+  --on-ink: #ffffff;
+  --ink-2: #45453f;
+  --tech: #6c6c65;
+  --line: #8a8a84;
+  --tint: #f3dfd2;
+  --bad: #a1122d;
+  --bar-bad: #ffa3ae;
+  --focus: #1b5fb8;
+  --track: #34342f;
+  --card-track: #dcdcd7;
+  --load-2: #a9a9a1;
+  --load-3: #6c6c66;
+  --code: rgb(29 29 27 / 9%);
+  --midi: #1d1d1b;
+  --note: #5c5c55;
+  --unipolar: #a53a06;
+  --bipolar: #7c5700;
+  --on_off: #8a1c6e;
+  --selector: #5b3fb5;
+}
+
+:root[data-look="dark"] {
+  color-scheme: dark;
+  --page: #1c1c1a;
+  --card: #333331;
+  --bar: #0d0d0c;
+  --on-bar: #f1f1ec;
+  --bar-2: #b9b9b1;
+  --ink: #f1f1ec;
+  --on-ink: #1c1c1a;
+  --ink-2: #cfcfc7;
+  --tech: #a3a39a;
+  --line: #85857d;
+  --tint: #54392a;
+  --bad: #ff9aa6;
+  --focus: #8fc0ff;
+  --card-track: #4b4b47;
+  --code: rgb(241 241 236 / 14%);
+  --midi: #f1f1ec;
+  --note: #adada4;
+  --unipolar: #ff9c63;
+  --bipolar: #dcb63f;
+  --on_off: #ee93d4;
+  --selector: #b3a5ff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.4 Barlow, "Helvetica Neue", Arial, sans-serif;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+b,
+h1,
+h2 {
+  font-weight: 600;
+}
+
+code {
+  font: 0.88em/1.4 ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing: -0.02em;
+  background: var(--code);
+  padding: 1px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.plain {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  background: var(--card);
+}
+
+/* For those who listen to the page. */
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -1,0 +1,168 @@
+/** What `midiweaver web` sends. */
+
+export type Kind = "midi" | "unipolar" | "bipolar" | "on_off" | "selector";
+
+export interface Problem {
+  file: string;
+  line: number | null;
+  reason: string;
+}
+
+/** What a page receives of a valid configuration. */
+export interface Config {
+  files: Files;
+  /** The type of each input and group of buttons. */
+  inputs: Record<string, Kind>;
+  patches: Record<string, Patch>;
+  /** In the order of `setup.toml`, those of every scene first. */
+  routes: { scene: string | null; sends: Sent[] }[];
+  warnings: Problem[];
+}
+
+export interface Patch {
+  system: boolean;
+  about: string | null;
+  inputs: Record<string, Plug>;
+  outputs: Record<string, Plug>;
+  /** The type of the control that each one can follow. */
+  params: Record<string, Kind | null>;
+}
+
+export interface Plug {
+  type: Kind;
+  optional: boolean;
+  positions: number | null;
+}
+
+export type MessageKind =
+  | "note"
+  | "cc"
+  | "pitchbend"
+  | "program"
+  | "aftertouch"
+  | "clock"
+  | "sysex"
+  | "other";
+
+export interface Sent {
+  port: string;
+  channel: number | null;
+  type: MessageKind;
+  number: number | null;
+  reads: string[];
+}
+
+/** The files, as they are. They are valid, so only what is read is described. */
+export interface Files {
+  "hardware.toml": Hardware;
+  "setup.toml": Setup;
+  [patch: `patches/${string}.toml`]: PatchFile;
+}
+
+export interface Hardware {
+  inputs?: Record<string, Input>;
+  outputs?: Record<string, Output>;
+  panic?: string;
+  locked?: boolean;
+}
+
+export interface Output {
+  type: string;
+  device?: string;
+  icon?: string;
+}
+
+export interface Input extends Output {
+  source?: string;
+  channel?: number;
+  cc?: number;
+  note?: number;
+  chip?: string;
+  pin?: string;
+  pins?: string[];
+  exclusive?: boolean;
+}
+
+export type Names = string | string[];
+
+export interface RouteFile {
+  use?: string;
+  from?: Names;
+  to?: Names;
+  inputs?: Record<string, Names>;
+  outputs?: Record<string, Names>;
+  params?: Record<string, unknown>;
+}
+
+export interface Send {
+  to: Names;
+  channel: number;
+  bank?: number | [number, number];
+  program?: number;
+  cc?: Record<string, number | boolean>;
+}
+
+export interface Setup {
+  start?: string;
+  routes?: RouteFile[];
+  send?: Send[];
+  scenes?: Record<string, { routes?: RouteFile[]; send?: Send[] }>;
+  selectors?: Record<string, Record<string, number>>;
+  controls?: { scene?: Record<string, string> | { from: string; scenes: string[] } };
+  clock?: {
+    tempo: string | { from: string };
+    from?: string;
+    to?: Names;
+    play?: string;
+  };
+}
+
+export interface PatchFile {
+  inputs?: Record<string, unknown>;
+  outputs?: Record<string, unknown>;
+  params?: Record<string, unknown>;
+}
+
+export interface Engine {
+  runs: boolean;
+  /** Why it plays nothing. */
+  problem: string | null;
+  scenes?: string[];
+  /** The port of each device, such as `input keyboard`. */
+  devices?: Record<string, string | null>;
+}
+
+export type Value = number | boolean;
+
+export interface Live {
+  scene: string | null;
+  /** Of the controls that have moved. */
+  values: Record<string, Value>;
+  /** How many messages each device has sent. */
+  messages: Record<string, number>;
+}
+
+/** In percent of the whole processor. */
+export interface Cpu {
+  engine: number | null;
+  web: number;
+  system: number;
+  cores: number;
+}
+
+export interface Traffic {
+  /** Messages per second. */
+  rate: number | null;
+  /** For a DIN socket: how much of the time the cable is busy, from 0 to 1. */
+  cable: number | null;
+  /** For a DIN socket: how late the next message would be, in seconds. */
+  late: number | null;
+}
+
+export interface Load {
+  cpu: Cpu | null;
+  outputs: Record<string, Traffic> | null;
+}
+
+export const list = (names: Names | undefined): string[] =>
+  names === undefined ? [] : typeof names === "string" ? [names] : names;
