@@ -56,6 +56,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - run: rustup toolchain install
       - run: cargo build --workspace --release --locked
+      # For information: no time makes the job fail.
+      - run: target/release/midiweaver bench
       - run: cargo test --workspace --locked
       - run: cargo install cargo-deb --version 3.8.0 --locked
       # The commit date makes each version newer than the previous one.
