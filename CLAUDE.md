@@ -35,5 +35,6 @@ Cargo workspace:
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test --workspace`
 - `cargo deny check`
+- `hardware/kicad.sh python3 hardware/check.py`, after changing `hardware/`, the connection guides or the hardware of an example (needs Docker)
 
 Work in small steps, each with tests and its own commit.

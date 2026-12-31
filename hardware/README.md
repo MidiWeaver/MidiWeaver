@@ -25,19 +25,33 @@ These are designs for [after v1](../docs/design.md#cv-and-gate), which MidiWeave
 | CV input, 0 to 5 V (MCP6002 and MCP3008, SPI) | `cv-input.kicad_sch` | [PDF](cv-input.pdf) | [SVG](cv-input-breadboard.svg) |
 | Gate input (GPIO) | `gate-input.kicad_sch` | [PDF](gate-input.pdf) | [SVG](gate-input-breadboard.svg) |
 
-Export a PDF again after changing its schematic:
+## Change a schematic
+The breadboard layouts are drawn by [breadboard.py](breadboard.py): change the layout there. Then draw the PDFs and the layouts again, and check everything:
 
 ```sh
-kicad-cli sch export pdf -o hardware/mcp3008-potentiometers.pdf hardware/mcp3008-potentiometers.kicad_sch
+hardware/kicad.sh python3 hardware/check.py --write
 ```
 
-The breadboard layouts are drawn by [breadboard.py](breadboard.py), which needs Python 3 and `kicad-cli`. It stops if the connections of a layout are not those of its schematic, so run it after changing either:
+[kicad.sh](kicad.sh) runs a command in the official image of KiCad, so it needs Docker but not KiCad. The PDFs show the version of KiCad: always export them with this one. Without `--write`, nothing is changed.
 
-```sh
-python3 hardware/breadboard.py
-```
+[check.py](check.py) looks for mistakes in:
 
-The drawings use a 40-pin header symbol named after the Pi 2 and 3: the pins used are the same on the Pi 3, 3+, 4 and 5.
+| | What it checks |
+|---|---|
+| Schematics | the electrical rules of KiCad (ERC), with an exact list of the pins left open for the parts that are not drawn |
+| Parts | the pins are those of the KiCad library; DIP or through-hole packages only |
+| Drawings | the PDFs and the layouts are up to date; a layout has the connections of its schematic |
+| Guides | wiring tables, pin names and numbers, lists of parts, colours of the resistors |
+| Rules | no 5 V from the Pi, 100 nF for each chip; the pins, buses and addresses of the examples are those of the schematics |
+
+It proves neither that the values are right, nor that a circuit works: check them against the datasheets, and measure.
+
+[test_check.py](test_check.py) makes one mistake at a time in a copy, and checks that `check.py` sees it.
+
+## The drawings
+`PWR_FLAG` is not a part: it tells KiCad that the Pi supplies this wire.
+
+The schematics use a 40-pin header symbol named after the Pi 2 and 3: the pins used are the same on the Pi 3, 3+, 4 and 5.
 
 Step-by-step instructions are in [docs/hardware/](../docs/hardware/README.md). There is no printed circuit board yet.
 
