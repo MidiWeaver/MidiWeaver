@@ -101,7 +101,8 @@ enum Data {
 /// says. What does not change keeps its text, with its comments; what moves or
 /// takes another name takes them along. An empty text makes a new file.
 ///
-/// The order of the keys means nothing in a draft: new ones come last.
+/// The order of the keys means nothing in a draft: new ones come last, but the
+/// tables of a patch come before its flows.
 ///
 /// # Errors
 /// Says why `text` cannot be read.
@@ -114,6 +115,7 @@ pub fn merge(text: &str, draft: &Draft) -> Result<String, String> {
         return Ok(text.into());
     }
     update_table(document.as_table_mut(), &draft.0, Place::Root);
+    place_before_flows(document.as_table_mut());
     let result = document.to_string();
     let mut result = format!("{head}{}", result.trim_start_matches('\n'));
     if body.is_empty() {
@@ -301,6 +303,21 @@ fn update_tables(tables: &mut ArrayOfTables, list: &[Data]) {
         // of the list.
         let first = tables.iter().filter_map(Table::position).min();
         tables.iter_mut().for_each(|table| place_at(table, first));
+    }
+}
+
+/// What a patch declares is read before the flows that use it, also when it is
+/// new.
+fn place_before_flows(root: &mut Table) {
+    let flows = root.get("flows").and_then(Item::as_array_of_tables);
+    let first = flows.and_then(|flows| flows.iter().filter_map(Table::position).min());
+    let Some(first) = first else { return };
+    for (_, item) in root.iter_mut() {
+        if let Item::Table(table) = item
+            && table.position().is_none()
+        {
+            place_at(table, Some(first - 1));
+        }
     }
 }
 
