@@ -71,13 +71,38 @@ impl std::error::Error for ConfigError {}
 /// Returns every error found, by file and line. Warnings are only given with a
 /// valid configuration.
 pub fn load(dir: &Path) -> Result<Config, Vec<ConfigError>> {
-    let mut report = Report::default();
+    load_changed(dir, &Changes::new())
+}
 
-    let names = read(&dir.join("hardware.toml"), &mut report, hardware::parse);
-    let mut library = Library::new(dir);
-    let setup = read(&dir.join("setup.toml"), &mut report, |text, problems| {
+/// The new text of some files, or `None` for those to remove. Their names are
+/// relative to the folder, such as `patches/bass.toml`.
+pub type Changes = BTreeMap<String, Option<String>>;
+
+/// Reads and validates the configuration in `dir` as it would be after these
+/// changes. Changed patches are checked even if nothing uses them.
+///
+/// # Errors
+/// Like [`load`].
+pub fn load_changed(dir: &Path, changes: &Changes) -> Result<Config, Vec<ConfigError>> {
+    let mut report = Report::default();
+    let files = Files { dir, changes };
+
+    let names = read(&files, "hardware.toml", &mut report, hardware::parse);
+    let mut library = Library::new(files);
+    let setup = read(&files, "setup.toml", &mut report, |text, problems| {
         setup::parse(text, names.as_ref(), &mut library, problems)
     });
+    for (file, text) in changes {
+        let patch = file.strip_prefix("patches/");
+        if let Some(name) = patch.and_then(|name| name.strip_suffix(".toml"))
+            && text.is_some()
+            && let Err(reason) = library.get(name)
+        {
+            let file = dir.join(file);
+            let line = None;
+            report.errors.push(ConfigError { file, line, reason });
+        }
+    }
     report.append(library.report);
     let Report {
         errors,
@@ -113,7 +138,9 @@ pub fn load(dir: &Path) -> Result<Config, Vec<ConfigError>> {
 /// Returns every error found in this file.
 pub fn load_hardware(dir: &Path) -> Result<Config, Vec<ConfigError>> {
     let mut report = Report::default();
-    let names = read(&dir.join("hardware.toml"), &mut report, hardware::parse);
+    let changes = &Changes::new();
+    let files = Files { dir, changes };
+    let names = read(&files, "hardware.toml", &mut report, hardware::parse);
     let Report { errors, warnings } = report;
     match names.and_then(hardware::Names::complete) {
         Some(hardware) if errors.is_empty() => Ok(Config {
@@ -154,24 +181,52 @@ impl Report {
     }
 }
 
+/// The files of a configuration. Their names are relative to `dir`.
+#[derive(Clone, Copy)]
+struct Files<'a> {
+    dir: &'a Path,
+    /// Used in place of the files themselves.
+    changes: &'a Changes,
+}
+
+impl Files<'_> {
+    fn path(&self, file: &str) -> PathBuf {
+        self.dir.join(file)
+    }
+
+    fn exists(&self, file: &str) -> bool {
+        let changed = self.changes.get(file).map(Option::is_some);
+        changed.unwrap_or_else(|| self.path(file).exists())
+    }
+
+    fn read(&self, file: &str) -> io::Result<String> {
+        match self.changes.get(file) {
+            Some(text) => text.clone().ok_or_else(|| io::ErrorKind::NotFound.into()),
+            None => fs::read_to_string(self.path(file)),
+        }
+    }
+}
+
 /// The patches used by the routes, each read once.
-struct Library {
-    dir: PathBuf,
+struct Library<'a> {
+    files: Files<'a>,
     /// `None` for a patch with problems, which are in `report`.
     patches: BTreeMap<String, Option<Patch>>,
     report: Report,
 }
 
-impl Library {
-    fn new(dir: &Path) -> Self {
+impl<'a> Library<'a> {
+    fn new(files: Files<'a>) -> Self {
         let mut library = Self {
-            dir: dir.join("patches"),
+            files,
             patches: BTreeMap::new(),
             report: Report::default(),
         };
         for (name, text) in SYSTEM {
-            let file = library.file(name);
-            if file.exists() {
+            let file = Self::file(name);
+            let exists = files.exists(&file);
+            let file = files.path(&file);
+            if exists {
                 library.report.errors.push(ConfigError {
                     file: file.clone(),
                     line: None,
@@ -184,8 +239,8 @@ impl Library {
         library
     }
 
-    fn file(&self, name: &str) -> PathBuf {
-        self.dir.join(format!("{name}.toml"))
+    fn file(name: &str) -> String {
+        format!("patches/{name}.toml")
     }
 
     /// `None` if the patch has problems, or why there is no such patch.
@@ -197,16 +252,15 @@ impl Library {
                     "wrong patch name `{name}`: use letters, digits, `-` and `_`"
                 ));
             }
-            let file = self.file(name);
-            let patch = match fs::read_to_string(&file) {
-                Ok(text) => check(&file, &text, &mut self.report, patch::parse),
+            let file = Self::file(name);
+            let path = self.files.path(&file);
+            let patch = match self.files.read(&file) {
+                Ok(text) => check(&path, &text, &mut self.report, patch::parse),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    return Err(format!(
-                        "unknown patch `{name}`: there is no patches/{name}.toml"
-                    ));
+                    return Err(format!("unknown patch `{name}`: there is no {file}"));
                 }
                 Err(error) => {
-                    self.report.errors.push(unreadable(&file, &error));
+                    self.report.errors.push(unreadable(&path, &error));
                     None
                 }
             };
@@ -225,14 +279,16 @@ fn unreadable(path: &Path, error: &io::Error) -> ConfigError {
 }
 
 fn read<T>(
-    path: &Path,
+    files: &Files,
+    file: &str,
     report: &mut Report,
     parse: impl FnOnce(&str, &mut Problems) -> Option<T>,
 ) -> Option<T> {
-    match fs::read_to_string(path) {
-        Ok(text) => check(path, &text, report, parse),
+    let path = files.path(file);
+    match files.read(file) {
+        Ok(text) => check(&path, &text, report, parse),
         Err(error) => {
-            report.errors.push(unreadable(path, &error));
+            report.errors.push(unreadable(&path, &error));
             None
         }
     }
