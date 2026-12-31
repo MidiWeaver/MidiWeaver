@@ -236,7 +236,7 @@ function role(config: Config, name: string, w: Words): string {
   return config.files["hardware.toml"].panic === name ? w.panics : "";
 }
 
-function sentBy(input: Input, w: Words): string {
+export function sentBy(input: Input, w: Words): string {
   switch (input.type) {
     case "cc":
       return `CC ${input.cc}`;
