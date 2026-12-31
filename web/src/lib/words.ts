@@ -2,6 +2,7 @@
 import { DEVICE_WORDS } from "./words-devices";
 import { PATCH_WORDS } from "./words-patches";
 import { SETUP_WORDS } from "./words-setup";
+import { STAGE_WORDS } from "./words-stage";
 
 export type Language = "fr" | "en";
 
@@ -22,6 +23,7 @@ const fr = {
   devices: DEVICE_WORDS.fr,
   patch: PATCH_WORDS.fr,
   board: SETUP_WORDS.fr,
+  stage: STAGE_WORDS.fr,
   files: {
     title: "Fichiers",
     edit: "Modifier le texte",
@@ -111,6 +113,7 @@ const fr = {
   playsClock: "départ et arrêt",
   givesTempo: "donne le tempo",
   panics: "arrête tout",
+  locks: "passe en concert",
   buttons: (count: number) => (count > 1 ? `${count} boutons` : "1 bouton"),
   sets: (parameter: string) => `règle ${parameter}`,
 
@@ -161,6 +164,7 @@ const en: Words = {
   devices: DEVICE_WORDS.en,
   patch: PATCH_WORDS.en,
   board: SETUP_WORDS.en,
+  stage: STAGE_WORDS.en,
   files: {
     title: "Files",
     edit: "Edit the text",
@@ -249,6 +253,7 @@ const en: Words = {
   playsClock: "start and stop",
   givesTempo: "gives the tempo",
   panics: "stops everything",
+  locks: "goes live",
   buttons: (count) => (count > 1 ? `${count} buttons` : "1 button"),
   sets: (parameter) => `sets ${parameter}`,
 

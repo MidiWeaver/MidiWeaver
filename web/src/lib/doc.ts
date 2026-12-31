@@ -138,7 +138,7 @@ export const fits = (from: Kind, to: Kind) =>
 export interface Use {
   /** `null` for every scene. */
   scene: string | null;
-  what: "route" | "send" | "scene" | "choice" | "group" | "tempo" | "clock" | "play" | "panic";
+  what: "route" | "send" | "scene" | "choice" | "group" | "tempo" | "clock" | "play" | "panic" | "live";
   /** Of a route. */
   patch?: string;
   /** The input, the output or the parameter of the patch; the group; or the
@@ -219,6 +219,7 @@ export function usesOf(doc: Doc, name: string, side: Side, config: Config): Use[
   if (clock?.from === name) everywhere("clock", "midi");
   if (clock?.play === name) everywhere("play", "on_off");
   if (doc["hardware.toml"].panic === name) everywhere("panic", "on_off");
+  if (doc["hardware.toml"].live === name) everywhere("live", "on_off");
   return uses;
 }
 
@@ -350,6 +351,7 @@ export function unlink(
   if (clock?.from === name && goes("midi")) delete clock.from;
   if (clock?.play === name && goes("on_off")) delete clock.play;
   if (doc["hardware.toml"].panic === name && goes("on_off")) delete doc["hardware.toml"].panic;
+  if (doc["hardware.toml"].live === name && goes("on_off")) delete doc["hardware.toml"].live;
 }
 
 /** Deletes a device or a control, and all that depends on it. */
@@ -401,6 +403,7 @@ export function rename(doc: Doc, from: string, to: string, side: Side, config: C
     if (input.source === from) input.source = to;
   }
   if (hardware.panic === from) hardware.panic = to;
+  if (hardware.live === from) hardware.live = to;
   const chosen = setup.controls?.scene;
   if (chosen && Array.isArray(chosen.scenes)) {
     if (chosen.from === from) chosen.from = to;

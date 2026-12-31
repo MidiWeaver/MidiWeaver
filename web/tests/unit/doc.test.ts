@@ -81,6 +81,7 @@ test("a new name goes everywhere", () => {
     ["button_2", "next"],
   ];
   for (const [from = "", to = ""] of names) rename(doc, from, to, "inputs", config);
+  doc["hardware.toml"].live = "kick";
   rename(doc, "drums", "box", "outputs", config);
   setup.clock = { tempo: { from: "cutoff" }, play: "kick", to: "box" };
   rename(doc, "cutoff", "speed", "inputs", config);
@@ -93,6 +94,7 @@ test("a new name goes everywhere", () => {
   for (const [from] of [...names, ["drums"]]) expect(text).not.toContain(`"${from}"`);
   expect(Object.keys(inputs(doc)).slice(0, 4)).toEqual(["desk", "speed", "chords", "start"]);
   expect(inputs(doc).speed?.source).toBe("desk");
+  expect(doc["hardware.toml"].live).toBe("start");
   expect(setup.selectors).toEqual({ chord_choice: { hold: 0, start: 2 } });
   expect(setup.controls).toEqual({ scene: { verse: "button_1", chorus: "next" } });
   expect(setup.clock).toEqual({ tempo: { from: "speed" }, play: "start", to: "box" });
@@ -103,6 +105,7 @@ test("what is deleted leaves nothing behind", () => {
   const setup = doc["setup.toml"];
   setup.clock = { tempo: { from: "filter_knob", default: "90bpm" }, play: "button_1", to: ["drums"] };
   doc["hardware.toml"].panic = "hold";
+  doc["hardware.toml"].live = "hold";
   remove(doc, "controller", "inputs", config);
   expect(Object.keys(inputs(doc))).toEqual(["keyboard", "pedal", "volume", "hold"]);
   // These routes needed it.
@@ -117,6 +120,7 @@ test("what is deleted leaves nothing behind", () => {
   remove(doc, "hold", "inputs", config);
   expect(setup.selectors).toBeUndefined();
   expect(doc["hardware.toml"].panic).toBeUndefined();
+  expect(doc["hardware.toml"].live).toBeUndefined();
   remove(doc, "synth", "outputs", config);
   remove(doc, "drums", "outputs", config);
   expect(setup.send).toBeUndefined();

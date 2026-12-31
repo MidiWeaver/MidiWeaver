@@ -236,7 +236,8 @@ function role(config: Config, name: string, w: Words): string {
   if (clock?.play === name) return w.playsClock;
   if (typeof clock?.tempo === "object" && clock.tempo.from === name) return w.setsTempo;
   if (clock?.from === name) return w.givesTempo;
-  return config.files["hardware.toml"].panic === name ? w.panics : "";
+  const { panic, live } = config.files["hardware.toml"];
+  return panic === name ? w.panics : live === name ? w.locks : "";
 }
 
 export function sentBy(input: Input, w: Words): string {

@@ -286,7 +286,12 @@ export const buttonsOf = (doc: Doc): string[] =>
     .map(([name]) => name);
 export const controlsGiving = (doc: Doc, kind: Kind): string[] =>
   Object.entries(kindsOf(doc)).flatMap(([name, each]) => (each === kind ? [name] : []));
-export const isWiredSwitch = (input: Input) => input.type === "switch" && kindOf(input) === "on_off";
+const isWiredSwitch = (input: Input) => input.type === "switch" && kindOf(input) === "on_off";
+/** Those that can do something for the whole setup. */
+export const wiredSwitches = (doc: Doc): string[] =>
+  Object.entries(doc["hardware.toml"].inputs ?? {}).flatMap(([name, input]) =>
+    isWiredSwitch(input) ? [name] : [],
+  );
 
 /** Puts a button in a group, at the first position that none selects yet.
  * `size` is how many there are, 0 if nothing tells. */

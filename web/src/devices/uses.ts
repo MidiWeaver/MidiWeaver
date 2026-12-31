@@ -28,5 +28,7 @@ export function usesText(use: Use, w: Words, full = true): string {
       return w.devices.plays;
     case "panic":
       return w.devices.panics;
+    case "live":
+      return w.devices.locks;
   }
 }

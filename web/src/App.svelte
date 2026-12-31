@@ -15,6 +15,8 @@
   import { preferences } from "./lib/prefs.svelte";
   import PatchesPage from "./patches/Page.svelte";
   import SettingsPage from "./settings/Page.svelte";
+  import Over from "./stage/Over.svelte";
+  import StagePage from "./stage/Page.svelte";
 
   type PageName = ComponentProps<typeof Header>["page"];
 
@@ -59,52 +61,61 @@
   onpopstate={() => (page = pageNow())}
   onbeforeunload={(event) => changed && event.preventDefault()}
 />
-<Header {desk} {page} />
-{#if link.known && !link.online}
-  <p class="notice bad" role="status">{w.offline}</p>
-{:else if link.known && engine && !engine.runs}
-  <p class="notice" role="status">{engine.problem ?? w.notRunning}</p>
-{:else if link.known && engine?.problem}
-  <p class="notice" role="status">{w.engineWaits}</p>
-{/if}
-{#if link.failed}
-  <p class="notice bad" role="alert">
-    {link.failed}
-    <button class="plain" onclick={() => (link.failed = "")}>{w.close}</button>
-  </p>
-{/if}
-{#if link.known === false}
-  <Enter {link} />
-{:else if page === "files" && link.known}
-  <FilesPage {desk} file={desk.file} />
-  {#if changed}<footer><DraftBar {desk} /></footer>{/if}
-{:else if link.errors.length}
-  <Problems title={w.errors} help={w.errorsHelp} problems={link.errors} />
-{:else if link.config && desk.draft.unread.length}
-  <!-- What the other pages show would not be what is written. -->
-  {#if desk.draft.errors.length}
-    <Problems
-      title={w.devices.cannotApply}
-      help={w.devices.cannotApplyHelp}
-      problems={desk.draft.errors}
-    />
-  {:else}
-    <p class="wait">{w.waiting}</p>
+{#snippet notices()}
+  {#if link.known && !link.online}
+    <p class="notice bad" role="status">{w.offline}</p>
+  {:else if link.known && engine && !engine.runs}
+    <p class="notice" role="status">{engine.problem ?? w.notRunning}</p>
+  {:else if link.known && engine?.problem}
+    <p class="notice" role="status">{w.engineWaits}</p>
   {/if}
-  <footer><DraftBar {desk} /></footer>
-{:else if link.config}
-  {#if page === "devices"}
-    <DevicesPage {desk} />
-  {:else if page === "patches"}
-    <PatchesPage {bench} />
-  {:else if page === "settings"}
-    <SettingsPage {desk} />
-  {:else if board.config && board.studio}
-    <Setup {board} config={board.config} drawn={board.studio} />
+  {#if link.failed}
+    <p class="notice bad" role="alert">
+      {link.failed}
+      <button class="plain" onclick={() => (link.failed = "")}>{w.close}</button>
+    </p>
   {/if}
-  {#if changed}<footer><DraftBar {desk} /></footer>{/if}
+{/snippet}
+{#if link.known && link.stage?.on}
+  <StagePage {link}>{@render notices()}</StagePage>
 {:else}
-  <p class="wait">{link.known === null && !link.online ? w.noServer : w.waiting}</p>
+  <Header {desk} {page} />
+  {@render notices()}
+  {#if link.known === false}
+    <Enter {link} />
+  {:else if link.over}
+    <Over {link} />
+  {:else if page === "files" && link.known}
+    <FilesPage {desk} file={desk.file} />
+    {#if changed}<footer><DraftBar {desk} /></footer>{/if}
+  {:else if link.errors.length}
+    <Problems title={w.errors} help={w.errorsHelp} problems={link.errors} />
+  {:else if link.config && desk.draft.unread.length}
+    <!-- What the other pages show would not be what is written. -->
+    {#if desk.draft.errors.length}
+      <Problems
+        title={w.devices.cannotApply}
+        help={w.devices.cannotApplyHelp}
+        problems={desk.draft.errors}
+      />
+    {:else}
+      <p class="wait">{w.waiting}</p>
+    {/if}
+    <footer><DraftBar {desk} /></footer>
+  {:else if link.config}
+    {#if page === "devices"}
+      <DevicesPage {desk} />
+    {:else if page === "patches"}
+      <PatchesPage {bench} />
+    {:else if page === "settings"}
+      <SettingsPage {desk} />
+    {:else if board.config && board.studio}
+      <Setup {board} config={board.config} drawn={board.studio} />
+    {/if}
+    {#if changed}<footer><DraftBar {desk} /></footer>{/if}
+  {:else}
+    <p class="wait">{link.known === null && !link.online ? w.noServer : w.waiting}</p>
+  {/if}
 {/if}
 
 <style>

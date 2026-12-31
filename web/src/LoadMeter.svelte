@@ -229,6 +229,7 @@
     .load {
       order: 1;
       flex: 1 0 100%;
+      min-width: 0;
       margin: 0 -16px -10px;
       border-top: 1px solid var(--track);
     }
@@ -242,11 +243,20 @@
     }
 
     .cpu .track {
-      width: 60px;
+      width: 40px;
     }
 
     .outputs .track {
-      width: 40px;
+      width: 30px;
+    }
+
+    .outputs {
+      min-width: 0;
+    }
+
+    .outputs b {
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .more {

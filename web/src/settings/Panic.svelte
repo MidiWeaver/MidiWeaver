@@ -2,17 +2,12 @@
 <script lang="ts">
   import type { Desk } from "../lib/desk.svelte";
   import { preferences } from "../lib/prefs.svelte";
-  import { isWiredSwitch } from "../lib/routes";
+  import { wiredSwitches } from "../lib/routes";
   import PickButton from "../setup/PickButton.svelte";
 
   const { desk }: { desk: Desk } = $props();
   const b = $derived(preferences.words.board);
   const { panic } = $derived(desk.hardware);
-  const switches = $derived(
-    Object.entries(desk.hardware.inputs ?? {}).flatMap(([name, input]) =>
-      isWiredSwitch(input) ? [name] : [],
-    ),
-  );
 </script>
 
 <div class="box">
@@ -31,7 +26,7 @@
         {desk}
         label={b.panicButton}
         value={panic ?? null}
-        options={switches}
+        options={wiredSwitches(desk.draft.doc)}
         none={b.noButton}
         onpick={(button) =>
           desk.draft.change((doc) => {
