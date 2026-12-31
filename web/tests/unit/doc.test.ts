@@ -6,6 +6,7 @@ import {
   type Doc,
   add,
   brokenUses,
+  canWait,
   ccReads,
   choicesOf,
   cleanName,
@@ -151,6 +152,21 @@ test("another reading breaks the links that cannot take it", () => {
   expect(knob.as).toBeUndefined();
   readAs(inputs(doc).filter_knob as Input, "on_off");
   expect(brokenUses(doc, "filter_knob", config)).toEqual([]);
+});
+
+test("a setting that no longer applies is taken out", () => {
+  const knob: Input = { type: "cc", cc: 1, pickup: true };
+  readAs(knob, "on_off");
+  expect(knob).toEqual({ type: "cc", cc: 1, as: "on_off" });
+  const pad: Input = { type: "note", note: 1, as: "unipolar", release: "zero" };
+  readAs(pad, "on_off");
+  expect(pad).toEqual({ type: "note", note: 1 });
+  // Only a knob can wait for the value in use.
+  expect([{ type: "cc", cc: 1 }, { type: "pitchbend" }, { type: "adc" }].map(canWait)).toEqual([
+    true,
+    false,
+    true,
+  ]);
 });
 
 test("a name is free, and suits the files", () => {
