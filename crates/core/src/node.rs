@@ -291,6 +291,11 @@ pub(crate) fn combine(operation: Operation, first: Option<f64>, with: &[Operand]
     if operation == Operation::Diff && first.is_none() {
         return None;
     }
+    // Constants alone say nothing of the controls.
+    let mut inputs = with.iter().filter(|operand| operand.input.is_some());
+    if first.is_none() && !inputs.any(|operand| operand.value.is_some()) {
+        return None;
+    }
     let known = || first.into_iter().chain(with.iter().filter_map(|o| o.value));
     let result = known().reduce(|a, b| match operation {
         Operation::Sum | Operation::Avg => a + b,

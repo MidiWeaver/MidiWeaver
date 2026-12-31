@@ -8,7 +8,7 @@ Subtracts other inputs from the value received.
 
 | Key | Values | Default | `"$name"` |
 |---|---|---|---|
-| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), or a list of them | required | no |
+| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), a number, or a list of them | required | no |
 
 Every input of `with` is subtracted from the value received: the order matters. [Combine several controls](../guides/combine-controls.md) explains when a message is sent and what happens at startup.
 
@@ -39,6 +39,7 @@ to = "out"
 | 0.8 | 1 | -0.2, sent as 0 |
 
 ## Good to know
+- With a number instead of an input, it lowers the result by the same amount everywhere: `with = 0.1`.
 - Nothing is sent until the value received is known: there is nothing to subtract from.
 - The difference of two `unipolar` values is `unipolar`, even when it is negative. It is limited to 0 when it becomes MIDI.
 - For the distance between two controls, whichever is the higher, add [`abs`](abs.md) after it.

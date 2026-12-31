@@ -8,7 +8,7 @@ Gives the smallest of the value received and other inputs.
 
 | Key | Values | Default | `"$name"` |
 |---|---|---|---|
-| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), or a list of them | required | no |
+| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), a number, or a list of them | required | no |
 
 [Combine several controls](../guides/combine-controls.md) explains when a message is sent and what happens at startup.
 
@@ -38,6 +38,7 @@ to = "out"
 | 0.9 | 0.6 | 0.6 |
 
 ## Good to know
+- With a number instead of an input, the ceiling is fixed: with `with = 0.8`, the last fifth of the fader does nothing.
 - Moving the fader above the ceiling sends nothing, because the result does not change.
 - For a floor, use [`max`](max.md).
 - A `bipolar` is compared as it is: -1 is smaller than 0.
