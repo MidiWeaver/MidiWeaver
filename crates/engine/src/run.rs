@@ -274,7 +274,7 @@ where
         self.links.reset(config);
         self.links.update(notices);
         self.look(|view| {
-            view.scenes.clone_from(&config.setup.scenes);
+            view.show(config);
             view.problem = None;
         });
     }
@@ -326,6 +326,7 @@ where
         let load = Load {
             inputs: if closed { Vec::new() } else { inputs.collect() },
             outputs: closed.then(|| outputs.collect()),
+            heard: vec![0; router.inputs()],
             router,
             log,
             done,
@@ -337,7 +338,7 @@ where
             sent.map_err(|_| failed())?;
             // What the engine no longer uses is dropped here.
             drop(finished.recv().map_err(|_| failed())?);
-            view.scenes.clone_from(&config.setup.scenes);
+            view.show(&config);
         }
         running.printer = printer;
         running.state = match self.options.limit {

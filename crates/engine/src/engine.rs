@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use midiweaver_core::midi::Message;
 use midiweaver_core::router::{PortId, Router, Waiting};
+use midiweaver_core::value::Value;
 use midiweaver_io::midi::Sink;
 
 use crate::state::SharedScene;
@@ -31,6 +32,8 @@ pub enum Event {
     Scene(usize),
     /// Goes on with another configuration.
     Load(Box<Load>),
+    /// Fills in what somebody wants to see.
+    Look(Box<Look>),
     Panic,
     Stop,
 }
@@ -44,10 +47,40 @@ pub struct Load {
     pub inputs: Vec<Option<PortId>>,
     /// The new outputs, not connected yet. `None` if they are the same.
     pub outputs: Option<Vec<Output>>,
+    /// Zeros, one for each input of `router`.
+    pub heard: Vec<u64>,
     /// Receives what is no longer used, to drop it away from the real-time
     /// thread.
     pub done: Sender<Box<Self>>,
 }
+
+/// What the engine shows of itself. Whoever asks for it makes room for
+/// everything, and nothing is stored while nobody asks.
+#[derive(Debug)]
+pub struct Look {
+    pub scene: Option<usize>,
+    /// Of the controls and the groups of buttons, as [`Router::values`] gives
+    /// them.
+    pub values: Vec<Option<Value>>,
+    /// How many messages each MIDI input has received.
+    pub heard: Vec<u64>,
+    pub outputs: Vec<Traffic>,
+    /// With room for the answer, so that the real-time thread never waits.
+    pub done: SyncSender<Box<Self>>,
+}
+
+/// What an output has received since it exists.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Traffic {
+    pub messages: u64,
+    /// If it were a DIN cable, how late a message sent now would arrive.
+    pub late: Duration,
+    /// How long a DIN cable would have been busy.
+    pub busy: Duration,
+}
+
+/// How long a byte lasts on a DIN cable: 10 bits at 31250 bits per second.
+const BYTE: Duration = Duration::from_micros(320);
 
 /// Printed by another thread.
 #[derive(Debug, PartialEq)]
@@ -78,6 +111,27 @@ pub struct Output {
     sink: Option<Box<dyn Sink>>,
     /// A failure is reported once, until a message goes through again.
     failed: bool,
+    messages: u64,
+    busy: Duration,
+    /// When a DIN cable would be free.
+    free: Duration,
+}
+
+impl Output {
+    fn count(&mut self, bytes: usize, now: Duration) {
+        let time = BYTE * u32::try_from(bytes).unwrap_or(u32::MAX);
+        self.messages += 1;
+        self.busy += time;
+        self.free = self.free.max(now) + time;
+    }
+
+    const fn traffic(&self, now: Duration) -> Traffic {
+        Traffic {
+            messages: self.messages,
+            late: self.free.saturating_sub(now),
+            busy: self.busy,
+        }
+    }
 }
 
 pub struct Engine {
@@ -85,6 +139,9 @@ pub struct Engine {
     /// See [`Load::inputs`]. Empty if they have not changed.
     inputs: Vec<Option<PortId>>,
     outputs: Vec<Output>,
+    /// See [`Look::heard`].
+    heard: Vec<u64>,
+    now: Duration,
     bytes: Vec<u8>,
     /// Entries are dropped rather than waiting for the printer.
     log: SyncSender<Log>,
@@ -96,9 +153,11 @@ pub struct Engine {
 impl Engine {
     pub fn new(router: Router, outputs: usize, log: SyncSender<Log>, log_events: bool) -> Self {
         Self {
+            heard: vec![0; router.inputs()],
             router,
             inputs: Vec::new(),
             outputs: (0..outputs).map(|_| Output::default()).collect(),
+            now: Duration::ZERO,
             bytes: Vec::with_capacity(1024),
             log,
             log_events,
@@ -119,6 +178,7 @@ impl Engine {
     /// Moves the time to `now`: sends what was held back until then, and reports
     /// the switches that changed while they were being debounced.
     pub fn poll(&mut self, now: Duration) {
+        self.now = now;
         let (router, send) = self.split();
         let before = router.scene();
         router.poll(now, send);
@@ -162,6 +222,7 @@ impl Engine {
             bytes,
             log,
             log_events,
+            now,
             ..
         } = self;
         let send = |to: PortId, message: &Message| {
@@ -174,6 +235,7 @@ impl Engine {
             match sink.send(bytes) {
                 Ok(()) => {
                     output.failed = false;
+                    output.count(bytes.len(), *now);
                     if *log_events {
                         let _ = log.try_send(Log::Sent(to, message.clone()));
                     }
@@ -214,6 +276,7 @@ impl Engine {
         std::mem::swap(&mut self.router, &mut load.router);
         std::mem::swap(&mut self.log, &mut load.log);
         std::mem::swap(&mut self.inputs, &mut load.inputs);
+        std::mem::swap(&mut self.heard, &mut load.heard);
         if let Some(outputs) = &mut load.outputs {
             std::mem::swap(&mut self.outputs, outputs);
         }
@@ -221,6 +284,24 @@ impl Engine {
         let done = load.done.clone();
         // If nobody waits for it any more, it is dropped here.
         let _ = done.send(load);
+    }
+
+    /// What has no room is left out.
+    fn look(&mut self, mut look: Box<Look>) {
+        look.scene = self.router.scene();
+        self.router.values(|place, value| {
+            if let Some(room) = look.values.get_mut(place) {
+                *room = value;
+            }
+        });
+        for (room, heard) in look.heard.iter_mut().zip(&self.heard) {
+            *room = *heard;
+        }
+        for (room, output) in look.outputs.iter_mut().zip(&self.outputs) {
+            *room = output.traffic(self.now);
+        }
+        let done = look.done.clone();
+        let _ = done.try_send(look);
     }
 
     /// Handles an event at time `now`. Returns `false` once the engine has to
@@ -235,16 +316,25 @@ impl Engine {
                 self.load(load);
                 return true;
             }
+            Event::Look(look) => {
+                self.look(look);
+                return true;
+            }
+            Event::Midi(input, _) => {
+                if let Some(heard) = self.heard.get_mut(input.index()) {
+                    *heard += 1;
+                }
+            }
             Event::Initial(input, closed) => {
                 // Nothing is sent.
                 self.router.init_switch(input, closed);
                 return true;
             }
             Event::OutputConnected(id, sink) => {
-                self.outputs[id.index()] = Output {
-                    sink: Some(sink),
-                    failed: false,
-                };
+                let output = &mut self.outputs[id.index()];
+                output.sink = Some(sink);
+                output.failed = false;
+                output.free = Duration::ZERO;
                 let (router, send) = self.split();
                 router.connected(id, send);
                 return true;
@@ -290,7 +380,8 @@ impl Engine {
             Event::Initial(..)
             | Event::OutputConnected(..)
             | Event::OutputDisconnected(..)
-            | Event::Load(_) => {}
+            | Event::Load(_)
+            | Event::Look(_) => {}
         }
         true
     }
@@ -512,5 +603,46 @@ mod tests {
         }
         assert_eq!(logged.try_iter().collect::<Vec<_>>(), [Log::Scene(1)]);
         assert_eq!(active.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_look_shows_what_goes_through() {
+        let router = Router::new(&config("03-chord"));
+        let input = router.input("keyboard").unwrap();
+        let output = router.output("synth").unwrap();
+        let mut engine = Engine::new(router, 1, sync_channel(1).0, false);
+        let sink = Box::new(FakeSink::default());
+        engine.handle(Event::OutputConnected(output, sink), NOW);
+        let mut look = |now| {
+            let (done, filled) = sync_channel(1);
+            let look = Look {
+                scene: Some(5),
+                values: Vec::new(),
+                heard: vec![0],
+                outputs: vec![Traffic::default()],
+                done,
+            };
+            engine.handle(Event::Look(Box::new(look)), now);
+            let look = filled.try_recv().unwrap();
+            assert_eq!(look.scene, None);
+            let note = Message::parse(&[0x90, 60, 100]).unwrap();
+            engine.handle(Event::Midi(input, note), now);
+            (look.heard[0], look.outputs[0])
+        };
+        assert_eq!(look(NOW), (0, Traffic::default()));
+        // Three notes of three bytes.
+        let time = |bytes: u32| BYTE * bytes;
+        let traffic = |messages, late, busy| Traffic {
+            messages,
+            late,
+            busy,
+        };
+        assert_eq!(look(NOW), (1, traffic(3, time(9), time(9))));
+        // Releases of the same notes come before they sound again.
+        let (heard, second) = look(time(4));
+        assert_eq!((heard, second.late), (2, second.busy - time(4)));
+        let (heard, third) = look(Duration::from_secs(1));
+        assert_eq!((heard, third.late), (3, NOW));
+        assert!(third.busy > second.busy);
     }
 }
