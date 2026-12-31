@@ -72,6 +72,7 @@ to = "synth"
 ```
 
 ## Next
+- [The web page](guides/web.md) shows your setup in a browser. It also adds devices, knobs and buttons: move one, and it is found.
 - To play without starting it by hand, [start it with the Pi](guides/start-with-the-pi.md).
 - [Concepts](concepts.md) explains how these files fit together.
 - The other examples, in `/usr/share/doc/midiweaver/examples`:

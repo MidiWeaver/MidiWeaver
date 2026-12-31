@@ -52,6 +52,9 @@ Each guide shows a layout for a breadboard of 400 holes, with every part and wir
 - Any free hole of the same column, or of the same rail, does the same.
 - As in the schematics, only the first and the last of several identical parts are drawn.
 
+## Which pins are free?
+The [web page](../guides/web.md#devices-add-a-knob-a-pedal-a-synthesizer) draws the header of the Pi with what already uses it. *Add something wired* lists the wires to make, then writes the configuration.
+
 ## Before wiring
 - Power the Pi off.
 - Use 3.3 V only. **5 V on a pin of the Pi can destroy it.**

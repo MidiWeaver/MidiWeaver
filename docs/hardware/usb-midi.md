@@ -15,6 +15,7 @@ A device with only round 5-pin DIN sockets, such as many older instruments, need
 Plug the device into any USB-A port of the Pi 3, 3+, 4 or 5. On Pi 4 and 5, the USB 2 (black) and USB 3 (blue) ports both work. The power connector of the Pi is not a port for MIDI devices.
 
 ## Configuration
+The [web page](../guides/web.md#devices-add-a-knob-a-pedal-a-synthesizer) shows the devices plugged in, and writes this for you. By hand:
 
 ```toml
 [inputs.keyboard]

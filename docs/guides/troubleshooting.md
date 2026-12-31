@@ -43,7 +43,9 @@ Stop `run`, then use `midiweaver monitor <folder>` and play:
 - If you have both sockets, [connect one to the other](../hardware/midi-din-in.md#check) to know whether the device or the Pi is at fault.
 
 ## Which CC does my knob send?
-Start this, then turn the knob or hit the pad:
+In the [web page](web.md#devices-add-a-knob-a-pedal-a-synthesizer), *Add a knob or a button* finds it when you move the knob, and writes it in the file.
+
+Without the page, start this, then turn the knob or hit the pad:
 
 ```sh
 midiweaver monitor

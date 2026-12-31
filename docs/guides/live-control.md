@@ -3,7 +3,7 @@
 A knob, a fader or a switch can change how a patch behaves, while you play. The example `05-live` does this: a knob selects the kind of chord.
 
 ## 1. Name the control
-In `hardware.toml`. It can be a control of a MIDI controller:
+The [web page](web.md#devices-add-a-knob-a-pedal-a-synthesizer) does this step when you move the knob. By hand, write it in `hardware.toml`. It can be a control of a MIDI controller:
 
 ```toml
 [inputs.chord_knob]
