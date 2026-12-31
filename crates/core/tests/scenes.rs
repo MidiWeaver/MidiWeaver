@@ -233,6 +233,50 @@ to = "synth"
 }
 
 #[test]
+fn a_key_keeps_the_settings_it_was_pressed_with_in_another_scene() {
+    let setup = r#"
+start = "a"
+controls.scene = { a = "one", b = "two" }
+[[scenes.a.routes]]
+from = "level"
+use = "to_cc"
+params = { cc = 7, channel = 1 }
+to = "synth"
+[[scenes.b.routes]]
+from = "keys"
+use = "octave"
+params = { shift = "knob" }
+to = "synth"
+"#;
+    let patch = r#"
+[inputs]
+keys = "midi"
+[outputs]
+out = "midi"
+[params]
+shift = { type = "selector", options = [0, 12], default = 0 }
+[[flows]]
+from = "keys"
+through = [{ node = "transpose", semitones = "$shift" }]
+to = "out"
+"#;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("scenes_pressed");
+    fs::create_dir_all(dir.join("patches")).unwrap();
+    fs::write(dir.join("patches/octave.toml"), patch).unwrap();
+    let mut router = router("pressed", setup);
+    // Nothing plays in this scene.
+    assert!(handle(&mut router, "keys", &note_on(1, 60)).is_empty());
+    handle(&mut router, "desk", &cc(1, 3, 127));
+    handle(&mut router, "desk", &cc(1, 2, 127));
+    assert_eq!(
+        handle(&mut router, "keys", &note_on(1, 62)),
+        [note_on(1, 74)]
+    );
+    let sent = handle(&mut router, "keys", &note_off(1, 60));
+    assert_eq!(sent, [note_off(1, 60)]);
+}
+
+#[test]
 fn a_potentiometer_sends_only_once_it_is_turned() {
     let setup = r#"
 start = "a"
