@@ -112,7 +112,7 @@ Steps, each in its own pull request:
 4. Done. `midiweaver web`: access, scene tabs, setup and live values, read-only. The latency remains to be measured on a Pi with the UI open and closed.
 5. Done. Devices, and MIDI learn. Finding the pins of what is wired remains to be tried on a Pi.
 6. Done. The patch editor, with a trial of the draft.
-7. Changing the setup, the scenes and the settings.
+7. Done. Changing the setup, the scenes and the settings. Sending the messages of a scene without starting it, and starting the clock from the page, need new commands of the engine: later, if they are missed.
 8. The text editor, and locking the UI during live use.
 
 ## Ideas for nodes
