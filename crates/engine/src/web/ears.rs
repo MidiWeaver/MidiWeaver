@@ -14,11 +14,9 @@ use serde_json::{Value, json};
 
 use crate::listen::{Heard, Listener, described};
 
-/// The GPIOs that nothing takes unless `hardware.toml` says so: neither the
-/// buses nor the serial port of the header.
-const FREE: [u8; 17] = [
-    4, 5, 6, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-];
+/// The GPIOs where a contact is looked for. A sound card or a bus may use the
+/// others without `hardware.toml` saying so, and would stop working.
+const FREE: [u8; 12] = [4, 5, 6, 12, 13, 17, 22, 23, 24, 25, 26, 27];
 
 /// Opens the MIDI ports, or says why it cannot.
 pub type Open<B> = fn() -> Result<B, String>;
@@ -158,8 +156,8 @@ fn used(dir: &Path) -> BTreeSet<u8> {
         match input {
             Input::Switch { pins, .. } => add(pins, &mut used),
             Input::Encoder { pins, .. } => add(pins, &mut used),
-            // The second bus, which takes these.
-            Input::Adc { bus, .. } if bus.bus == 1 => used.extend(16..=21),
+            // The chip selects of the second bus.
+            Input::Adc { bus, .. } if bus.bus == 1 => used.extend(16..=18),
             _ => {}
         }
     }
