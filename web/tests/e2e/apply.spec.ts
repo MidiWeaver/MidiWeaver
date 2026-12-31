@@ -112,8 +112,9 @@ test("a draft is written, with the real server", async ({ page }) => {
   expect(readFileSync(file, "utf8")).toBe(before);
 
   await page.getByRole("button", { name: "Apply" }).click();
+  // Once nothing is said of a draft any more, it is written.
+  await expect(page.getByText(/^(Draft|Checking…|Applying…)$/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Apply" })).toBeDisabled();
-  await expect(page.getByText("Draft", { exact: true })).toHaveCount(0);
   // The rest of the file is as it was, with its comments.
   expect(readFileSync(file, "utf8")).toBe(before.replaceAll("filter_knob", "cutoff"));
   expect(readFileSync(join(folder, "demo", "setup.toml"), "utf8")).toContain("cutoff");
