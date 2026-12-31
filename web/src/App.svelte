@@ -1,15 +1,29 @@
 <script lang="ts">
+  import { untrack } from "svelte";
+  import DraftBar from "./DraftBar.svelte";
   import Enter from "./Enter.svelte";
   import Header from "./Header.svelte";
   import Problems from "./Problems.svelte";
   import Setup from "./Setup.svelte";
+  import DevicesPage from "./devices/Page.svelte";
+  import { Desk } from "./lib/desk.svelte";
   import { Link } from "./lib/link.svelte";
   import { preferences } from "./lib/prefs.svelte";
 
   const link = new Link();
   link.start();
+  const desk = new Desk(link);
   const w = $derived(preferences.words);
   const engine = $derived(link.engine);
+
+  const pageNow = () => (location.hash === "#devices" ? "devices" : "setup");
+  let page = $state<"setup" | "devices">(pageNow());
+  const changed = $derived(desk.draft.changed.length > 0);
+
+  $effect(() => {
+    const { config } = link;
+    if (config) untrack(() => desk.draft.follow(config));
+  });
 
   $effect(() => {
     document.documentElement.lang = preferences.language;
@@ -17,7 +31,14 @@
   });
 </script>
 
-<Header {link} />
+<svelte:window
+  onhashchange={() => {
+    page = pageNow();
+    scrollTo(0, 0);
+  }}
+  onbeforeunload={(event) => changed && event.preventDefault()}
+/>
+<Header {desk} {page} />
 {#if link.known && !link.online}
   <p class="notice bad" role="status">{w.offline}</p>
 {:else if link.known && engine && !engine.runs}
@@ -36,7 +57,12 @@
 {:else if link.errors.length}
   <Problems title={w.errors} help={w.errorsHelp} problems={link.errors} />
 {:else if link.config}
-  <Setup {link} config={link.config} />
+  {#if page === "devices"}
+    <DevicesPage {desk} />
+  {:else}
+    <Setup {link} config={link.config} />
+  {/if}
+  {#if changed}<footer><DraftBar {desk} /></footer>{/if}
 {:else}
   <p class="wait">{link.known === null && !link.online ? w.noServer : w.waiting}</p>
 {/if}
@@ -55,6 +81,29 @@
 
   .bad {
     color: var(--bad);
+  }
+
+  /* The header holds it when there is room. */
+  footer {
+    display: none;
+  }
+
+  @media (max-width: 1079px) {
+    footer {
+      position: sticky;
+      bottom: 0;
+      z-index: 2;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bar);
+      color: var(--on-bar);
+    }
+
+    footer > :global(.says) {
+      margin-right: auto;
+    }
   }
 
   .wait {
