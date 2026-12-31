@@ -41,12 +41,10 @@ const fr = {
   dropWith: (routes: number) =>
     routes > 1 ? `Ces ${routes} routes partent avec lui.` : "Cette route part avec lui.",
   back: "Retour au patch",
-  close: "Fermer",
 
   comesIn: "Ce qui entre",
   goesOut: "Ce qui sort",
   canBeSet: "Ce qui se règle",
-  nothing: "rien encore",
   addInput: "Ajouter une entrée",
   addOutput: "Ajouter une sortie",
   addLine: "Ajouter une ligne",
@@ -218,11 +216,9 @@ const fr = {
   highest: "jusqu’en haut",
   units: { ms: "ms", s: "s", Hz: "Hz", bpm: "bpm", note: "valeur de note" } as Record<Unit, string>,
   unitOf: (label: string) => `Unité, ${label}`,
-  noteOf: "Valeur de note",
   coarse: "MSB (CC 0)",
   fine: "LSB (CC 32)",
   sendBank: "Envoyer aussi une banque",
-  noTempo: "Une valeur de note a besoin d’un tempo, dans [clock] de setup.toml.",
 
   messages: "Messages",
   channels: "Canaux",
@@ -337,12 +333,10 @@ const en: PatchWords = {
   dropWith: (routes) =>
     routes > 1 ? `These ${routes} routes go with it.` : "This route goes with it.",
   back: "Back to the patch",
-  close: "Close",
 
   comesIn: "What comes in",
   goesOut: "What goes out",
   canBeSet: "What can be set",
-  nothing: "nothing yet",
   addInput: "Add an input",
   addOutput: "Add an output",
   addLine: "Add a line",
@@ -508,11 +502,9 @@ const en: PatchWords = {
   highest: "up to the highest",
   units: { ms: "ms", s: "s", Hz: "Hz", bpm: "bpm", note: "note value" },
   unitOf: (label) => `Unit, ${label}`,
-  noteOf: "Note value",
   coarse: "MSB (CC 0)",
   fine: "LSB (CC 32)",
   sendBank: "Also send a bank",
-  noTempo: "A note value needs a tempo, in [clock] of setup.toml.",
 
   messages: "Messages",
   channels: "Channels",
