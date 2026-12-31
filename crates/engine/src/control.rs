@@ -325,6 +325,18 @@ impl Engine {
             None => Ok(answer["ok"].take()),
         }
     }
+
+    /// Returns the warnings.
+    fn reload(&mut self) -> Result<Vec<String>, String> {
+        let stream = self.stream.get_ref();
+        let patient = stream.set_read_timeout(Some(LONG_PATIENCE));
+        patient.map_err(|error| error.to_string())?;
+        let answer = self.ask(&json!({ "call": "reload" }))?;
+        let warnings = answer["warnings"].as_array().into_iter().flatten();
+        Ok(warnings
+            .filter_map(|warning| Some(warning.as_str()?.to_owned()))
+            .collect())
+    }
 }
 
 /// The folders where an engine may have its socket.
@@ -389,6 +401,30 @@ pub fn reload() -> Result<(), String> {
     }
     println!("configuration reloaded");
     Ok(())
+}
+
+/// Reloads the engine that runs the configuration in `dir`, and returns its
+/// warnings. `None` if there is none.
+pub fn reload_folder(dir: &Path) -> Result<Option<Vec<String>>, String> {
+    load_folder(&folders(), dir)
+}
+
+fn load_folder(folders: &[PathBuf], dir: &Path) -> Result<Option<Vec<String>>, String> {
+    let (mut engines, _) = running(folders);
+    let real = |dir: &Path| fs::canonicalize(dir).unwrap_or_else(|_| dir.into());
+    let dir = real(dir);
+    engines.retain_mut(|engine| {
+        let state = engine.ask(&json!({ "call": "state" }));
+        let folder = state
+            .ok()
+            .and_then(|state| Some(state["folder"].as_str()?.to_owned()));
+        folder.is_some_and(|folder| real(Path::new(&folder)) == dir)
+    });
+    match &mut engines[..] {
+        [] => Ok(None),
+        [engine] => engine.reload().map(Some),
+        _ => Err("several MidiWeavers are running this folder: stop all but one".into()),
+    }
 }
 
 fn describe_all(folders: &[PathBuf]) -> Result<String, String> {
@@ -456,15 +492,7 @@ fn change_scene(folders: &[PathBuf], name: &str) -> Result<(), String> {
 
 /// Returns the warnings.
 fn load_again(folders: &[PathBuf]) -> Result<Vec<String>, String> {
-    let mut engine = only(folders)?;
-    let stream = engine.stream.get_ref();
-    let patient = stream.set_read_timeout(Some(LONG_PATIENCE));
-    patient.map_err(|error| error.to_string())?;
-    let answer = engine.ask(&json!({ "call": "reload" }))?;
-    let warnings = answer["warnings"].as_array().into_iter().flatten();
-    Ok(warnings
-        .filter_map(|warning| Some(warning.as_str()?.to_owned()))
-        .collect())
+    only(folders)?.reload()
 }
 
 fn panic_all(folders: &[PathBuf]) -> Result<(), String> {
@@ -612,6 +640,17 @@ mod tests {
         assert_eq!(
             change_scene(&folders[1..], "chorus").unwrap_err(),
             "this configuration has no scene"
+        );
+        // Only the one that has this folder.
+        let load = |folders: &[PathBuf], dir: &str| load_folder(folders, Path::new(dir));
+        assert_eq!(load(&folders, "/x/01-merge"), Ok(None));
+        let warnings = Some(vec!["a".to_owned(), "b".into()]);
+        assert_eq!(load(&folders, "/x/06-scenes"), Ok(warnings));
+        assert_eq!(load(&folders, "/x/06-scenes"), Err("wrong".into()));
+        let twice = [&folders[..], &folders[1..]].concat();
+        assert_eq!(
+            load(&twice, "/x/00-passthrough").unwrap_err(),
+            "several MidiWeavers are running this folder: stop all but one"
         );
         assert_eq!(panic_all(&folders), Ok(()));
         assert_eq!((first.join().unwrap(), second.join().unwrap()), (1, 1));

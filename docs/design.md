@@ -108,7 +108,7 @@ browser ──WebSocket──> midiweaver web ──Unix socket──> midiweave
 Steps, each in its own pull request:
 1. Done. The socket of the engine, with state, scene and panic.
 2. Done. Reload without stopping.
-3. Writing TOML with its comments, history and rollback.
+3. Done. Writing TOML with its comments, history and rollback.
 4. `midiweaver web`: access, scene tabs, setup and live values, read-only. The latency is measured on a Pi with the UI open and closed.
 5. Devices, and MIDI learn.
 6. The patch editor.

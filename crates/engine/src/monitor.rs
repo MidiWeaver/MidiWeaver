@@ -78,6 +78,7 @@ pub const fn direction(clicks: i16) -> &'static str {
 
 /// Watches the inputs of `hardware.toml` until Ctrl-C, or for `limit`.
 pub fn folder(dir: &Path, limit: Option<Duration>) -> ExitCode {
+    crate::recover(dir);
     let Some(mut config) = crate::report(midiweaver_core::config::load_hardware(dir)) else {
         return ExitCode::FAILURE;
     };

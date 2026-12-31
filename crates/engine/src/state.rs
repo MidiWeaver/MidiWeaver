@@ -1,12 +1,14 @@
 //! `state.toml`: the last active scene, for `resume` in `setup.toml`.
 
-use std::fs::{self, File};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use midiweaver_core::config::{self, Setup};
+
+use crate::store;
 
 /// The active scene, which the real-time thread only has to store.
 pub type SharedScene = Arc<AtomicUsize>;
@@ -81,25 +83,13 @@ impl State {
         let text = format!(
             "# Written by MidiWeaver for `resume`. Without this file, it starts with `start`.\nscene = {name}\n"
         );
-        replace(&self.file, &text).map_err(|error| {
+        store::replace(&self.file, &text).map_err(|error| {
             format!(
                 "{}: cannot save the active scene: {error}",
                 self.file.display()
             )
         })
     }
-}
-
-/// Leaves the old or the new content, even if the power fails.
-fn replace(file: &Path, text: &str) -> io::Result<()> {
-    let temporary = file.with_extension("tmp");
-    let mut new = File::create(&temporary)?;
-    new.write_all(text.as_bytes())?;
-    new.sync_all()?;
-    fs::rename(&temporary, file)?;
-    // An empty parent is the current folder.
-    let dir = file.parent().filter(|dir| *dir != Path::new(""));
-    File::open(dir.unwrap_or(Path::new(".")))?.sync_all()
 }
 
 #[cfg(test)]

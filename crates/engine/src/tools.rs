@@ -3,16 +3,20 @@
 
 use std::collections::VecDeque;
 use std::fs;
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use midiweaver_core::config::Changes;
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Map, Value, json};
+
+use crate::control;
+use crate::store::{self, Folder, Seen};
 
 /// Where the package installs `docs` and `examples`.
 const INSTALLED: &str = "/usr/share/doc/midiweaver";
@@ -36,6 +40,8 @@ pub struct Tools {
     /// The configuration.
     dir: PathBuf,
     installed: PathBuf,
+    /// The files as the assistant knows them.
+    seen: Mutex<Seen>,
 }
 
 impl Tools {
@@ -44,6 +50,7 @@ impl Tools {
             program,
             dir: dir.into(),
             installed: INSTALLED.into(),
+            seen: Mutex::default(),
         }
     }
 
@@ -77,7 +84,7 @@ impl Tools {
                     "additionalProperties": false,
                 },
                 "annotations": {
-                    "readOnlyHint": !matches!(name, "send" | "write" | "try" | "scene" | "panic" | "reload"),
+                    "readOnlyHint": !matches!(name, "send" | "write" | "apply" | "try" | "scene" | "panic" | "reload"),
                     "destructiveHint": false,
                     "openWorldHint": false,
                 },
@@ -146,6 +153,18 @@ impl Tools {
                     "content": { "type": "string", "description": "The whole new content." },
                 }),
                 &["file", "content"],
+            ),
+            tool(
+                "apply",
+                "Changes several files of the configuration at once, then makes the MidiWeaver that runs this folder use them. If the whole configuration is not valid, or if its devices cannot be opened, nothing changes. The previous versions are kept in history/.",
+                json!({
+                    "files": {
+                        "type": "object",
+                        "description": "The whole new content of each file, or null to remove it: hardware.toml, setup.toml or patches/<name>.toml.",
+                        "additionalProperties": { "type": ["string", "null"] },
+                    },
+                }),
+                &["files"],
             ),
             tool(
                 "check",
@@ -223,7 +242,12 @@ impl Tools {
                     let path = self.readable(file).ok_or_else(|| {
                         format!("`{file}` cannot be read: call `read` without a file to list those that can")
                     })?;
-                    fs::read_to_string(path).map_err(|error| format!("{file}: {error}"))
+                    let content = fs::read_to_string(path);
+                    let content = content.map_err(|error| format!("{file}: {error}"))?;
+                    if is_configuration(file) {
+                        self.seen().insert(file.into(), Some(content.clone()));
+                    }
+                    Ok(content)
                 }
             },
             "write" => {
@@ -232,6 +256,7 @@ impl Tools {
                 let checked = self.check(cancel).unwrap_or_else(|problems| problems);
                 Ok(format!("{saved}\n{checked}"))
             }
+            "apply" => self.apply(arguments),
             _ => Err(format!("unknown tool `{name}`")),
         }
     }
@@ -295,38 +320,57 @@ impl Tools {
 
     /// Returns what happened to the previous version.
     fn write(&self, file: &str, content: &str) -> Result<String, String> {
-        if !is_configuration(file) {
-            return Err(format!(
-                "`{file}` cannot be written: only hardware.toml, setup.toml and patches/<name>.toml"
-            ));
-        }
-        let failed = |error: io::Error| format!("cannot write {file}: {error}");
-        let path = self.dir.join(file);
-        let create_folder = |path: &Path| path.parent().map_or(Ok(()), fs::create_dir_all);
-        create_folder(&path).map_err(failed)?;
+        let changes = Changes::from([(file.to_owned(), Some(content.to_owned()))]);
+        check_names(&changes)?;
+        let folder = Folder::lock(&self.dir)?;
+        folder.check(&changes, &self.seen())?;
+        let replaced = folder.replace(&changes)?;
+        self.seen().extend(changes);
+        let line = replaced.lines().pop();
+        Ok(line.unwrap_or_else(|| format!("{file} is unchanged")))
+    }
 
-        let previous = match fs::read(&path) {
-            Ok(old) if old == content.as_bytes() => return Ok(format!("{file} is unchanged")),
-            Ok(_) => {
-                let mut versions = (1..).map(|number| format!("history/{file}.{number}"));
-                let free = versions.find(|version| !self.dir.join(version).exists());
-                let version = free.ok_or("too many versions")?;
-                let saved = self.dir.join(&version);
-                create_folder(&saved).map_err(failed)?;
-                fs::copy(&path, saved).map_err(failed)?;
-                Some(version)
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(failed(error)),
-        };
-        // Never leaves a file that is half written.
-        let temporary = path.with_extension("tmp");
-        fs::write(&temporary, content).map_err(failed)?;
-        fs::rename(&temporary, &path).map_err(failed)?;
-        Ok(match previous {
-            Some(version) => format!("{file} is replaced, its previous version is {version}"),
-            None => format!("{file} is created"),
-        })
+    fn apply(&self, arguments: &Arguments) -> Result<String, String> {
+        let files = arguments.get("files").and_then(Value::as_object);
+        let files = files.ok_or("`files` must be an object")?;
+        let changes = files.iter().map(|(file, content)| {
+            let content = match content {
+                Value::Null => None,
+                Value::String(text) => Some(text.clone()),
+                _ => return Err(format!("{file}: expected a text, or null")),
+            };
+            Ok((file.clone(), content))
+        });
+        let changes: Changes = changes.collect::<Result<_, String>>()?;
+        check_names(&changes)?;
+        let seen = self.seen().clone();
+        let reload = || control::reload_folder(&self.dir);
+        let (replaced, config, reloaded) = store::apply(&self.dir, &changes, &seen, reload)?;
+        self.seen().extend(changes);
+        let mut lines = replaced.lines();
+        if lines.is_empty() {
+            lines.push("no file changes".into());
+        }
+        let warnings = config.warnings.iter();
+        lines.extend(warnings.map(|warning| format!("warning: {warning}")));
+        lines.push(match reloaded {
+            Some(_) => "MidiWeaver runs this configuration now".into(),
+            None => "MidiWeaver is not running this folder".into(),
+        });
+        Ok(lines.join("\n"))
+    }
+
+    fn seen(&self) -> MutexGuard<'_, Seen> {
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn check_names(changes: &Changes) -> Result<(), String> {
+    match changes.keys().find(|file| !is_configuration(file)) {
+        Some(file) => Err(format!(
+            "`{file}` cannot be written: only hardware.toml, setup.toml and patches/<name>.toml"
+        )),
+        None => Ok(()),
     }
 }
 
@@ -528,6 +572,7 @@ mod tests {
             program: "echo".into(),
             dir,
             installed: Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            seen: Mutex::default(),
         }
     }
 
@@ -654,6 +699,59 @@ mod tests {
         }
         assert!(all.contains(&"examples/03-chord/patches/chord.toml"));
         assert!(read("docs/concepts.md").unwrap().starts_with("# "));
+        fs::remove_dir_all(&tools.dir).unwrap();
+    }
+
+    #[test]
+    fn several_files_change_together_or_not_at_all() {
+        let mut tools = tools("apply");
+        tools.dir = crate::test_support::copy("03-chord", "tools-apply");
+        let read = |file: &str| call(&tools, "read", json!({ "file": file }));
+        let apply = |files: Value| call(&tools, "apply", json!({ "files": files }));
+        let setup = read("setup.toml").unwrap();
+        let chord = read("patches/chord.toml").unwrap();
+
+        let error = apply(json!({ "patches/chord.toml": null })).unwrap_err();
+        assert!(error.contains("unknown patch `chord`"), "{error}");
+        assert_eq!(read("patches/chord.toml"), Ok(chord.clone()));
+
+        let new = setup.replace("\"chord\"", "\"triad\"");
+        let result = apply(json!({
+            "patches/chord.toml": null, "patches/triad.toml": chord, "setup.toml": new,
+        }));
+        assert_eq!(
+            result.unwrap(),
+            "patches/chord.toml is removed, its previous version is history/patches/chord.toml.1\n\
+             patches/triad.toml is created\n\
+             setup.toml is replaced, its previous version is history/setup.toml.1\n\
+             MidiWeaver is not running this folder"
+        );
+        let all = call(&tools, "read", json!({})).unwrap();
+        assert!(
+            !all.contains("history/lock") && !all.contains("history/pending"),
+            "{all}"
+        );
+
+        // Someone else changes it, then the assistant reads it again.
+        fs::write(tools.dir.join("setup.toml"), &setup).unwrap();
+        let write = || {
+            let arguments = json!({ "file": "setup.toml", "content": "# mine" });
+            call(&tools, "write", arguments)
+        };
+        let changed = "setup.toml has changed since it was read: read it again";
+        assert_eq!(write().unwrap_err(), changed);
+        let error = apply(json!({ "setup.toml": "# mine" })).unwrap_err();
+        assert_eq!(error, changed);
+        read("setup.toml").unwrap();
+        assert!(write().unwrap().starts_with("setup.toml is replaced"));
+
+        for files in [
+            json!([]),
+            json!({ "setup.toml": 1 }),
+            json!({ "../a": null }),
+        ] {
+            assert!(apply(files).is_err());
+        }
         fs::remove_dir_all(&tools.dir).unwrap();
     }
 

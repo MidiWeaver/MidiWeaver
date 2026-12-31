@@ -111,7 +111,8 @@ Put an example that works in `~/midiweaver` and [turn the service on](guides/sta
    - Put a mistake in `setup.toml`: the error must be shown, and the keyboard must keep working. Correct it.
    - With a switch, a pot or a DIN socket, change its pin, its channel or its port in `hardware.toml`, then put it back: it must work again each time. Note how long the music stops.
    - With `19-clock` and a drum machine that plays: it must not stop or lose the tempo.
-7. Do the same with `midiweaver run` started by hand, the service being stopped.
+7. With [an assistant](guides/assistant.md) on the folder `midiweaver`, while it plays: ask it to change a patch and the setup together with `apply`. The change must be heard, and your comments must still be in the files. Then ask for a device that does not exist on the SPI bus, such as `bus = "spi1.0"`: it must be refused, the previous files must be back, and it must still play.
+8. Do steps 5 and 6 again with `midiweaver run` started by hand, the service being stopped.
 
 Turn the service off before the next step: `sudo systemctl disable --now midiweaver@$USER`.
 
