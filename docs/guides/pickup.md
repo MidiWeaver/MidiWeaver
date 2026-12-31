@@ -49,4 +49,4 @@ It is probably waiting. Turn it slowly from one end to the other: it takes over 
 - If you turn the knob quickly past the value, it takes over too, with a small jump.
 - If a [`range`](../nodes/range.md) keeps the knob from reaching the value, it takes over at the end that is closest to it.
 - It only concerns CCs sent by a knob alone. The other messages, the parameters and the [calculations with several controls](combine-controls.md) follow the knob at once.
-- If the whole controller is also routed to the same output, its own CCs still pass there: leave them out with [`filter`](../nodes/filter.md).
+- If the whole controller is also routed to the same output, its own CCs still pass there. To leave them out, add [`exclusive = true`](../reference/hardware-toml.md#exclusive) to the knob.

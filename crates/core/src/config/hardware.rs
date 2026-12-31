@@ -9,6 +9,7 @@ use toml::{Spanned, Value};
 
 use super::controllers::default_reads;
 use super::fields::{Fields, Problems, RawTable};
+use crate::midi::Message;
 use crate::value::{TypeSet, ValueType};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,6 +56,8 @@ pub enum Input {
         /// Read as on/off, each press changes the state, and releases do
         /// nothing.
         toggle: bool,
+        /// Its message is not among those of `source`.
+        exclusive: bool,
     },
     Switch {
         pins: Pins<1>,
@@ -180,6 +183,24 @@ impl ControlMessage {
             Self::Program => &[Reads::Selector],
             // The number is its velocity.
             Self::Note { .. } => &[Reads::OnOff, Reads::Unipolar],
+        }
+    }
+
+    /// Whether `message` comes from this control, whatever its channel. The
+    /// pressure of a key belongs to the key.
+    pub(crate) fn includes(self, message: &Message) -> bool {
+        match (self, message) {
+            (Self::Cc(own), Message::ControlChange { number, .. }) => own == *number,
+            (Self::PitchBend, Message::PitchBend { .. })
+            | (Self::Aftertouch, Message::ChannelPressure { .. })
+            | (Self::Program, Message::ProgramChange { .. }) => true,
+            (
+                Self::Note { note: own, .. },
+                Message::NoteOn { note, .. }
+                | Message::NoteOff { note, .. }
+                | Message::PolyPressure { note, .. },
+            ) => own == *note,
+            _ => false,
         }
     }
 }
@@ -577,6 +598,7 @@ fn message(
     default: Reads,
 ) -> Option<Input> {
     let (source, channel) = origin(fields, sources);
+    let exclusive = exclusive(fields);
     let reads = reads(fields, message.allowed())?.unwrap_or(default);
     Some(Input::Control {
         source: source?,
@@ -586,11 +608,13 @@ fn message(
         pickup: false,
         relative: None,
         toggle: false,
+        exclusive: exclusive?,
     })
 }
 
 fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Option<Input> {
     let (source, channel) = origin(fields, sources);
+    let exclusive = exclusive(fields);
     let number = fields.required("cc");
     let number_span = number.as_ref().map(Spanned::span);
     let pickup_span = fields.span_of("pickup");
@@ -628,11 +652,13 @@ fn cc(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Opti
         pickup: pickup?,
         relative: relative?,
         toggle: toggle?,
+        exclusive: exclusive?,
     })
 }
 
 fn note(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Option<Input> {
     let (source, channel) = origin(fields, sources);
+    let exclusive = exclusive(fields);
     let note = fields.required("note");
     let note = fields.integer("note", note, 0..=127);
     let mut message = ControlMessage::Note {
@@ -670,7 +696,20 @@ fn note(fields: &mut Fields, sources: &mut Vec<(String, Spanned<String>)>) -> Op
         pickup: false,
         relative: None,
         toggle: toggle?,
+        exclusive: exclusive?,
     })
+}
+
+/// The optional key `exclusive`, for a control of a MIDI input.
+fn exclusive(fields: &mut Fields) -> Option<bool> {
+    let Some(value) = fields.optional("exclusive") else {
+        return Some(false);
+    };
+    let exclusive = value.get_ref().as_bool();
+    if exclusive.is_none() {
+        fields.error(value.span(), "`exclusive` must be true or false");
+    }
+    exclusive
 }
 
 /// The keys `right`, `left` and `steps` of an encoder. The outer `None` means

@@ -73,4 +73,4 @@ cc = { 74 = 0.3 }
 - Its values are lost when MidiWeaver stops. Only the scene can be [kept](scenes.md#start-again-after-a-power-cut).
 - A value changed on the synthesizer itself is not known.
 - In a [calculation with several controls](combine-controls.md), or for a program whose [bank is chosen live](../nodes/to_program.md#banks), it starts from 0. With `mul`, the first click therefore gives almost 0.
-- If the whole controller is also routed to the same output, the movements pass there as ordinary CCs: leave them out with [`filter`](../nodes/filter.md) and `except_cc`.
+- If the whole controller is also routed to the same output, the movements pass there as ordinary CCs. To leave them out, add [`exclusive = true`](../reference/hardware-toml.md#exclusive) to the encoder.
