@@ -138,17 +138,27 @@ export interface Send {
 
 export interface Setup {
   start?: string;
+  resume?: boolean;
   routes?: RouteFile[];
   send?: Send[];
   scenes?: Record<string, { routes?: RouteFile[]; send?: Send[] }>;
   selectors?: Record<string, Record<string, number>>;
   controls?: { scene?: Record<string, string> | { from: string; scenes: string[] } };
   clock?: {
-    tempo: string | { from: string; default?: string };
+    tempo: string | Tempo;
     from?: string;
     to?: Names;
     play?: string;
   };
+}
+
+/** One that a control sets. */
+export interface Tempo {
+  from: string;
+  /** At both ends of its travel. */
+  out?: [string, string];
+  /** Until it moves. */
+  default?: string;
 }
 
 export interface PatchFile {

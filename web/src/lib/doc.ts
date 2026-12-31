@@ -362,7 +362,7 @@ export function remove(doc: Doc, name: string, side: Side, config: Config) {
   }
 }
 
-const renamed = <T>(all: Record<string, T>, from: string, to: string): Record<string, T> =>
+export const renamed = <T>(all: Record<string, T>, from: string, to: string): Record<string, T> =>
   Object.fromEntries(Object.entries(all).map(([name, item]) => [name === from ? to : name, item]));
 
 /** Gives another name, everywhere. */

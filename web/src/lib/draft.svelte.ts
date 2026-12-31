@@ -3,6 +3,7 @@
 import type { Checked, Config } from "./config";
 import type { Doc } from "./doc";
 import type { Link } from "./link.svelte";
+import { isSame, text } from "./same";
 
 /** A check follows the last change after this long. */
 const PAUSE = 300;
@@ -10,15 +11,6 @@ const STEPS = 50;
 
 type File = keyof Doc;
 type Applied = Partial<Checked> & { failed?: string };
-
-/** The same text for the same content, whatever the order of the keys. */
-const text = (content: unknown): string =>
-  JSON.stringify(content, (_, value) =>
-    value && typeof value === "object" && !Array.isArray(value)
-      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
-      : value,
-  );
-export const isSame = (a: unknown, b: unknown) => text(a) === text(b);
 
 const filesOf = (...docs: Doc[]) => [
   ...new Set(docs.flatMap((doc) => Object.keys(doc) as File[])),
