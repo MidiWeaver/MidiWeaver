@@ -33,7 +33,7 @@ through = [
 to = "out"
 ```
 
-`with` also accepts a list, such as `with = ["pedal", "wheel"]`.
+`with` also accepts a list, such as `with = ["pedal", "wheel"]`, and numbers, which stay the same: `with = 0.8`, or `with = ["pedal", 0.8]`.
 
 Calculations can follow one another. Here, `trim` is reduced to a tenth, added to the fader, then the pedal takes a part of the whole:
 

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable, is_title, table};
-use super::node::{self, Node, Oscillation, Shape, Slot};
+use super::node::{self, Node, Oscillation, Shape, Slot, is_large};
 use super::params::{self, Param, Scope};
 use crate::value::{self, TypeSet, ValueType};
 
@@ -349,11 +349,6 @@ fn check_order(ends: &[(Target, Vec<Target>, Range<usize>)], problems: &mut Prob
     }
 }
 
-/// Probably a MIDI value written by mistake.
-fn is_large(number: f64) -> bool {
-    number.abs() > 10.0
-}
-
 impl Patch {
     /// Checks the flows without any route. Returns the names of the inputs,
     /// outputs, parameters and signals they use.
@@ -506,9 +501,9 @@ impl Patch {
                 types = None;
                 continue;
             };
-            if large || node.out().iter().any(|number| is_large(*number)) {
+            if let Some(key) = large.then_some("out").or(node.large()) {
                 let reason = format!(
-                    "node `{name}`: `out` has a number beyond 10: the usual values go up to 1, not 127"
+                    "node `{name}`: `{key}` has a number beyond 10: the usual values go up to 1, not 127"
                 );
                 problems.warn(span.clone(), reason);
             }

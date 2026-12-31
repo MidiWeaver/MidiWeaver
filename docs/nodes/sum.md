@@ -8,7 +8,7 @@ Adds other inputs to the value received.
 
 | Key | Values | Default | `"$name"` |
 |---|---|---|---|
-| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), or a list of them | required | no |
+| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), a number, or a list of them | required | no |
 
 Each input of `with` is added. [Combine several controls](../guides/combine-controls.md) explains when a message is sent and what happens at startup.
 
@@ -40,6 +40,7 @@ to = "out"
 | 1 | 1 | 1.1, sent as 127 |
 
 ## Good to know
+- With a number instead of an input, it moves the result by the same amount everywhere: `with = 0.1`.
 - The result may go beyond 1. It is limited only when it becomes MIDI, so a node such as [`mul`](mul.md) may bring it back first.
 - For a result that never exceeds the usual values, see [`avg`](avg.md).
 - With a `bipolar`, for example a pan moved by a second knob, 0 stays neutral.

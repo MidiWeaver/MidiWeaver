@@ -115,7 +115,7 @@ Only `filter` drops by choice.
 | `curve` | `in` and `out`, lists of 2 to 16 numbers, optional `as` | maps a unipolar, on/off or bipolar value through points joined by straight lines. `in` goes from 0 (-1 for a bipolar value) to 1, strictly increasing. The type is kept, unless `as` is `unipolar` or `bipolar` |
 | `abs` | none | absolute value of a unipolar or bipolar value, as a unipolar |
 | `invert` | none | 1 - value for a unipolar, the opposite of a bipolar, the other state of an on/off value, and the position counted from the last one for a selector. The type is kept |
-| `sum`, `diff`, `avg`, `mul`, `min`, `max` | `with`: an input of the patch, or a list without duplicates | calculates with the value received and these inputs, which must be unipolar, bipolar or on/off. The result is bipolar if one of them is, otherwise unipolar |
+| `sum`, `diff`, `avg`, `mul`, `min`, `max` | `with`: an input of the patch, a number, or a list of them that has no input twice | calculates with the value received, these inputs, which must be unipolar, bipolar or on/off, and these numbers. The result is bipolar if the value or one of the inputs is, otherwise unipolar. With numbers only, it is not a calculation with several inputs: `pickup`, the deadband and encoders work as after `range` |
 | `to_cc` | `cc`, `channel` | unipolar, on/off or bipolar value (0 becomes 64) to Control Change |
 | `to_pitchbend` | `channel` | unipolar, on/off or bipolar value to Pitch Bend, on 14 bits, 0 being the centre for all of them |
 | `to_aftertouch` | `channel` | unipolar or on/off value to Channel Pressure |
@@ -136,7 +136,7 @@ As a result, `range`, `curve`, the calculations and the `to_` nodes on a `midi` 
 
 ## Behaviour
 - Channels are written 1..16.
-- Between nodes, a value may go beyond its usual range; it is limited when it becomes MIDI. In the `out` of `range`, `curve` and `velocity`, a number beyond 10 gives a warning.
+- Between nodes, a value may go beyond its usual range; it is limited when it becomes MIDI. In the `out` of `range`, `curve` and `velocity`, and in `with`, a number beyond 10 gives a warning.
 - ADC value = raw / 1023. MIDI value = round(value * 127). A CC, an aftertouch or a pitch bend is sent only when its MIDI value changes and the raw value moved by at least `deadband` since the last one. The deadband is ignored when the new value is the one sent with the pot at either end (0 and 127 without `range`), or the centre of a pitch bend.
 - With `pickup`, a control sends a CC only if its MIDI value is equal to the last one sent for this CC, channel and output, or if it has passed it since its previous movement. Whatever sent this last value counts. The control also takes over when it gives its highest value and the one to reach is higher, or its lowest and the one to reach is lower. When no value is known, it sends at once; those of an output are forgotten each time it is connected. The position of a control is unknown until it moves, and after its device is unplugged. `pickup` acts on CCs only, not on parameters nor on flows with a calculation; if no flow uses it, it gives a warning. `--log-events` prints once each value that a control waits for.
 - The contacts of a wired encoder are followed step by step, so that bounces cancel out. A click counts when they reach the state that they have at rest.

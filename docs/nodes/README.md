@@ -34,7 +34,7 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 
 A flow that goes to an output must end with MIDI: a control goes through one of the `to_` nodes, except `to_duration`.
 
-`sum` to `max` calculate with several inputs of the patch: see [Combine several controls](../guides/combine-controls.md).
+`sum` to `max` calculate with several inputs of the patch, or with numbers: see [Combine several controls](../guides/combine-controls.md).
 
 ## Settings and parameters
 Every setting can be written as a value. Most also accept `"$name"`, the value of a parameter of the patch:

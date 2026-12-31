@@ -8,7 +8,7 @@ Gives the average of the value received and other inputs.
 
 | Key | Values | Default | `"$name"` |
 |---|---|---|---|
-| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), or a list of them | required | no |
+| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), a number, or a list of them | required | no |
 
 All the values count equally. [Combine several controls](../guides/combine-controls.md) explains when a message is sent and what happens at startup.
 
@@ -39,5 +39,6 @@ to = "out"
 | 1 | not known yet | 1 |
 
 ## Good to know
+- With a number instead of an input, the control only goes half of the way around it: with `with = 0.5`, the result goes from 0.25 to 0.75.
 - With a list, the average is made at once: `with = ["b", "c"]` gives a third to each. Two `avg` in a row would not.
 - To give more weight to one input, use [`range`](range.md) and [`sum`](sum.md).

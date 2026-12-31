@@ -65,10 +65,11 @@ impl Degrees {
     }
 }
 
-/// An input of the patch that a node reads besides the value it receives.
+/// What a node calculates with, besides the value it receives.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Operand {
-    pub input: String,
+    /// An input of the patch. `None` for a constant.
+    pub input: Option<String>,
     /// `None` until its control moves: a MIDI controller does not tell its
     /// position at startup.
     pub value: Option<f64>,
@@ -343,9 +344,11 @@ pub enum Node {
         /// How many positions the selector received has.
         positions: Option<u8>,
     },
-    /// Calculates with the value received and other inputs.
+    /// Calculates with the value received, other inputs and constants.
     Combine {
         operation: Operation,
+        /// The constants come last, so that [`Slot::With`] is the place of an
+        /// input among the others.
         with: Vec<Operand>,
         /// Whether one of the values is bipolar, and so the result.
         bipolar: bool,
@@ -895,12 +898,18 @@ const NODES: [(&str, Read); 27] = [
 ];
 
 impl Node {
-    /// The numbers of `out`, if it has some.
-    pub(super) fn out(&self) -> &[f64] {
+    /// The key where a number is so large that it is probably a MIDI value,
+    /// written by mistake.
+    pub(super) fn large(&self) -> Option<&'static str> {
+        let any = |numbers: &[f64]| numbers.iter().copied().any(is_large);
         match self {
-            Self::Range { out } => out,
-            Self::Curve { out, .. } | Self::Velocity { out, .. } => out,
-            _ => &[],
+            Self::Range { out } => any(out).then_some("out"),
+            Self::Curve { out, .. } | Self::Velocity { out, .. } => any(out).then_some("out"),
+            Self::Combine { with, .. } => {
+                let mut constants = with.iter().filter_map(|operand| operand.value);
+                constants.any(is_large).then_some("with")
+            }
+            _ => None,
         }
     }
 
@@ -922,7 +931,7 @@ impl Node {
             Self::ToProgram { choice, .. } => (&[][..], choice.as_ref()),
             _ => (&[][..], None),
         };
-        let with = with.iter().map(|operand| operand.input.as_str());
+        let with = with.iter().filter_map(|operand| operand.input.as_deref());
         with.chain(choice.map(|choice| choice.input.as_str()))
     }
 
@@ -992,7 +1001,7 @@ impl Node {
             return Ok(());
         };
         *bipolar = !input.intersection(BIPOLAR).is_empty();
-        for Operand { input: name, .. } in with {
+        for name in with.iter().filter_map(|operand| operand.input.as_ref()) {
             let port = port(name).map_err(|reason| format!("`with`: {reason}"))?;
             match port.kind {
                 PortType::Bipolar => *bipolar = true,
@@ -1484,31 +1493,41 @@ fn points(fields: &mut Fields, control: bool) -> Option<(Vec<f64>, Vec<f64>)> {
     Some((points, out))
 }
 
-/// `with` names one or several inputs, which [`Node::connect`] checks.
+/// Probably a MIDI value written by mistake.
+pub(super) fn is_large(number: f64) -> bool {
+    number.abs() > 10.0
+}
+
+/// `with` has numbers and names of inputs, which [`Node::connect`] checks.
 fn combine(fields: &mut Fields, operation: Operation) -> Option<Node> {
     let value = fields.required("with")?;
-    let names: Option<Vec<&str>> = match value.get_ref() {
-        Value::String(name) => Some(vec![name]),
-        Value::Array(items) if !items.is_empty() => items.iter().map(Value::as_str).collect(),
-        _ => None,
+    let items = match value.get_ref() {
+        Value::Array(items) => items.as_slice(),
+        item => std::slice::from_ref(item),
     };
-    let Some(names) = names else {
-        let reason = "`with` must be the name of an input or a list of names";
+    let constants: Vec<f64> = items.iter().filter_map(number).collect();
+    let names: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
+    if items.is_empty() || constants.len() + names.len() < items.len() {
+        let reason = "`with` must be the name of an input, a number, or a list of them";
         fields.error(value.span(), reason);
         return None;
-    };
+    }
     if let Some(i) = (1..names.len()).find(|i| names[..*i].contains(&names[*i])) {
         let reason = format!("`with` contains `{}` twice", names[i]);
         fields.error(value.span(), reason);
         return None;
     }
-    let operand = |name: &&str| Operand {
-        input: (*name).to_owned(),
+    let inputs = names.iter().map(|name| Operand {
+        input: Some((*name).to_owned()),
         value: None,
-    };
+    });
+    let constants = constants.iter().map(|constant| Operand {
+        input: None,
+        value: Some(*constant),
+    });
     Some(Node::Combine {
         operation,
-        with: names.iter().map(operand).collect(),
+        with: inputs.chain(constants).collect(),
         bipolar: false,
     })
 }

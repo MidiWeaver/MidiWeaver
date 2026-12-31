@@ -323,6 +323,83 @@ fn a_pedal_is_released_whichever_input_moves() {
 }
 
 #[test]
+fn constants() {
+    // (nodes, with a = 100 alone)
+    let cases = [
+        (r#"{ node = "sum", with = 0.1 }"#, 113),
+        (r#"{ node = "diff", with = 0.1 }"#, 87),
+        (r#"{ node = "avg", with = [0, 0.6] }"#, 59),
+        (r#"{ node = "mul", with = 0.5 }"#, 50),
+        (r#"{ node = "min", with = 0.5 }"#, 64),
+        (r#"{ node = "max", with = 1 }"#, 127),
+        // The limit comes last, wherever the constants are.
+        (
+            r#"{ node = "mul", with = 2 }, { node = "min", with = 0.5 }"#,
+            64,
+        ),
+    ];
+    for (i, (through, expected)) in cases.into_iter().enumerate() {
+        let mut router = router(&format!("constant_{i}"), &["a"], through);
+        assert_eq!(turn(&mut router, 1, 100), Some(expected), "{through}");
+    }
+}
+
+/// The order in the list does not matter, and a constant alone sends nothing.
+#[test]
+fn constants_and_inputs() {
+    for (i, with) in [r#"["b", 0.1]"#, r#"[0.1, "b"]"#].iter().enumerate() {
+        let through = format!(r#"{{ node = "sum", with = {with} }}"#);
+        let mut router = router(&format!("mixed_{i}"), &["a", "b", "c"], &through);
+        assert_eq!(turn(&mut router, 3, 50), None);
+        assert_eq!(turn(&mut router, 2, 20), Some(33));
+        assert_eq!(turn(&mut router, 1, 50), Some(83));
+        assert_eq!(turn(&mut router, 2, 0), Some(63));
+    }
+}
+
+/// With constants only, a flow has nothing to wait for: `pickup` and the
+/// deadband work as after `range`.
+#[test]
+fn constants_leave_a_control_alone() {
+    let hardware = HARDWARE.replace("cc = 1 }", "cc = 1, pickup = true }");
+    let dir = write(
+        "alone",
+        &(route("a = \"a\"") + "[[routes]]\nfrom = \"desk\"\nto = \"synth\"\n"),
+        &patch(
+            &[("a", "\"unipolar\"")],
+            r#"{ node = "mul", with = 0.5 }"#,
+            OUT,
+        ),
+    );
+    fs::write(dir.join("hardware.toml"), hardware).unwrap();
+    let config = config::load(&dir).unwrap();
+    assert_eq!(config.warnings, []);
+    let mut router = Router::new(&config);
+    assert_eq!(send(&mut router, OUT, 30), [cc(OUT, 30)]);
+    // Only the route to the synth: 20 is still below 30.
+    assert_eq!(send(&mut router, 1, 40), [cc(1, 40)]);
+    assert_eq!(send(&mut router, 1, 70), [cc(OUT, 35), cc(1, 70)]);
+}
+
+#[test]
+fn a_large_constant_gives_a_warning() {
+    let dir = write(
+        "large",
+        &route("a = \"a\""),
+        &patch(
+            &[("a", "\"unipolar\"")],
+            r#"{ node = "min", with = 100 }"#,
+            OUT,
+        ),
+    );
+    let warnings = config::load(&dir).unwrap().warnings;
+    assert_eq!(
+        warnings[0].reason,
+        "node `min`: `with` has a number beyond 10: the usual values go up to 1, not 127"
+    );
+}
+
+#[test]
 fn mistakes() {
     let two = [("a", "\"unipolar\""), ("b", "\"unipolar\"")];
     let both = "a = \"a\", b = \"b\"";
@@ -341,8 +418,8 @@ fn mistakes() {
         (
             &two,
             both,
-            r#"{ node = "mul", with = 2 }"#,
-            "patches/test.toml:8: node `mul`: `with` must be the name of an input or a list of names",
+            r#"{ node = "mul", with = ["b", true] }"#,
+            "patches/test.toml:8: node `mul`: `with` must be the name of an input, a number, or a list of them",
         ),
         (
             &two,

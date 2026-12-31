@@ -8,7 +8,7 @@ Multiplies the value received by other inputs: one control takes a part of anoth
 
 | Key | Values | Default | `"$name"` |
 |---|---|---|---|
-| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), or a list of them | required | no |
+| `with` | an input of the patch or a [signal](../reference/patch-toml.md#signals-signals), a number, or a list of them | required | no |
 
 The value received is multiplied by each input of `with`. [Combine several controls](../guides/combine-controls.md) explains when a message is sent and what happens at startup.
 
@@ -39,6 +39,7 @@ to = "out"
 | 0.8 | 0 | 0 |
 
 ## Good to know
+- With a number instead of an input, it makes a movement smaller or larger: `with = 0.5` halves it.
 - With a `bipolar` and a `unipolar`, the second sets the depth of the first: a knob can decide how far a pitch wheel or a pan goes. At 0, the result stays at the centre.
 - With an `on_off`, the switch lets the value through or gives 0.
 - Two negative values give a positive one.
