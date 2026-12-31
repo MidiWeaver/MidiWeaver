@@ -1,0 +1,217 @@
+//! A browser of the local network, against the real programs.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tungstenite::client::IntoClientRequest;
+use tungstenite::{Message, WebSocket};
+
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// Stopped at the end of the test, even if it fails.
+struct Program(Child);
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+struct Site {
+    folder: PathBuf,
+    port: u16,
+    _web: Program,
+}
+
+impl Drop for Site {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn midiweaver(folder: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_midiweaver"));
+    command.args(args).current_dir(folder);
+    for name in ["XDG_RUNTIME_DIR", "XDG_STATE_HOME"] {
+        command.env(name, folder.join("system"));
+    }
+    command
+}
+
+/// `name` must be unique, because tests run in parallel.
+fn site(name: &str) -> Site {
+    let folder = std::env::temp_dir().join(format!("midiweaver-{}-web-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(folder.join("page/assets")).unwrap();
+    fs::create_dir_all(folder.join("system")).unwrap();
+    fs::write(folder.join("page/index.html"), "<p>hello").unwrap();
+    fs::write(folder.join("page/assets/a.js"), "1").unwrap();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/06-scenes");
+    fs::create_dir_all(folder.join("config/patches")).unwrap();
+    for part in ["", "patches"] {
+        for file in fs::read_dir(example.join(part)).into_iter().flatten() {
+            let file = file.unwrap().path();
+            if file.extension().is_some_and(|end| end == "toml") {
+                let to = folder.join("config").join(part);
+                fs::copy(&file, to.join(file.file_name().unwrap())).unwrap();
+            }
+        }
+    }
+    let args = ["web", "config", "--port", "0", "--page", "page"];
+    let web = midiweaver(&folder, &args).stdout(Stdio::piped()).spawn();
+    let mut web = Program(web.unwrap());
+    let mut line = String::new();
+    BufReader::new(web.0.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let port = line.trim().rsplit(':').next().unwrap().parse().unwrap();
+    Site {
+        folder,
+        port,
+        _web: web,
+    }
+}
+
+impl Site {
+    fn code(&self, args: &[&str]) -> String {
+        let args = [&["web-code"], args].concat();
+        let output = midiweaver(&self.folder, &args).output().unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().into()
+    }
+
+    /// The status, and the whole answer.
+    fn ask(&self, request: &str, headers: &str, body: &str) -> (u16, String) {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        let length = body.len();
+        let text = format!(
+            "{request} HTTP/1.1\r\nHost: pi.local\r\nContent-Length: {length}\r\n{headers}\r\n{body}"
+        );
+        stream.write_all(text.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        (answer[9..12].parse().unwrap(), answer)
+    }
+
+    /// Gives the code, and returns the header with the key.
+    fn enter(&self) -> String {
+        let code = self.code(&[]);
+        let (status, answer) = self.ask("POST /api/session", OURS, &code);
+        assert_eq!(status, 204);
+        let line = answer.lines().find(|line| line.starts_with("Set-Cookie: "));
+        let cookie = line.unwrap().strip_prefix("Set-Cookie: ").unwrap();
+        assert!(cookie.ends_with("; HttpOnly; SameSite=Strict"), "{cookie}");
+        format!("Cookie: {}\r\n", cookie.split(';').next().unwrap())
+    }
+
+    fn open(&self, key: &str) -> Live {
+        let address = format!("ws://127.0.0.1:{}/api/live", self.port);
+        let mut request = address.into_client_request().unwrap();
+        let origin = format!("http://127.0.0.1:{}", self.port);
+        let headers = request.headers_mut();
+        headers.insert("Origin", origin.parse().unwrap());
+        let key = key.trim().strip_prefix("Cookie: ").unwrap();
+        headers.insert("Cookie", key.parse().unwrap());
+        let stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        Live(tungstenite::client(request, stream).unwrap().0)
+    }
+}
+
+struct Live(WebSocket<TcpStream>);
+
+impl Live {
+    /// Waits for what `name` says to be as wanted.
+    fn wait(&mut self, name: &str, is_wanted: impl Fn(&Value) -> bool) -> Value {
+        let start = Instant::now();
+        while start.elapsed() < PATIENCE {
+            if let Message::Text(text) = self.0.read().unwrap() {
+                let mut news: Value = serde_json::from_str(&text).unwrap();
+                if news.get(name).is_some_and(&is_wanted) {
+                    return news[name].take();
+                }
+            }
+        }
+        panic!("nothing about `{name}`");
+    }
+
+    fn call(&mut self, request: &Value) {
+        self.0.send(Message::text(request.to_string())).unwrap();
+    }
+}
+
+const OURS: &str = "Origin: http://pi.local\r\n";
+
+#[test]
+fn the_code_opens_the_page() {
+    let site = site("code");
+    // The page itself has nothing to hide.
+    let (status, answer) = site.ask("GET /", "", "");
+    assert_eq!(status, 200);
+    assert!(answer.ends_with("\r\n\r\n<p>hello"));
+    assert!(answer.contains("\r\nContent-Security-Policy: default-src 'self';"));
+    let (status, answer) = site.ask("GET /assets/a.js", "", "");
+    assert!(status == 200 && answer.contains("text/javascript"));
+    for path in ["/config/setup.toml", "/../config/setup.toml", "/assets"] {
+        assert_eq!(site.ask(&format!("GET {path}"), "", "").0, 404);
+    }
+    assert_eq!(site.ask("PUT /", "", "").0, 405);
+
+    let session = |key: &str| site.ask("GET /api/session", key, "").0;
+    assert_eq!(session(""), 401);
+    let start = Instant::now();
+    assert_eq!(site.ask("POST /api/session", OURS, "1234-5678").0, 401);
+    assert!(start.elapsed() >= Duration::from_secs(1));
+    let code = site.code(&[]);
+    for headers in ["", "Origin: http://example.com\r\n"] {
+        assert_eq!(site.ask("POST /api/session", headers, &code).0, 403);
+    }
+    let key = site.enter();
+    assert_eq!(session(&key), 204);
+
+    // Neither another site nor someone without the code.
+    let live = |headers: &str| site.ask("GET /api/live", headers, "").0;
+    assert_eq!(live(&key), 403);
+    assert_eq!(live(&format!("{key}Origin: http://example.com\r\n")), 403);
+    assert_eq!(live(OURS), 401);
+    assert_eq!(live(&format!("{key}{OURS}")), 400);
+
+    assert_ne!(site.code(&["--new"]), code);
+    assert_eq!(session(&key), 401);
+    assert_eq!(session(&site.enter()), 204);
+}
+
+#[test]
+fn a_page_follows_the_files() {
+    let site = site("live");
+    let mut page = site.open(&site.enter());
+    let config = page.wait("config", |_| true);
+    assert_eq!(config["routes"][0]["scene"], "verse");
+    page.wait("engine", |engine| engine["runs"] == false);
+    page.call(&json!({ "call": "scene", "name": "chorus" }));
+    page.wait("failed", |why| why == "MidiWeaver is not running");
+
+    page.call(&json!({ "call": "reload" }));
+    page.wait("failed", |why| why == "unknown call");
+    page.wait("load", |load| load["cpu"]["web"].is_number());
+
+    fs::write(site.folder.join("config/setup.toml"), "\n[[routes]]\nx = 1").unwrap();
+    let config = page.wait("config", |config| config["errors"].is_array());
+    assert_eq!(config["errors"][0]["file"], "setup.toml");
+    assert_eq!(config["errors"][0]["line"], 3);
+}
+
+#[test]
+fn a_missing_page_is_explained() {
+    let folder = std::env::temp_dir();
+    let args = ["web", ".", "--port", "0", "--page", "/no/such/folder"];
+    let output = midiweaver(&folder, &args).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("comes with the package"));
+}

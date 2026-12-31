@@ -83,11 +83,13 @@ assets = [
 ]
 
 [dependencies]
+httparse.workspace = true
 midiweaver-core.workspace = true
 midiweaver-io.workspace = true
 rustix = { workspace = true, features = ["process"] }
 serde_json.workspace = true
 signal-hook.workspace = true
+tungstenite.workspace = true
 
 [lints]
 workspace = true
