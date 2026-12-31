@@ -1,4 +1,5 @@
 /** Everything that the page says. */
+import { DEVICE_WORDS } from "./words-devices";
 
 export type Language = "fr" | "en";
 
@@ -16,6 +17,7 @@ const listOf = (and: string) => (items: string[]) =>
     : `${items.slice(0, -1).join(", ")} ${and} ${items[items.length - 1]}`;
 
 const fr = {
+  devices: DEVICE_WORDS.fr,
   percent: percentFr,
   seconds: (time: number) => `${time.toFixed(1).replace(".", ",")}${nbsp}s`,
   and: listOf("et"),
@@ -144,6 +146,7 @@ const fr = {
 export type Words = typeof fr;
 
 const en: Words = {
+  devices: DEVICE_WORDS.en,
   percent: percentEn,
   seconds: (time) => `${time.toFixed(1)} s`,
   and: listOf("and"),
