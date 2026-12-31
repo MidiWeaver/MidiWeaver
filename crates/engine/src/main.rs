@@ -12,6 +12,7 @@ mod rig;
 mod run;
 mod send;
 mod state;
+mod store;
 #[cfg(test)]
 mod test_support;
 mod tools;
@@ -114,7 +115,15 @@ fn check(dir: &Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Reading the old files is still better than nothing.
+fn recover(dir: &Path) {
+    if let Err(error) = store::recover(dir) {
+        eprintln!("{error}");
+    }
+}
+
 fn load(dir: &Path) -> Option<Config> {
+    recover(dir);
     report(config::load(dir))
 }
 

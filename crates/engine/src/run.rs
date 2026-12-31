@@ -39,6 +39,7 @@ pub struct Options {
 
 pub fn run(dir: &Path, options: Options) -> ExitCode {
     let folder = std::path::absolute(dir).unwrap_or_else(|_| dir.into());
+    crate::recover(dir);
     let config = match config::load(if options.wait { &folder } else { dir }) {
         Ok(config) => {
             warn(&config);
@@ -280,6 +281,7 @@ where
 
     /// Reads the files again and goes on with them. Returns the warnings.
     fn reload(&mut self) -> Result<Vec<String>, Failure> {
+        crate::recover(&self.folder);
         let config = config::load(&self.folder).map_err(|errors| lines(&errors));
         let result = match (config, &self.running) {
             (Err(problem), _) => Err(Failure::Refused(problem)),

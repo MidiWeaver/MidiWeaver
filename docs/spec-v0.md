@@ -27,6 +27,7 @@ CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kep
 - `midiweaver status`, `midiweaver scene <name>`, `midiweaver panic` and `midiweaver reload`: see the engine that runs, change its scene, release every note, apply the files that have changed. They reach it through a Unix socket that only its user can open ([commands.md](reference/commands.md#status-scene-panic-and-reload)).
 - `midiweaver latency <send to> <receive from>`: send 1000 probe messages to a port and time their return on another, to measure the engine through a loopback ([pi-test.md](pi-test.md)).
 - `midiweaver mcp <dir>`: an MCP server on the standard input and output. Its tools run the commands above in separate processes, and read and write the files of `<dir>`, keeping the previous versions ([assistant.md](guides/assistant.md)).
+- Files are written under a lock, `history/lock`. New versions are first complete in `history/pending`, then put in place, so a power cut leaves all the old files or all the new ones: the next `run`, `reload`, `check`, `monitor` or change completes what was interrupted. A version that is replaced is kept as `history/<file>.<number>`.
 - SIGUSR1 triggers panic.
 
 An unknown key, node or input name is an error.
