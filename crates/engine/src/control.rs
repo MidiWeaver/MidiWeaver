@@ -22,7 +22,8 @@ use midiweaver_core::value;
 use serde_json::{Map, Value, json};
 
 use crate::devices::Notice;
-use crate::engine::{Event, Look, Traffic};
+use crate::engine::{Event, Look, Reading, Tape, Traffic};
+use crate::listen::described;
 use crate::state::SharedScene;
 
 /// The longest request, in bytes.
@@ -32,6 +33,8 @@ const CLIENTS: usize = 16;
 /// How long the real-time thread may take to change the scene.
 const CHANGE: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(2);
+/// How much is kept between two calls of whoever listens.
+const HEARD: usize = 256;
 /// How long a client waits for an answer.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// The same when devices may have to be opened again.
@@ -85,20 +88,36 @@ pub struct View {
     pub scenes: Vec<String>,
     /// Why nothing runs yet.
     pub problem: Option<String>,
-    /// With whether each one is a MIDI device, in alphabetical order.
-    inputs: Vec<(String, bool)>,
+    /// In alphabetical order.
+    inputs: Vec<(String, Kind)>,
     selectors: Vec<String>,
     /// With whether each one is a DIN socket.
     outputs: Vec<(String, bool)>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// Other programs can listen to it too.
+    Usb,
+    Din,
+    /// One of the messages of a device.
+    Control,
+    /// To the Pi.
+    Wired,
+}
+
 impl View {
     pub fn show(&mut self, config: &Config) {
         self.scenes.clone_from(&config.setup.scenes);
-        let is_device = |input: &Input| matches!(input, Input::Midi { .. } | Input::Din { .. });
+        let kind = |input: &Input| match input {
+            Input::Midi { .. } => Kind::Usb,
+            Input::Din { .. } => Kind::Din,
+            Input::Control { .. } => Kind::Control,
+            Input::Adc { .. } | Input::Switch { .. } | Input::Encoder { .. } => Kind::Wired,
+        };
         let inputs = config.hardware.inputs.iter();
         self.inputs = inputs
-            .map(|(name, input)| (name.clone(), is_device(input)))
+            .map(|(name, input)| (name.clone(), kind(input)))
             .collect();
         let selectors = config.setup.selectors.iter();
         self.selectors = selectors.map(|group| group.name.clone()).collect();
@@ -142,6 +161,7 @@ impl Control {
             Some("panic") => self.send(Event::Panic),
             Some("reload") => self.reload(),
             Some("live") => self.live(),
+            Some("listen") => self.listen(),
             Some(call) => Err(format!("unknown call `{call}`")),
             None => Err("`call` must be a text".into()),
         }
@@ -219,7 +239,7 @@ impl Control {
         let values = names.chain(&view.selectors).zip(&look.values);
         let values = values.filter_map(|(name, value)| Some((name.clone(), shown((*value)?)?)));
         let heard = view.inputs.iter().zip(&look.heard);
-        let heard = heard.filter(|((_, is_device), _)| *is_device);
+        let heard = heard.filter(|((_, kind), _)| matches!(kind, Kind::Usb | Kind::Din));
         let outputs = view.outputs.iter().zip(&look.outputs);
         let outputs = outputs.map(|((name, is_din), traffic)| {
             let mut shown = json!({ "messages": traffic.messages });
@@ -235,6 +255,40 @@ impl Control {
             "messages": heard.map(|((name, _), count)| (name.clone(), json!(count))).collect::<Map<_, _>>(),
             "outputs": outputs.collect::<Map<_, _>>(),
         }))
+    }
+
+    /// What the inputs that only this process can read have received since the
+    /// last call.
+    fn listen(&self) -> Result<Value, String> {
+        // The places of the names must not change in the meantime.
+        let view = self.view();
+        if view.problem.is_some() {
+            return Err(WAITING.into());
+        }
+        let (done, noted) = sync_channel(1);
+        let wanted = view.inputs.iter();
+        self.send(Event::Listen(Box::new(Tape {
+            inputs: wanted
+                .map(|(_, kind)| matches!(kind, Kind::Din | Kind::Wired))
+                .collect(),
+            heard: Vec::with_capacity(HEARD),
+            done: Some(done),
+        })))?;
+        let tape = noted
+            .recv_timeout(CHANGE)
+            .map_err(|_| "MidiWeaver does not answer")?;
+        let heard = tape.heard.iter().filter_map(|(input, reading)| {
+            let (name, _) = view.inputs.get(input.index())?;
+            let mut heard = match reading {
+                Reading::Message(message) => described(message)?,
+                Reading::Raw(raw) => json!({ "type": "adc", "value": raw }),
+                Reading::Closed(closed) => json!({ "type": "switch", "value": closed }),
+                Reading::Clicks(clicks) => json!({ "type": "encoder", "value": clicks }),
+            };
+            heard["input"] = json!(name);
+            Some(heard)
+        });
+        Ok(heard.collect())
     }
 
     fn send(&self, event: Event) -> Result<Value, String> {
@@ -600,6 +654,7 @@ fn panic_all(folders: &[PathBuf]) -> Result<(), String> {
 pub mod tests {
     use std::sync::mpsc::{self, sync_channel};
 
+    use midiweaver_core::midi::Message;
     use midiweaver_core::router::Router;
 
     use super::*;
@@ -654,6 +709,60 @@ pub mod tests {
             panics
         });
         (listen(folder, control).unwrap(), links, engine)
+    }
+
+    #[test]
+    fn someone_can_listen_to_what_only_the_engine_reads() {
+        let hears = |example: &str, send: &dyn Fn(&Router, &Sender<Event>)| {
+            let config = config(example);
+            let router = Router::new(&config);
+            let names = Router::new(&config);
+            let (events, received) = mpsc::channel();
+            let mut view = View::default();
+            view.show(&config);
+            let control = Control {
+                folder: PathBuf::from("/x").join(example),
+                view: Arc::new(Mutex::new(view)),
+                active: SharedScene::default(),
+                links: Links::default(),
+                events: events.clone(),
+                orders: mpsc::channel().0,
+            };
+            let outputs = config.hardware.outputs.len();
+            thread::spawn(move || {
+                let mut engine = engine::Engine::new(router, outputs, sync_channel(1).0, false);
+                for event in received {
+                    engine.handle(event, Duration::ZERO);
+                }
+            });
+            assert_eq!(control.listen().unwrap(), json!([]));
+            send(&names, &events);
+            control.listen().unwrap()
+        };
+        let midi = |bytes: &[u8]| Message::parse(bytes).unwrap();
+        let heard = hears("15-midi-din", &|router, events| {
+            let keyboard = router.input("keyboard").unwrap();
+            for bytes in [&[0xF8][..], &[0xB0, 7, 100]] {
+                events.send(Event::Midi(keyboard, midi(bytes))).unwrap();
+            }
+        });
+        let cc = json!({ "type": "cc", "channel": 1, "cc": 7, "value": 100, "input": "keyboard" });
+        assert_eq!(heard, json!([cc]));
+        let heard = hears("14-wired-encoder", &|router, events| {
+            let [encoder, push] = ["encoder", "push"].map(|name| router.input(name).unwrap());
+            events.send(Event::Turn(encoder, -1)).unwrap();
+            events.send(Event::Switch(push, true)).unwrap();
+        });
+        let turned = json!({ "type": "encoder", "value": -1, "input": "encoder" });
+        let pushed = json!({ "type": "switch", "value": true, "input": "push" });
+        assert_eq!(heard, json!([turned, pushed]));
+        // Any program can listen to a USB device.
+        let heard = hears("03-chord", &|router, events| {
+            let keyboard = router.input("keyboard").unwrap();
+            let cc = midi(&[0xB0, 7, 100]);
+            events.send(Event::Midi(keyboard, cc)).unwrap();
+        });
+        assert_eq!(heard, json!([]));
     }
 
     #[test]
