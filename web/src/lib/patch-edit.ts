@@ -36,12 +36,23 @@ export const routesUsing = (doc: Doc, patch: string) =>
     routes.filter(({ use }) => use === patch).map((route) => ({ scene, route })),
   );
 
-/** Without what is empty, except what every patch must have. */
+/** Without what is empty, except what every patch must have, and in the order in
+ * which one reads it. */
 function clean(file: PatchFile) {
   for (const key of ["inputs", "params", "signals"] as const) {
     if (file[key] && !Object.keys(file[key]).length) delete file[key];
   }
-  for (const flow of file.flows ?? []) if (!flow.through?.length) delete flow.through;
+  file.flows = file.flows?.map(({ name, from, through, to }) => ({
+    ...(name === undefined ? {} : { name }),
+    ...(from === undefined ? {} : { from }),
+    ...(through?.length ? { through } : {}),
+    to,
+  }));
+  if (!file.flows) return;
+  const { inputs, outputs, params, signals, flows, ...rest } = file;
+  const sections = Object.entries({ inputs, outputs, params, signals, flows });
+  for (const key of Object.keys(file) as (keyof PatchFile)[]) delete file[key];
+  Object.assign(file, rest, Object.fromEntries(sections.filter(([, section]) => section)));
 }
 
 /** Makes what is declared follow what the lines do. */

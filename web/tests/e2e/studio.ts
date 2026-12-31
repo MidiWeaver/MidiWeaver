@@ -1,6 +1,6 @@
 /** A page with an engine that the test plays. */
 import type { Page, WebSocketRoute } from "@playwright/test";
-import type { Hardware, Setup } from "../../src/lib/config";
+import type { Hardware, PatchFile, PatchPath, Setup } from "../../src/lib/config";
 import demo from "../demo.json" with { type: "json" };
 
 export const DEVICES = {
@@ -38,11 +38,11 @@ export const LOAD = {
   },
 };
 
-type Files = { "hardware.toml"?: Hardware; "setup.toml"?: Setup };
+type Files = { "hardware.toml"?: Hardware; "setup.toml"?: Setup; [patch: PatchPath]: PatchFile | null };
 
 export class Studio {
   /** What the page has asked. */
-  asked: unknown[] = [];
+  asked: { call?: string; id?: number; [key: string]: unknown }[] = [];
   /** The drafts that it has sent. */
   drafts: { from: Files; files: Files }[] = [];
   /** What it is told of them. */
@@ -66,6 +66,11 @@ export class Studio {
   hear(name: string, message: object) {
     const { name: port } = PORTS.midi.find((port) => port.name.startsWith(name)) ?? {};
     this.tell({ heard: [{ port, ...message }] });
+  }
+
+  /** What was asked last with this name. */
+  last(call: string) {
+    return this.asked.findLast((asked) => asked.call === call);
   }
 
   close() {
