@@ -10,8 +10,9 @@
     onname: (name: string) => void;
     /** Each letter counts, instead of the end of the typing. */
     eager?: boolean;
+    label?: string;
   }
-  const { name, isTaken, onname, eager = false }: Props = $props();
+  const { name, isTaken, onname, eager = false, label }: Props = $props();
   const w = $derived(preferences.words.devices);
   let typed = $derived(name);
   const taken = $derived(typed !== name && isTaken(typed));
@@ -27,7 +28,7 @@
 </script>
 
 <label class="field">
-  {w.name}
+  {label ?? w.name}
   <input
     value={typed}
     oninput={type}

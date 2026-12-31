@@ -1,8 +1,9 @@
 /** What someone is doing in the page of the devices. */
-import type { Config, Heard, Input, Port } from "./config";
+import type { Config, Heard, Input, PatchPath, Port } from "./config";
 import { type Doc, type Side, brokenUses, hasBrokenStep, isDevice } from "./doc";
 import { Draft } from "./draft.svelte";
 import type { Link } from "./link.svelte";
+import { unfinished } from "./patch";
 import { fresh, isFrom, stateOf } from "./ports";
 
 export type Chosen = { side: Side; name: string } | "pi";
@@ -44,6 +45,13 @@ export class Desk {
   });
   brokenLinks = $derived.by(() => Object.values(this.broken).reduce((sum, count) => sum + count, 0));
   brokenStep = $derived.by(() => Object.values(this.hardware.inputs ?? {}).some(hasBrokenStep));
+
+  /** The lines of the changed patches that are not complete. */
+  unfinished = $derived.by(() => {
+    const { doc, changed } = this.draft;
+    const patches = changed.filter((file): file is PatchPath => file.startsWith("patches/"));
+    return patches.reduce((sum, file) => sum + (doc[file] ? unfinished(doc[file]) : 0), 0);
+  });
 
   constructor(link: Link) {
     this.link = link;

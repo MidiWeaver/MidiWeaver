@@ -6,6 +6,7 @@
   import Outputs from "./Outputs.svelte";
   import Problems from "./Problems.svelte";
   import Routes from "./Routes.svelte";
+  import { hashOf } from "./lib/bench.svelte";
   import { Choice } from "./lib/choice.svelte";
   import type { Config } from "./lib/config";
   import type { Link } from "./lib/link.svelte";
@@ -33,6 +34,11 @@
     () => drawn,
     () => narrow.current,
   );
+  /** The patch of the route that is chosen, if there is a file to change. */
+  const patch = $derived.by(() => {
+    const route = drawn.routes.find(({ id }) => id === choice.chosen);
+    return route && config.patches[route.name]?.system === false ? route.name : null;
+  });
   const about = $derived(sceneText(config, view, w).join(" "));
 
   function look(scene: string | null) {
@@ -100,6 +106,7 @@
     </div>
     {#if scenes.length}<p>{about}</p>{/if}
     <div class="actions">
+      {#if patch !== null}<a class="plain" href={hashOf(patch)}>{w.patch.edit}</a>{/if}
       {#if choice.chosen !== null}
         <button class="plain" onclick={() => choice.clear()}>{w.showAll}</button>
       {/if}
@@ -183,6 +190,13 @@
     margin-left: auto;
     /* Nothing moves when the buttons come. */
     min-height: 44px;
+  }
+
+  .actions a {
+    display: flex;
+    align-items: center;
+    color: inherit;
+    text-decoration: none;
   }
 
   .strong {

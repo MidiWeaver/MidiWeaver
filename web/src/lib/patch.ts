@@ -88,6 +88,28 @@ function takes(node: PatchNode): (Carried | "none")[] {
   }
 }
 
+/** What needs notes, and what would do nothing without them. */
+const NEEDS_NOTES = ["chord", "velocity", "arpeggiator", "envelope", "lfo"];
+const USES_NOTES = [...NEEDS_NOTES, "filter", "split", "transpose", "scale"];
+
+/** Whether MIDI has no notes once it has gone through a node. */
+function isDeaf(node: PatchNode, isDeafBefore: boolean): boolean {
+  switch (node.node) {
+    case "to_cc":
+    case "to_program":
+    case "to_pitchbend":
+    case "to_aftertouch":
+      return true;
+    case "filter": {
+      const [kept, dropped] = [node.type, node.except_type].map((types) => [types ?? []].flat());
+      const isKept = node.type === undefined || kept?.includes("note");
+      return isDeafBefore || !isKept || (dropped?.includes("note") ?? false);
+    }
+    default:
+      return isDeafBefore;
+  }
+}
+
 /** The inputs and signals that a node reads, besides what comes along the line. */
 export function operands(node: PatchNode): string[] {
   if (steps.isCalculation(node.node)) {
@@ -161,6 +183,8 @@ export interface Line {
   flow: FlowFile;
   /** Before the first node, between two of them, and at the end. */
   kinds: Point[];
+  /** Where there is MIDI without any note. */
+  deaf: boolean[];
   /** How many positions there are at each of these places, for a position. */
   sizes: (number | null)[];
   /** The first node that cannot be there. */
@@ -199,12 +223,19 @@ export function lineOf(file: PatchFile, flow: FlowFile): Line {
   const source = flow.from === undefined ? undefined : plugIn(file, flow.from);
   const kinds: Point[] = [flow.from === undefined ? "none" : source ? plugKind(source) : null];
   const sizes = [source ? plugSize(source) : null];
+  const deaf = [false];
   let broken: number | null = null;
   for (const [place, node] of (flow.through ?? []).entries()) {
     const kind = kinds[place] ?? null;
-    const fits = kind !== null && takes(node).includes(kind);
+    const isMidi = kind === "midi" || kind === "note";
+    const isLost =
+      deaf[place] === true &&
+      isMidi &&
+      (NEEDS_NOTES.includes(node.node) || (node.node === "filter" && `${node.type}` === "note"));
+    const fits = kind !== null && takes(node).includes(kind) && !isLost;
     if (!fits && kind !== null) broken ??= place;
     kinds.push(fits ? gives(file, node, kind) : null);
+    deaf.push(isDeaf(node, deaf[place] ?? false));
     const isChosen = nameOf(node) === "map" || nameOf(node) === "zones";
     const given = isChosen ? Math.max(...[node.out].flat().map(Number)) + 1 : sizes[place];
     sizes.push(given ?? null);
@@ -215,7 +246,7 @@ export function lineOf(file: PatchFile, flow: FlowFile): Line {
   const end = kinds.at(-1) ?? null;
   const isWhole = end !== null && end !== "none" && target.wants.includes(end);
   const isBroken = broken !== null || kinds[0] === null || target.what === null;
-  return { flow, kinds, sizes, broken, target, state: isBroken ? "broken" : isWhole ? "whole" : "open" };
+  return { flow, kinds, deaf, sizes, broken, target, state: isBroken ? "broken" : isWhole ? "whole" : "open" };
 }
 
 export const linesOf = (file: PatchFile): Line[] =>
@@ -257,6 +288,10 @@ function dependsOn(file: PatchFile, name: string, goal: string): boolean {
 /** What a line can read without going round in circles. */
 export const canRead = (file: PatchFile, flow: FlowFile, name: string): boolean =>
   !dependsOn(file, name, flow.to);
+
+/** Whether a line can go somewhere without going round in circles. */
+export const canGo = (file: PatchFile, flow: FlowFile, to: string): boolean =>
+  !readsOf(flow).some((name) => dependsOn(file, name, to));
 
 /** The other inputs and signals that a line can calculate with. */
 export const readable = (file: PatchFile, flow: FlowFile): string[] =>
@@ -329,6 +364,7 @@ export function offers(file: PatchFile, flow: FlowFile, place: number, hasTempo:
   if (kind === null) return [];
   const others = readable(file, flow);
   return NODES.flatMap((name) => {
+    if (line.deaf[place] && USES_NOTES.includes(name)) return [];
     const node = freshNode(name, kind, line.sizes[place] ?? null, others, hasTempo);
     const through = [...(flow.through ?? [])];
     through.splice(place, 0, node);
@@ -347,8 +383,18 @@ export function offers(file: PatchFile, flow: FlowFile, place: number, hasTempo:
   });
 }
 
+/** Where the lines that are not finished go during a trial. */
+const APART = "trial";
+/** What makes MIDI of a value, because an output takes nothing else. */
+const toMidi = (kind: Kind): PatchNode[] => {
+  if (kind === "midi") return [];
+  if (kind === "selector") return [{ node: "to_program", channel: 1 }];
+  return [{ node: "to_cc", cc: 1, channel: 1 }];
+};
+
 /** The lines that can be tried now, even if they are not finished: they then end
- * where they are. `places` says which ones of the patch they are. */
+ * where they are. `places` says which ones of the patch they are. The others
+ * come after them. */
 export function playable(file: PatchFile): { file: PatchFile; places: number[] } | null {
   const signals = { ...file.signals };
   let left = linesOf(file).flatMap(({ flow, kinds, sizes, broken, state }, place) => {
@@ -360,7 +406,7 @@ export function playable(file: PatchFile): { file: PatchFile; places: number[] }
     // `delay` and the arpeggiator cannot give a value.
     const isHeld = through.some(({ node }) => node === "delay" || node === "arpeggiator");
     if (isHeld && !MIDI.includes(kind)) return [];
-    const to = `trial-${place}`;
+    const to = `${APART}-${place}`;
     const type = kind === "note" ? "midi" : kind;
     signals[to] = type === "selector" ? { type, positions: sizes[end] ?? 2 } : type;
     return [{ flow: { ...flow, through, to }, place }];
@@ -374,8 +420,19 @@ export function playable(file: PatchFile): { file: PatchFile; places: number[] }
   }
   if (!left.length) return null;
   const used = Object.entries(signals).filter(([name]) => left.some(({ flow }) => flow.to === name));
+  // Nothing is calculated for a signal that goes nowhere.
+  const isRead = (name: string) => left.some(({ flow }) => readsOf(flow).includes(name));
+  const ends = used
+    .filter(([name]) => !isRead(name))
+    .map(([from, plug]) => ({ from, through: toMidi(plugKind(plug)), to: APART }));
+  const outputs = ends.length ? { ...file.outputs, [APART]: "midi" as const } : file.outputs;
   return {
-    file: { ...file, signals: Object.fromEntries(used), flows: left.map(({ flow }) => flow) },
+    file: {
+      ...file,
+      outputs,
+      signals: Object.fromEntries(used),
+      flows: [...left.map(({ flow }) => flow), ...ends],
+    },
     places: left.map(({ place }) => place),
   };
 }

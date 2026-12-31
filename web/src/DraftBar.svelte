@@ -12,6 +12,7 @@
     if (draft.failed) return w.failed;
     if (desk.brokenLinks) return w.brokenLinks(desk.brokenLinks);
     if (desk.brokenStep) return w.brokenStep;
+    if (desk.unfinished) return preferences.words.patch.toFinish(desk.unfinished);
     return draft.errors.length ? w.wrongs(draft.errors.length) : "";
   });
   const says = $derived.by(() => {

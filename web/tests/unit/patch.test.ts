@@ -97,6 +97,12 @@ test("only nodes that fit are offered", () => {
   expect(names("keys").all).toContain("arpeggiator");
   expect(names("keys").all).not.toContain("envelope");
   expect(names("cutoff", "sweep").all).not.toContain("delay");
+  // There is no note in a CC, nor after a filter that drops them.
+  const cc = { node: "to_cc", cc: 1, channel: 1 };
+  expect(names("cutoff", "out", [cc], 1).all).toEqual(["set_channel", "delay"]);
+  const noNote = { node: "filter", except_type: ["note", "clock"] };
+  expect(names("keys", "out", [noNote], 1).all).not.toContain("chord");
+  expect(lineOf(file, { from: "keys", through: [noNote, { node: "envelope" }], to: "sweep" }).broken).toBe(1);
   // A calculation cannot go round in circles.
   expect(readable(file, { from: "cutoff", to: "sweep" })).toEqual(["button", "wave"]);
   file.flows?.push({ from: "sweep", to: "wave" });
@@ -251,6 +257,14 @@ test("an unfinished patch can be tried", () => {
   expect(tried?.places).toEqual([0, 1, 2]);
   expect(tried?.file.flows?.[2]?.to).toBe("trial-2");
   expect(tried?.file.flows?.[2]?.through).toHaveLength(2);
+  // What nothing reads goes to an output of its own.
+  expect(tried?.file.flows?.slice(3)).toEqual(
+    ["sweep", "trial-2"].map((from) => ({
+      from,
+      through: [{ node: "to_cc", cc: 1, channel: 1 }],
+      to: "trial",
+    })),
+  );
   expect(tried?.file.signals).toEqual({ sweep: "unipolar", "trial-2": "unipolar" });
   expect(playable({ outputs: { out: "midi" }, flows: [] })).toBeNull();
 });

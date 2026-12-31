@@ -1,5 +1,6 @@
 /** Everything that the page says. */
 import { DEVICE_WORDS } from "./words-devices";
+import { PATCH_WORDS } from "./words-patches";
 
 export type Language = "fr" | "en";
 
@@ -18,6 +19,7 @@ const listOf = (and: string) => (items: string[]) =>
 
 const fr = {
   devices: DEVICE_WORDS.fr,
+  patch: PATCH_WORDS.fr,
   percent: percentFr,
   seconds: (time: number) => `${time.toFixed(1).replace(".", ",")}${nbsp}s`,
   and: listOf("et"),
@@ -147,6 +149,7 @@ export type Words = typeof fr;
 
 const en: Words = {
   devices: DEVICE_WORDS.en,
+  patch: PATCH_WORDS.en,
   percent: percentEn,
   seconds: (time) => `${time.toFixed(1)} s`,
   and: listOf("and"),

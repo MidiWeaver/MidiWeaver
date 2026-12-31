@@ -13,6 +13,7 @@ export type Amount =
   | "cc"
   | "semitones"
   | "intervals"
+  | "bank"
   | "count";
 
 export interface Setting {
@@ -41,6 +42,7 @@ const LIMITS: Record<Amount, [number, number]> = {
   cc: [0, 127],
   semitones: [-127, 127],
   intervals: [-127, 127],
+  bank: [0, 16383],
   count: [0, 127],
 };
 
@@ -108,12 +110,15 @@ const SETTINGS: Record<string, Setting[]> = {
   to_note: [set("note", "note"), channel, set("velocity", "share", 100 / 127)],
   to_pitchbend: [channel],
   to_aftertouch: [channel],
-  to_program: [channel],
+  to_program: [channel, set("bank", "bank")],
   to_duration: ends("out", "duration", { fixed: true }),
 };
 
 const RHYTHM = ["hits", "steps", "offset"];
 export const hasRhythm = (node: PatchNode) => RHYTHM.some((key) => node[key] !== undefined);
+
+const isTable = (value: unknown) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Those that have an effect now. */
 export function settingsOf(node: PatchNode, hasSource = true): Setting[] {
@@ -127,6 +132,9 @@ export function settingsOf(node: PatchNode, hasSource = true): Setting[] {
         (key !== "retrigger" || hasSource) && (key !== "symmetry" || isSkewed);
       return all.filter(has);
     }
+    case "to_program":
+      // The one that another input chooses is set in the file.
+      return all.filter(({ key }) => key !== "bank" || !isTable(node.bank));
     case "velocity":
       // Each point has its own.
       return node.in === undefined ? all : [];
@@ -168,7 +176,7 @@ export function write(node: PatchNode, setting: Setting, value: unknown) {
   const { key, at, usual } = setting;
   if (at !== undefined) {
     node[key] = (node[key] as unknown[]).map((old, place) => (place === at ? value : old));
-  } else if (value !== undefined && value === usual) delete node[key];
+  } else if (value === undefined || value === usual) delete node[key];
   else node[key] = value;
   // It needs one of them.
   if (node.node === "split" && node.first === undefined && node.below === undefined) node.first = 0;
@@ -189,6 +197,7 @@ const TAKES: Record<Amount, ParamKind[]> = {
   cc: ["cc"],
   semitones: ["semitones"],
   intervals: ["intervals"],
+  bank: ["bank"],
   count: [],
 };
 
@@ -199,6 +208,9 @@ export function isValid(setting: Setting, value: unknown): boolean {
   if (amount === "word") return words?.includes(String(value)) ?? false;
   if (amount === "duration") return parseTime(value) !== null;
   if (amount === "intervals") return Array.isArray(value) && value.every(Number.isInteger);
+  if (amount === "bank" && Array.isArray(value)) {
+    return value.length === 2 && value.every((part) => Number.isInteger(part) && part >= 0 && part < 128);
+  }
   if (typeof value !== "number") return false;
   if (amount === "number") return true;
   return value >= min && value <= max && (amount === "share" || Number.isInteger(value));
@@ -214,6 +226,14 @@ export function fitsSetting(param: ParamFile, setting: Setting): boolean {
 /** The type of a parameter that each route sets once. */
 export const onceKind = ({ amount }: Setting): ParamKind | null =>
   (TAKES[amount][0] ?? null) as ParamKind | null;
+
+/** What a parameter is, when no setting tells it. */
+export function settingOf(param: ParamFile): Setting | null {
+  const amounts = Object.entries(TAKES) as [Amount, ParamKind[]][];
+  const [amount] = amounts.find(([, kinds]) => kinds.includes(param.type)) ?? [];
+  if (param.type === "bipolar") return set("default", "number");
+  return amount ? set("default", amount) : null;
+}
 
 /** Durations: a number with its unit, or a note value. */
 export type Unit = "ms" | "s" | "Hz" | "bpm" | "note";
