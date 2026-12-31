@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use midiweaver_core::config;
+use midiweaver_core::config::{self, Config};
 use midiweaver_core::midi::Message;
 use midiweaver_core::router::Router;
 use proptest::prelude::*;
@@ -529,4 +529,127 @@ program = 9
         sent,
         [cc(1, 64, 0), cc(1, 123, 0), cc(5, 64, 0), cc(5, 123, 0)]
     );
+}
+
+/// A scene with motions, one with an arpeggio and an echo, and a route that is
+/// always active.
+fn moving() -> Config {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    config::load(DIR.get_or_init(write_moving)).unwrap()
+}
+
+fn write_moving() -> PathBuf {
+    let dir = write(
+        "asked",
+        &format!(
+            r#"
+{BUTTONS}
+[clock]
+tempo = "120bpm"
+[[routes]]
+from = "level"
+use = "to_cc"
+params = {{ cc = 7, channel = 9 }}
+to = "synth"
+[[scenes.a.routes]]
+use = "moving-filter"
+inputs = {{ keys = "keys", cutoff = "level" }}
+to = "synth"
+[[scenes.a.send]]
+to = "synth"
+channel = 1
+program = 1
+[[scenes.b.routes]]
+use = "arpeggio"
+inputs = {{ keys = "keys" }}
+to = "synth"
+params = {{ gate = "level" }}
+[[scenes.b.routes]]
+use = "echo"
+inputs = {{ keys = "keys" }}
+to = "synth"
+"#
+        ),
+    );
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    for (example, patch) in [
+        ("26-moving-filter", "moving-filter.toml"),
+        ("20-arpeggiator", "arpeggio.toml"),
+        ("17-echo", "echo.toml"),
+    ] {
+        let from = examples.join(example).join("patches").join(patch);
+        fs::copy(from, dir.join("patches").join(patch)).unwrap();
+    }
+    dir
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Asked {
+    Key(u8, bool),
+    Level(u8),
+    Scene(u8),
+    Wait(u64),
+}
+
+fn asked() -> impl Strategy<Value = Asked> {
+    let note = proptest::sample::select(&NOTES[..]);
+    prop_oneof![
+        4 => (note, any::<bool>()).prop_map(|(note, on)| Asked::Key(note, on)),
+        1 => (0..=127u8).prop_map(Asked::Level),
+        3 => (0..=1u8).prop_map(Asked::Scene),
+        3 => (1..400u64).prop_map(Asked::Wait),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 300, failure_persistence: None, ..ProptestConfig::default() })]
+
+    /// A scene that is asked for, and not chosen with a control, changes in the
+    /// same way.
+    #[test]
+    fn a_scene_can_be_asked_for(ops in prop::collection::vec(asked(), 0..40)) {
+        let config = moving();
+        let mut routers = [Router::new(&config), Router::new(&config)];
+        let mut now = Duration::ZERO;
+        for op in ops {
+            if let Asked::Wait(time) = op {
+                now += Duration::from_millis(time);
+            }
+            let sent = [0, 1].map(|index| {
+                let router = &mut routers[index];
+                let mut sent = Vec::new();
+                let mut send = |_, message: &Message| sent.push(message.clone());
+                router.poll(now, &mut send);
+                let [keys, desk] = ["keys", "desk"].map(|name| router.input(name).unwrap());
+                match op {
+                    Asked::Key(note, true) => router.handle(keys, &note_on(1, note), &mut send),
+                    Asked::Key(note, false) => router.handle(keys, &note_off(1, note), &mut send),
+                    Asked::Level(value) => router.handle(desk, &cc(1, 4, value), &mut send),
+                    Asked::Scene(scene) if index == 0 => {
+                        router.handle(desk, &cc(1, scene + 1, 127), &mut send);
+                        router.handle(desk, &cc(1, scene + 1, 0), &mut send);
+                    }
+                    Asked::Scene(scene) => router.select_scene(scene.into(), &mut send),
+                    Asked::Wait(_) => {}
+                }
+                (router.scene(), router.next_deadline(), sent)
+            });
+            prop_assert_eq!(&sent[0], &sent[1], "after {:?}", op);
+        }
+    }
+}
+
+/// As a button would, it sends the settings of the active scene again.
+#[test]
+fn asking_for_the_active_scene_sends_its_settings() {
+    let mut router = Router::new(&moving());
+    // The filter takes its first value.
+    router.poll(Duration::from_millis(1), |_, _| {});
+    let mut sent = Vec::new();
+    router.select_scene(0, |_, message| sent.push(message.clone()));
+    let program = Message::ProgramChange {
+        channel: 1,
+        number: 1,
+    };
+    assert_eq!(sent, [program]);
 }

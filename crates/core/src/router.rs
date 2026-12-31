@@ -753,6 +753,19 @@ impl Router {
         self.flows.scene
     }
 
+    /// Selects a scene, a position in [`crate::config::Setup::scenes`], as a
+    /// button that does nothing else would.
+    pub fn select_scene(&mut self, scene: usize, mut send: impl FnMut(PortId, &Message)) {
+        let send: &mut dyn FnMut(PortId, &Message) = &mut send;
+        self.flows.waiting.clear();
+        self.flows.changed.clear();
+        self.flows.select(scene, send);
+        self.flows.set_variables(0, None);
+        self.flows
+            .relayed(send, |flows, send| flows.run(0, None, send));
+        self.flows.resume(send);
+    }
+
     /// Runs a MIDI message through the flows of `input`, in order, and
     /// calls `send` for each message to put out.
     pub fn handle(
@@ -2323,22 +2336,8 @@ impl Flows {
             }
             selected = trigger.selected(input, event, self.scene).or(selected);
         }
-        // Selecting the active scene again only sends its settings.
-        if selected.is_some() {
-            if selected != self.scene {
-                let flows = &self.list;
-                let active = |flow: usize| flows[flow].scene.is_none_or(|s| Some(s) == selected);
-                self.agenda.outdate(active);
-                for arpeggiator in &mut self.arpeggiators {
-                    if !active(arpeggiator.flow) {
-                        arpeggiator.sleep();
-                    }
-                }
-                // Before the settings of the new scene, which have the last word.
-                self.relayed(send, |flows, send| flows.leave_scene(selected, send));
-            }
-            self.scene = selected;
-            self.send_settings(|settings| settings.scene == selected, send);
+        if let Some(scene) = selected {
+            self.select(scene, send);
         }
         self.control_clock(input, event, send);
         self.set_variables(0, Some((input, key, event)));
@@ -2347,6 +2346,25 @@ impl Flows {
         });
         // A `delay` of 0 holds nothing back.
         self.resume(send);
+    }
+
+    /// Selecting the active scene again only sends its settings.
+    fn select(&mut self, scene: usize, send: &mut dyn FnMut(PortId, &Message)) {
+        let selected = Some(scene);
+        if selected != self.scene {
+            let flows = &self.list;
+            let active = |flow: usize| flows[flow].scene.is_none_or(|s| Some(s) == selected);
+            self.agenda.outdate(active);
+            for arpeggiator in &mut self.arpeggiators {
+                if !active(arpeggiator.flow) {
+                    arpeggiator.sleep();
+                }
+            }
+            // Before the settings of the new scene, which have the last word.
+            self.relayed(send, |flows, send| flows.leave_scene(selected, send));
+        }
+        self.scene = selected;
+        self.send_settings(|settings| settings.scene == selected, send);
     }
 
     /// Runs the flows that send, once the scene and the variables are set. They
