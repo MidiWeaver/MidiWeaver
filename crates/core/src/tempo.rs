@@ -37,6 +37,8 @@ pub(crate) struct Tempo {
     position: u32,
     /// When the last tick came, since it plays.
     last: Option<Duration>,
+    /// Whether there is a clock at all.
+    exists: bool,
     /// Whether a control has set the tempo.
     set: bool,
     /// The time of the last ticks, over one beat at most.
@@ -54,6 +56,7 @@ impl Tempo {
             source,
             to,
             next: internal.then_some(Duration::ZERO),
+            exists: clock.is_some(),
             playing: false,
             position: 0,
             last: None,
@@ -250,6 +253,11 @@ impl Tempo {
         }
         self.reported = Some(tempo);
         self.reported
+    }
+
+    /// The tempo in beats per minute, as far as it is known.
+    pub fn now(&self) -> Option<f64> {
+        self.exists.then(|| 60.0 / self.beat.as_secs_f64())
     }
 
     /// The average between two ticks. `None` if there are too few.

@@ -57,6 +57,8 @@ Every input and output accepts an optional `icon`, for a user interface; the eng
 
 Optional `panic = "<switch name>"` at top level.
 
+Optional `live = "<switch name>"` at top level, for a user interface: nothing can be changed there while this switch is on. `toggle` applies to it. What is played stays the same.
+
 Optional `locked = true` or `false` (default) at top level, for a user interface: what is wired to the Pi cannot be changed there. The engine ignores it.
 
 ## setup.toml
