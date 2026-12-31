@@ -23,9 +23,11 @@ use crate::switch::Switch;
 use crate::tempo::Tempo;
 use crate::value::{TypeSet, Value, ValueType};
 
+mod gauges;
 mod readers;
 mod reload;
 
+use gauges::Gauge;
 use readers::Readers;
 use reload::Positions;
 
@@ -60,6 +62,7 @@ pub struct Router {
     flows: Flows,
     /// Where the controls are, for [`Self::replace`].
     positions: Positions,
+    gauges: Vec<Gauge>,
 }
 
 #[derive(Debug)]
@@ -350,7 +353,7 @@ struct Live {
 }
 
 /// An input as a flow or a live setting reads it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Origin {
     /// The device, even when this is one of its controls.
     device: PortId,
@@ -381,7 +384,7 @@ struct Origin {
 
 /// An encoder has no position of its own: this one belongs to what it moves.
 /// That of a selector is the state of its [`Origin`].
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Encoder {
     /// `None` if it is wired to the Pi.
     relative: Option<Relative>,
@@ -712,6 +715,14 @@ impl Router {
             // They follow the setting `hold`.
             arpeggiators.iter().map(|arpeggiator| arpeggiator.flow),
         );
+        let names = config.hardware.inputs.keys().enumerate();
+        let controls = names.filter(|(place, _)| !matches!(inputs[*place].1, Kind::Midi));
+        let controls =
+            controls.filter_map(|(place, name)| Some((PortId(place), find_origin(name, None)?)));
+        let buttons = (0..groups.len()).map(|group| PortId(inputs.len() + group));
+        let watched: Vec<(PortId, Origin)> = controls
+            .chain(buttons.map(|id| (id, Origin::new(id))))
+            .collect();
         let mut router = Self {
             flows: Flows {
                 readers,
@@ -762,6 +773,7 @@ impl Router {
                 waiting: Vec::with_capacity(config.setup.flows.len() + config.setup.setters.len()),
             },
             positions: Positions::new(config),
+            gauges: Vec::new(),
             inputs,
             outputs,
             scenes: config.setup.scenes.clone(),
@@ -769,6 +781,10 @@ impl Router {
         };
         router.flows.start();
         router.flows.wake();
+        let gauges = watched.into_iter();
+        router.gauges = gauges
+            .map(|(input, origin)| Gauge::new(input, origin, &router))
+            .collect();
         router
     }
 
