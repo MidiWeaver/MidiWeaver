@@ -1,0 +1,600 @@
+//! Control of an engine that runs, from another process of the same user.
+//!
+//! The engine listens on a Unix socket. Each line is a request in JSON, such as
+//! `{"call": "scene", "name": "verse"}`, and gets one line back, with either
+//! `ok` or `error`. Nothing is opened on the network.
+
+use std::collections::BTreeMap;
+use std::env;
+use std::fs::{self, DirBuilder, Permissions};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use midiweaver_core::config::{Config, Input};
+use serde_json::{Value, json};
+
+use crate::devices::Notice;
+use crate::engine::Event;
+use crate::state::SharedScene;
+
+/// The longest request, in bytes.
+const LONGEST: u64 = 64 * 1024;
+/// More clients than this are turned away.
+const CLIENTS: usize = 16;
+/// How long the real-time thread may take to change the scene.
+const CHANGE: Duration = Duration::from_secs(1);
+const POLL: Duration = Duration::from_millis(2);
+/// How long a client waits for an answer.
+const PATIENCE: Duration = Duration::from_secs(3);
+
+/// Whether each device is connected, and to which port. The names are those of
+/// [`Notice`], such as `input keyboard`.
+#[derive(Clone, Default)]
+pub struct Links(Arc<Mutex<BTreeMap<String, Option<String>>>>);
+
+impl Links {
+    pub fn new(config: &Config) -> Self {
+        let inputs = config.hardware.inputs.iter();
+        let inputs = inputs
+            .filter(|(_, input)| matches!(input, Input::Midi { .. } | Input::Din { .. }))
+            .map(|(name, _)| format!("input {name}"));
+        let outputs = config.hardware.outputs.keys();
+        let names = inputs.chain(outputs.map(|name| format!("output {name}")));
+        Self(Arc::new(Mutex::new(
+            names.map(|name| (name, None)).collect(),
+        )))
+    }
+
+    pub fn update(&self, notices: &[Notice]) {
+        for notice in notices {
+            let (name, port) = match notice {
+                Notice::Connected(name, port) => (name, Some(port.clone())),
+                Notice::Disconnected(name) => (name, None),
+                _ => continue,
+            };
+            self.lock().insert(name.clone(), port);
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<String, Option<String>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What the clients can see and do.
+pub struct Control {
+    /// The configuration that runs.
+    pub folder: PathBuf,
+    pub scenes: Vec<String>,
+    /// Means nothing without scenes.
+    pub active: SharedScene,
+    pub links: Links,
+    pub events: Sender<Event>,
+}
+
+impl Control {
+    fn answer(&self, line: &[u8]) -> Value {
+        let result = serde_json::from_slice::<Value>(line)
+            .map_err(|_| "this line is not JSON".to_owned())
+            .and_then(|request| self.call(&request));
+        match result {
+            Ok(result) => json!({ "ok": result }),
+            Err(error) => json!({ "error": error }),
+        }
+    }
+
+    fn call(&self, request: &Value) -> Result<Value, String> {
+        match request["call"].as_str() {
+            Some("state") => Ok(self.state()),
+            Some("scene") => {
+                let name = request["name"].as_str().ok_or("`name` must be a text")?;
+                self.scene(name)
+            }
+            Some("panic") => self.send(Event::Panic),
+            Some(call) => Err(format!("unknown call `{call}`")),
+            None => Err("`call` must be a text".into()),
+        }
+    }
+
+    fn state(&self) -> Value {
+        let active = self.active.load(Ordering::Relaxed);
+        json!({
+            "folder": self.folder.to_string_lossy(),
+            "scene": self.scenes.get(active),
+            "scenes": self.scenes,
+            "devices": *self.links.lock(),
+        })
+    }
+
+    /// Answers once the scene has changed.
+    fn scene(&self, name: &str) -> Result<Value, String> {
+        if self.scenes.is_empty() {
+            return Err("this configuration has no scene".into());
+        }
+        let scene = self.scenes.iter().position(|scene| scene == name);
+        let scene = scene.ok_or_else(|| {
+            let all = self.scenes.join("`, `");
+            format!("unknown scene `{name}`: there are `{all}`")
+        })?;
+        self.send(Event::Scene(scene))?;
+        let start = Instant::now();
+        while self.active.load(Ordering::Relaxed) != scene {
+            if start.elapsed() > CHANGE {
+                return Err("the scene has not changed".into());
+            }
+            thread::sleep(POLL);
+        }
+        Ok(Value::Null)
+    }
+
+    fn send(&self, event: Event) -> Result<Value, String> {
+        let sent = self.events.send(event);
+        sent.map(|()| Value::Null)
+            .map_err(|_| "MidiWeaver is stopping".into())
+    }
+}
+
+/// The socket of this process, removed when it is dropped.
+#[derive(Debug)]
+pub struct Socket(PathBuf);
+
+impl Drop for Socket {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Where the engine makes its socket: in the folder that the system service
+/// receives, or else in that of the session of the user.
+fn own_folder() -> Result<PathBuf, String> {
+    if let Some(folder) = env::var_os("RUNTIME_DIRECTORY") {
+        return Ok(folder.into());
+    }
+    session_folder().ok_or_else(|| "`XDG_RUNTIME_DIR` is not set".into())
+}
+
+fn session_folder() -> Option<PathBuf> {
+    let folder = PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?);
+    folder.is_absolute().then(|| folder.join("midiweaver"))
+}
+
+/// Serves `control` until the process ends.
+pub fn open(control: Control) -> Result<Socket, String> {
+    listen(&own_folder()?, control)
+}
+
+fn listen(folder: &Path, control: Control) -> Result<Socket, String> {
+    let failed = |error: io::Error| format!("{}: {error}", folder.display());
+    let mut builder = DirBuilder::new();
+    builder.recursive(true).mode(0o700);
+    builder.create(folder).map_err(failed)?;
+    remove_old(folder);
+    let file = folder.join(format!("{}.sock", std::process::id()));
+    let listener = UnixListener::bind(&file).map_err(failed)?;
+    let socket = Socket(file);
+    fs::set_permissions(&socket.0, Permissions::from_mode(0o600)).map_err(failed)?;
+
+    let control = Arc::new(control);
+    let clients = Arc::new(AtomicUsize::new(0));
+    thread::spawn(move || {
+        for client in listener.incoming() {
+            let Ok(client) = client else {
+                // Too many open files, for example: it may get better.
+                thread::sleep(Duration::from_millis(100));
+                continue;
+            };
+            if clients.fetch_add(1, Ordering::Relaxed) >= CLIENTS {
+                clients.fetch_sub(1, Ordering::Relaxed);
+                continue;
+            }
+            let (control, clients) = (Arc::clone(&control), Arc::clone(&clients));
+            thread::spawn(move || {
+                // A client that is gone is no problem.
+                let _ = serve(&client, &control);
+                clients.fetch_sub(1, Ordering::Relaxed);
+            });
+        }
+    });
+    Ok(socket)
+}
+
+/// Removes the sockets of processes that were killed, and that of a process
+/// that had the same number.
+fn remove_old(folder: &Path) {
+    for file in sockets(folder).unwrap_or_default() {
+        let process = file.file_stem().unwrap_or_default();
+        let own = process.to_str() == Some(&std::process::id().to_string());
+        if own || !Path::new("/proc").join(process).exists() {
+            let _ = fs::remove_file(file);
+        }
+    }
+}
+
+fn sockets(folder: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let file = entry?.path();
+        if file
+            .extension()
+            .is_some_and(|extension| extension == "sock")
+        {
+            files.push(file);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn serve(client: &UnixStream, control: &Control) -> io::Result<()> {
+    let mut reader = BufReader::new(client);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let read = reader.by_ref().take(LONGEST).read_until(b'\n', &mut line)?;
+        if read == 0 {
+            return Ok(());
+        }
+        let too_long = read as u64 == LONGEST && !line.ends_with(b"\n");
+        let answer = if too_long {
+            json!({ "error": "this line is too long" })
+        } else {
+            control.answer(&line)
+        };
+        let mut client = client;
+        client.write_all(format!("{answer}\n").as_bytes())?;
+        if too_long {
+            return Ok(());
+        }
+    }
+}
+
+/// An engine that runs.
+struct Engine {
+    stream: BufReader<UnixStream>,
+}
+
+impl Engine {
+    fn connect(file: &Path) -> io::Result<Self> {
+        let stream = UnixStream::connect(file)?;
+        stream.set_read_timeout(Some(PATIENCE))?;
+        stream.set_write_timeout(Some(PATIENCE))?;
+        Ok(Self {
+            stream: BufReader::new(stream),
+        })
+    }
+
+    fn ask(&mut self, request: &Value) -> Result<Value, String> {
+        let failed = |error: io::Error| format!("MidiWeaver does not answer: {error}");
+        let line = format!("{request}\n");
+        self.stream
+            .get_mut()
+            .write_all(line.as_bytes())
+            .map_err(failed)?;
+        let mut line = String::new();
+        self.stream.read_line(&mut line).map_err(failed)?;
+        let mut answer: Value =
+            serde_json::from_str(&line).map_err(|_| "MidiWeaver does not answer".to_owned())?;
+        match answer["error"].as_str() {
+            Some(error) => Err(error.into()),
+            None => Ok(answer["ok"].take()),
+        }
+    }
+}
+
+/// The folders where an engine may have its socket.
+fn folders() -> Vec<PathBuf> {
+    let services = fs::read_dir("/run").into_iter().flatten().flatten();
+    let services = services
+        .filter(|entry| {
+            let name = entry.file_name();
+            name.to_string_lossy().starts_with("midiweaver-")
+        })
+        .map(|entry| entry.path());
+    services.chain(session_folder()).collect()
+}
+
+/// The engines that run, and what prevents finding others.
+fn running(folders: &[PathBuf]) -> (Vec<Engine>, Vec<String>) {
+    let mut engines = Vec::new();
+    let mut problems = Vec::new();
+    for folder in folders {
+        let mut problem = |file: &Path, error: &io::Error| {
+            // An engine that has just stopped, or that was killed.
+            let gone = [io::ErrorKind::NotFound, io::ErrorKind::ConnectionRefused];
+            if !gone.contains(&error.kind()) {
+                problems.push(format!("{}: {error}", file.display()));
+            }
+        };
+        match sockets(folder) {
+            Err(error) => problem(folder, &error),
+            Ok(files) => {
+                for file in files {
+                    match Engine::connect(&file) {
+                        Ok(engine) => engines.push(engine),
+                        Err(error) => problem(&file, &error),
+                    }
+                }
+            }
+        }
+    }
+    (engines, problems)
+}
+
+/// `midiweaver status`: what runs, for people.
+pub fn status() -> Result<(), String> {
+    println!("{}", describe_all(&folders())?);
+    Ok(())
+}
+
+/// `midiweaver scene`.
+pub fn scene(name: &str) -> Result<(), String> {
+    change_scene(&folders(), name)
+}
+
+/// `midiweaver panic`.
+pub fn panic() -> Result<(), String> {
+    panic_all(&folders())
+}
+
+fn describe_all(folders: &[PathBuf]) -> Result<String, String> {
+    let (mut engines, problems) = running(folders);
+    for problem in problems {
+        eprintln!("{problem}");
+    }
+    if engines.is_empty() {
+        return Ok("MidiWeaver is not running".into());
+    }
+    let states = engines.iter_mut().map(|engine| {
+        let state = engine.ask(&json!({ "call": "state" }))?;
+        Ok(describe(&state))
+    });
+    Ok(states.collect::<Result<Vec<_>, String>>()?.join("\n"))
+}
+
+fn describe(state: &Value) -> String {
+    let text = |value: &Value| value.as_str().unwrap_or("?").to_owned();
+    let mut lines = vec![format!("{} is running", text(&state["folder"]))];
+    let scenes = state["scenes"].as_array().into_iter().flatten();
+    for scene in scenes {
+        let active = *scene == state["scene"];
+        let mark = if active { ", active" } else { "" };
+        lines.push(format!("scene {}{mark}", text(scene)));
+    }
+    let devices = state["devices"].as_object().into_iter().flatten();
+    for (name, port) in devices {
+        let link = match port.as_str() {
+            Some(port) => format!("connected to `{port}`"),
+            None => "not connected".into(),
+        };
+        lines.push(format!("{name}: {link}"));
+    }
+    lines.join("\n")
+}
+
+/// Those that run, if there is at least one.
+fn some(folders: &[PathBuf]) -> Result<Vec<Engine>, String> {
+    let (engines, mut problems) = running(folders);
+    if engines.is_empty() {
+        problems.push("MidiWeaver is not running".into());
+        return Err(problems.join("\n"));
+    }
+    Ok(engines)
+}
+
+fn change_scene(folders: &[PathBuf], name: &str) -> Result<(), String> {
+    match some(folders)?.as_mut_slice() {
+        [engine] => engine
+            .ask(&json!({ "call": "scene", "name": name }))
+            .map(drop),
+        _ => Err("several MidiWeavers are running: stop all but one".into()),
+    }
+}
+
+fn panic_all(folders: &[PathBuf]) -> Result<(), String> {
+    let mut problems = Vec::new();
+    // One that fails must not protect the others.
+    for engine in &mut some(folders)? {
+        problems.extend(engine.ask(&json!({ "call": "panic" })).err());
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::{self, sync_channel};
+
+    use midiweaver_core::router::Router;
+
+    use super::*;
+    use crate::engine;
+    use crate::test_support::config;
+
+    /// `name` must be unique, because tests run in parallel.
+    fn folder(name: &str) -> PathBuf {
+        let folder = env::temp_dir().join(format!("midiweaver-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        folder
+    }
+
+    /// Runs an example without devices. The socket is to be kept.
+    fn run(folder: &Path, example: &str) -> (Socket, Links, thread::JoinHandle<usize>) {
+        let config = config(example);
+        let router = Router::new(&config);
+        let (events, received) = mpsc::channel();
+        let active = SharedScene::default();
+        let links = Links::new(&config);
+        let control = Control {
+            folder: PathBuf::from("/x").join(example),
+            scenes: config.setup.scenes.clone(),
+            active: Arc::clone(&active),
+            links: links.clone(),
+            events,
+        };
+        let engine = thread::spawn(move || {
+            let mut engine = engine::Engine::new(router, 1, sync_channel(1).0, false);
+            engine.share_scene(active);
+            let mut panics = 0;
+            for event in received {
+                panics += usize::from(matches!(event, Event::Panic));
+                engine.handle(event, Duration::ZERO);
+                if panics == 1 {
+                    break;
+                }
+            }
+            panics
+        });
+        (listen(folder, control).unwrap(), links, engine)
+    }
+
+    #[test]
+    fn an_engine_is_seen_and_controlled() {
+        let folder = folder("control");
+        let folders = [folder.clone(), folder.join("missing")];
+        assert_eq!(describe_all(&folders).unwrap(), "MidiWeaver is not running");
+        assert_eq!(
+            change_scene(&folders, "chorus").unwrap_err(),
+            "MidiWeaver is not running"
+        );
+
+        let (socket, links, engine) = run(&folder, "06-scenes");
+        let mode = |file: &Path| fs::metadata(file).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&folder), mode(&socket.0)), (0o700, 0o600));
+        let connected = |name: &str| Notice::Connected(name.into(), "KeyStep MIDI 1".into());
+        links.update(&[connected("input keyboard"), connected("output synth")]);
+        links.update(&[Notice::Disconnected("output synth".into())]);
+        assert_eq!(
+            describe_all(&folders).unwrap(),
+            "/x/06-scenes is running\n\
+             scene verse, active\n\
+             scene chorus\n\
+             input controller: not connected\n\
+             input keyboard: connected to `KeyStep MIDI 1`\n\
+             output synth: not connected"
+        );
+
+        // The answer comes once it is done.
+        for (name, active) in [
+            ("chorus", "scene chorus, active"),
+            ("verse", "scene verse, active"),
+        ] {
+            for _ in 0..2 {
+                assert_eq!(change_scene(&folders, name), Ok(()));
+                assert!(describe_all(&folders).unwrap().contains(active));
+            }
+        }
+        assert_eq!(
+            change_scene(&folders, "bridge").unwrap_err(),
+            "unknown scene `bridge`: there are `verse`, `chorus`"
+        );
+        assert_eq!(panic_all(&folders), Ok(()));
+        assert_eq!(engine.join().unwrap(), 1);
+        assert_eq!(
+            change_scene(&folders, "chorus").unwrap_err(),
+            "MidiWeaver is stopping"
+        );
+
+        drop(socket);
+        assert!(sockets(&folder).unwrap().is_empty());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn several_engines_only_share_a_panic() {
+        let folders = ["several_a", "several_b"].map(folder);
+        let (_a, _, first) = run(&folders[0], "06-scenes");
+        let (_b, _, second) = run(&folders[1], "00-passthrough");
+        let all = describe_all(&folders).unwrap();
+        for example in ["/x/06-scenes is running", "/x/00-passthrough is running"] {
+            assert!(all.contains(example), "{all}");
+        }
+        assert_eq!(
+            change_scene(&folders, "chorus").unwrap_err(),
+            "several MidiWeavers are running: stop all but one"
+        );
+        assert_eq!(
+            change_scene(&folders[1..], "chorus").unwrap_err(),
+            "this configuration has no scene"
+        );
+        assert_eq!(panic_all(&folders), Ok(()));
+        assert_eq!((first.join().unwrap(), second.join().unwrap()), (1, 1));
+        for folder in folders {
+            fs::remove_dir_all(folder).unwrap();
+        }
+    }
+
+    #[test]
+    fn wrong_requests_are_explained() {
+        let folder = folder("wrong_requests");
+        let (socket, _, _) = run(&folder, "06-scenes");
+        let ask = |lines: &str| {
+            let mut stream = UnixStream::connect(&socket.0).unwrap();
+            stream.set_read_timeout(Some(PATIENCE)).unwrap();
+            stream.write_all(lines.as_bytes()).unwrap();
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+            let answers = BufReader::new(stream).lines().map_while(Result::ok);
+            answers.collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ask("x\n[]\n{\"call\":\"stop\"}\n{\"call\":\"scene\"}\n{\"call\":\"panic\"}"),
+            [
+                r#"{"error":"this line is not JSON"}"#,
+                r#"{"error":"`call` must be a text"}"#,
+                r#"{"error":"unknown call `stop`"}"#,
+                r#"{"error":"`name` must be a text"}"#,
+                r#"{"ok":null}"#,
+            ]
+        );
+        let long = "x".repeat(usize::try_from(LONGEST).unwrap());
+        assert_eq!(ask(&long), [r#"{"error":"this line is too long"}"#]);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn clients_that_wait_do_not_block_the_others() {
+        let folder = folder("clients");
+        let (socket, _, _) = run(&folder, "06-scenes");
+        let mut idle: Vec<_> = (0..CLIENTS)
+            .map(|_| Engine::connect(&socket.0).unwrap())
+            .collect();
+        let state = json!({ "call": "state" });
+        for engine in &mut idle {
+            assert_eq!(engine.ask(&state).unwrap()["scene"], "verse");
+        }
+        // There is no room for one more, until one leaves.
+        assert!(Engine::connect(&socket.0).unwrap().ask(&state).is_err());
+        idle.pop();
+        let start = Instant::now();
+        while Engine::connect(&socket.0).unwrap().ask(&state).is_err() {
+            assert!(start.elapsed() < PATIENCE);
+            thread::sleep(POLL);
+        }
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn what_a_killed_process_left_is_removed() {
+        let folder = folder("killed");
+        fs::create_dir_all(&folder).unwrap();
+        // No process has this number.
+        let old = folder.join("4194305.sock");
+        drop(UnixListener::bind(&old).unwrap());
+        let other = folder.join("1.sock");
+        drop(UnixListener::bind(&other).unwrap());
+        let folders = [folder.clone()];
+        assert_eq!(describe_all(&folders).unwrap(), "MidiWeaver is not running");
+        let (socket, _, _) = run(&folder, "06-scenes");
+        assert_eq!(sockets(&folder).unwrap(), [other, socket.0.clone()]);
+        fs::remove_dir_all(folder).unwrap();
+    }
+}

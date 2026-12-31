@@ -33,7 +33,10 @@ To go back to the current scene after a power cut, also add [`resume = true`](sc
 | To | Command |
 |---|---|
 | apply a configuration that you changed | `sudo systemctl restart midiweaver@$USER` |
-| see if it runs | `systemctl status midiweaver@$USER` |
+| see if it runs, its scene and its devices | `midiweaver status` |
+| change the scene | `midiweaver scene <name>` |
+| release every note | `midiweaver panic` |
+| see why it does not run | `systemctl status midiweaver@$USER` |
 | read its messages as they come | `journalctl -fu midiweaver@$USER` |
 | stop it until the next start of the Pi | `sudo systemctl stop midiweaver@$USER` |
 | no longer start it with the Pi | `sudo systemctl disable --now midiweaver@$USER` |

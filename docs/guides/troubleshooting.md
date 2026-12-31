@@ -60,7 +60,7 @@ Each CC has a [default type](../reference/midi-messages.md#control-changes), whi
 Send a panic from another terminal, or with the [panic switch](../reference/hardware-toml.md#panic):
 
 ```sh
-pkill -USR1 midiweaver
+midiweaver panic
 ```
 
 It covers the channels used since MidiWeaver started. After a crash, it cannot stop older notes: use the panic of the synthesizer.

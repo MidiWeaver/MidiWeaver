@@ -24,6 +24,7 @@ CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kep
 - `midiweaver ports`: list MIDI ports.
 - `midiweaver monitor [<dir>]`: print what every MIDI device sends, or what the inputs of `hardware.toml` receive, without routing. With a folder, it ends with the noise of the potentiometers, the bounces of the switches and the clicks of the encoders.
 - `midiweaver send <to> <message> <numbers>`: send one message; a note is released after half a second.
+- `midiweaver status`, `midiweaver scene <name>` and `midiweaver panic`: see the engine that runs, change its scene, release every note. They reach it through a Unix socket that only its user can open ([commands.md](reference/commands.md#status-scene-and-panic)).
 - `midiweaver latency <send to> <receive from>`: send 1000 probe messages to a port and time their return on another, to measure the engine through a loopback ([pi-test.md](pi-test.md)).
 - `midiweaver mcp <dir>`: an MCP server on the standard input and output. Its tools run the commands above in separate processes, and read and write the files of `<dir>`, keeping the previous versions ([assistant.md](guides/assistant.md)).
 - SIGUSR1 triggers panic.

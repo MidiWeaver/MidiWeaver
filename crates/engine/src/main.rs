@@ -1,6 +1,7 @@
 //! The `midiweaver` binary.
 
 mod contacts;
+mod control;
 mod devices;
 mod engine;
 mod latency;
@@ -29,6 +30,9 @@ usage: midiweaver check <dir>
        midiweaver monitor [<dir>] [--for <seconds>]
        midiweaver send <to> <message> <numbers>
        midiweaver run <dir> [--log-events] [--for <seconds>]
+       midiweaver status
+       midiweaver scene <name>
+       midiweaver panic
        midiweaver latency <send to> <receive from>
        midiweaver mcp <dir>";
 
@@ -53,6 +57,9 @@ fn main() -> ExitCode {
             let text = |word: &OsString| word.to_string_lossy().into_owned();
             send::send(&text(to), &message.iter().map(text).collect::<Vec<_>>())
         }
+        [command] if command == "status" => exit(control::status()),
+        [command, name] if command == "scene" => exit(control::scene(&name.to_string_lossy())),
+        [command] if command == "panic" => exit(control::panic()),
         [command, to, from] if command == "latency" => {
             latency::latency(&to.to_string_lossy(), &from.to_string_lossy())
         }

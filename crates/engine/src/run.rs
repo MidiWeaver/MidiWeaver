@@ -2,7 +2,9 @@
 
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,6 +16,7 @@ use signal_hook::consts::{SIGINT, SIGTERM, SIGUSR1};
 use signal_hook::iterator::Signals;
 
 use crate::contacts::{self, Watch};
+use crate::control::{self, Control, Links};
 use crate::devices::{Devices, Notice};
 use crate::engine::{Engine, Event, Log};
 use crate::monitor::{Clock, Movement, direction, reading, state};
@@ -43,16 +46,19 @@ pub fn run(dir: &Path, log_events: bool, limit: Option<Duration>) -> ExitCode {
     if let Some(problem) = problem.flatten() {
         eprintln!("{problem}");
     }
-    let active = state.as_ref().map(State::active);
+    let start = config.setup.start.unwrap_or(0);
+    let active = state
+        .as_ref()
+        .map_or_else(|| Arc::new(AtomicUsize::new(start)), State::active);
     let outputs = config.hardware.outputs.len();
     let names = Names::new(&config);
+    let links = Links::new(&config);
+    let shared = Arc::clone(&active);
     let consume = move |router, switches, events: Receiver<Event>| {
         let (log, logged) = mpsc::sync_channel(1024);
         let printer = print(names, logged);
         let mut engine = Engine::new(router, outputs, log, log_events);
-        if let Some(active) = active {
-            engine.share_scene(active);
-        }
+        engine.share_scene(shared);
         for (input, closed) in switches {
             engine.init_switch(input, closed);
         }
@@ -60,7 +66,21 @@ pub fn run(dir: &Path, log_events: bool, limit: Option<Duration>) -> ExitCode {
         drop(engine);
         let _ = printer.join();
     };
-    crate::exit(drive(&config, limit, consume, || {
+    // The music does not depend on it.
+    let started = |events: &Sender<Event>| {
+        let socket = control::open(Control {
+            folder: std::path::absolute(dir).unwrap_or_else(|_| dir.into()),
+            scenes: config.setup.scenes.clone(),
+            active,
+            links: links.clone(),
+            events: events.clone(),
+        });
+        socket.map_err(|problem| {
+            eprintln!("`status`, `scene` and `panic` will not reach this MidiWeaver: {problem}");
+        })
+    };
+    crate::exit(drive(&config, limit, consume, started, |notices| {
+        links.update(notices);
         if let Some(Err(problem)) = state.as_mut().map(State::save) {
             eprintln!("{problem}");
         }
@@ -72,12 +92,15 @@ pub fn run(dir: &Path, log_events: bool, limit: Option<Duration>) -> ExitCode {
 ///
 /// `consume` has a thread of its own. It receives the state of the switches at
 /// startup, for which there is no event, and must return at [`Event::Stop`].
-/// `housekeeping` is called regularly, away from it, and once at the end.
-pub fn drive(
+/// `started` is called once `consume` runs, and what it returns is dropped before
+/// the engine stops. `housekeeping` is called regularly, away from the real-time thread,
+/// with what has changed for the devices, and once at the end.
+pub fn drive<Kept>(
     config: &Config,
     limit: Option<Duration>,
     consume: impl FnOnce(Router, Vec<(PortId, bool)>, Receiver<Event>) + Send + 'static,
-    mut housekeeping: impl FnMut(),
+    started: impl FnOnce(&Sender<Event>) -> Kept,
+    mut housekeeping: impl FnMut(&[Notice]),
 ) -> Result<(), String> {
     let alsa = Alsa::new().map_err(|error| error.to_string())?;
     let mut signals = Signals::new([SIGINT, SIGTERM, SIGUSR1])
@@ -107,6 +130,8 @@ pub fn drive(
         closed.extend(contacts.start()?);
     }
     let consumer = thread::spawn(move || consume(router, closed, received));
+    housekeeping(&notices);
+    let kept = started(&events);
     // These threads mostly sleep until a change, and end with the process.
     for mut contacts in watched {
         let changes = events.clone();
@@ -147,18 +172,20 @@ pub fn drive(
 
     let end = limit.map(|limit| Instant::now() + limit);
     while wait(&stopped, end) {
-        report(&devices.scan());
-        housekeeping();
+        let notices = devices.scan();
+        report(&notices);
+        housekeeping(&notices);
     }
 
     drop(stop_sampling);
     sampler
         .join()
         .map_err(|_| "the potentiometer thread failed")?;
+    drop(kept);
     // The engine releases everything before the ports are closed.
     let _ = events.send(Event::Stop);
     consumer.join().map_err(|_| "the engine thread failed")?;
-    housekeeping();
+    housekeeping(&[]);
     drop(devices);
     Ok(())
 }

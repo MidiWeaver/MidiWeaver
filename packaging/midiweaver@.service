@@ -20,6 +20,9 @@ RestartPreventExitStatus=78
 # It releases the notes when it is asked to stop.
 TimeoutStopSec=5
 NoNewPrivileges=yes
+# For `midiweaver status`, `scene` and `panic`, by the same user.
+RuntimeDirectory=midiweaver-%i
+RuntimeDirectoryMode=0700
 
 [Install]
 WantedBy=multi-user.target

@@ -26,7 +26,12 @@ fn check_reports_errors() {
 
 #[test]
 fn wrong_arguments_show_the_usage() {
-    for args in [&[][..], &["check"], &["play", "examples/01-merge"]] {
+    for args in [
+        &[][..],
+        &["check"],
+        &["play", "examples/01-merge"],
+        &["scene"],
+    ] {
         let output = midiweaver(args);
         assert_eq!(output.status.code(), Some(2));
         assert!(String::from_utf8_lossy(&output.stderr).starts_with("usage:"));
@@ -56,4 +61,16 @@ fn run_reports_an_invalid_configuration() {
     let packaging = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
     let service = std::fs::read_to_string(packaging.join("midiweaver@.service")).unwrap();
     assert!(service.contains("\nRestartPreventExitStatus=78\n"));
+    // Where `status`, `scene` and `panic` look for it.
+    assert!(service.contains("\nRuntimeDirectory=midiweaver-%i\n"));
+}
+
+/// The computer of a developer may run MidiWeaver: nothing is changed there.
+#[test]
+fn status_and_scene_answer_without_an_engine() {
+    let output = midiweaver(&["status"]);
+    assert_eq!(output.status.code(), Some(0));
+    let output = midiweaver(&["scene", "no such scene"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!output.stderr.is_empty());
 }
