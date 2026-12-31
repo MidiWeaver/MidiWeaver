@@ -77,7 +77,7 @@ impl Tools {
                     "additionalProperties": false,
                 },
                 "annotations": {
-                    "readOnlyHint": !matches!(name, "send" | "write" | "try"),
+                    "readOnlyHint": !matches!(name, "send" | "write" | "try" | "scene" | "panic"),
                     "destructiveHint": false,
                     "openWorldHint": false,
                 },
@@ -107,6 +107,24 @@ impl Tools {
                 "Sends one MIDI message to a device. It can make an instrument sound.",
                 json!({ "to": to, "message": message }),
                 &["to", "message"],
+            ),
+            tool(
+                "status",
+                "Shows whether MidiWeaver is running, with which configuration folder, the active scene and the devices that are connected.",
+                json!({}),
+                &[],
+            ),
+            tool(
+                "scene",
+                "Changes the scene of the MidiWeaver that is running, as its button would. `status` gives the names.",
+                json!({ "name": { "type": "string" } }),
+                &["name"],
+            ),
+            tool(
+                "panic",
+                "Releases every note of the MidiWeaver that is running, when one keeps sounding.",
+                json!({}),
+                &[],
             ),
             tool(
                 "read",
@@ -172,6 +190,11 @@ impl Tools {
                 run(command, limit, cancel)
             }
             "send" => run(self.send(arguments)?, Duration::ZERO, cancel),
+            "status" | "panic" => run(self.command(&[name]), Duration::ZERO, cancel),
+            "scene" => {
+                let command = self.command(&[name, text(arguments, "name")?]);
+                run(command, Duration::ZERO, cancel)
+            }
             "try" => {
                 let messages = match arguments.get("send") {
                     None => Vec::new(),
@@ -529,6 +552,10 @@ mod tests {
             call(&tools, "send", note),
             ok("send USB MIDI note 1 60 100")
         );
+        assert_eq!(call(&tools, "status", json!({})), ok("status"));
+        assert_eq!(call(&tools, "panic", json!({})), ok("panic"));
+        let verse = json!({ "name": "verse 1" });
+        assert_eq!(call(&tools, "scene", verse), ok("scene verse 1"));
         assert_eq!(
             call(&tools, "try", json!({ "seconds": 3 })),
             ok("run --log-events --for 3 /x")
@@ -544,6 +571,7 @@ mod tests {
             "`seconds` must be from 1 to 60"
         );
         assert_eq!(error("send", json!({ "to": 1 })), "`to` must be a text");
+        assert_eq!(error("scene", json!({})), "`name` must be a text");
         assert_eq!(error("try", json!({ "send": 1 })), "`send` must be a list");
     }
 

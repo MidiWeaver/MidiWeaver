@@ -56,6 +56,9 @@ For example:
 | `ports` | lists the devices |
 | `monitor` | listens for a while and reads what was received |
 | `send` | sends one message |
+| `status` | shows what is running, with the active scene and the devices |
+| `scene` | changes the scene of what is running |
+| `panic` | releases every note of what is running |
 | `read` | reads the configuration or this documentation |
 | `write` | writes a file of the configuration, then checks it |
 | `check` | checks the configuration |
