@@ -25,7 +25,8 @@ Cargo workspace:
 
 ## Git workflow
 - `main` only changes through a pull request and the merge queue (rebase). Never push to it directly.
-- One branch per step, started from the latest `main`. Open a pull request when the step is ready for review.
+- One branch per feature, started from the latest `main`. Open its pull request when it is ready for review, without asking first, then watch it until it is merged or closed.
+- Small adjustments and fixes can share one pull request, even when they are not related: one commit for each.
 - Never merge, queue or bypass a rule without the maintainer's explicit agreement.
 
 ## Commands
