@@ -163,6 +163,34 @@ impl Tempo {
         self.set = true;
     }
 
+    /// Goes on from where another clock is, which has the same source. Our own
+    /// one ticks from `now` if the other did not.
+    pub fn resume(&mut self, other: &mut Self, now: Duration) {
+        if self.source.is_some() {
+            // The tempo that was measured, or else that of the configuration.
+            if other.interval().is_some() {
+                self.beat = other.beat;
+            }
+            std::mem::swap(&mut self.ticks, &mut other.ticks);
+        }
+        if self.next.is_some() {
+            self.next = other.next.or(Some(now));
+        }
+        self.playing = other.playing;
+        self.position = other.position;
+        self.last = other.last;
+        self.reported = other.reported;
+    }
+
+    /// The device that gives the clock.
+    pub const fn source(&self) -> Option<PortId> {
+        self.source
+    }
+
+    pub const fn is_playing(&self) -> bool {
+        self.playing
+    }
+
     /// When our own clock ticks next.
     pub const fn next(&self) -> Option<Duration> {
         self.next
