@@ -192,12 +192,12 @@ impl Server {
             }
             ("POST", "/api/session") => self.open(&request, &mut stream),
             ("GET", "/api/live") => self.follow(&request, stream),
-            ("GET" | "HEAD", path) => self.send_file(&request.method, path, &mut stream),
+            ("GET", path) => self.send_file(path, &mut stream),
             _ => respond(&mut stream, 405, "", b""),
         }
     }
 
-    fn send_file(&self, method: &str, path: &str, stream: &mut TcpStream) -> io::Result<()> {
+    fn send_file(&self, path: &str, stream: &mut TcpStream) -> io::Result<()> {
         let path = if path == "/" { INDEX } else { path };
         let Some((kind, content)) = self.page.get(path) else {
             return respond(stream, 404, "", b"");
@@ -209,7 +209,6 @@ impl Server {
             "no-cache"
         };
         let headers = format!("Content-Type: {kind}\r\nCache-Control: {keep}\r\n");
-        let content = if method == "HEAD" { &[][..] } else { content };
         respond(stream, 200, &headers, content)
     }
 

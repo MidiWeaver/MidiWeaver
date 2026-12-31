@@ -1,0 +1,30 @@
+# Shows the configuration of ~/midiweaver in the browsers of the local network,
+# for the user whose name follows the @. It is not started unless asked to:
+# sudo systemctl enable --now midiweaver-web@<user>
+
+[Unit]
+Description=The web page of MidiWeaver, with the configuration of %i
+Documentation=file:///usr/share/doc/midiweaver/docs/guides/web.md
+After=network.target
+
+[Service]
+User=%i
+# The home folder of this user.
+WorkingDirectory=~
+ExecStart=/usr/bin/midiweaver web midiweaver
+Restart=on-failure
+RestartSec=5
+# The music goes first.
+Nice=19
+CPUWeight=10
+IOSchedulingClass=idle
+# It answers to the network: it can do little else than what it needs.
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

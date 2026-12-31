@@ -11,7 +11,8 @@ fn root() -> PathBuf {
 
 /// Every Markdown file of `docs`, and those that link to it.
 fn pages() -> Vec<PathBuf> {
-    let mut pages = vec![root().join("README.md"), root().join("hardware/README.md")];
+    let others = ["README.md", "hardware/README.md", "web/README.md"];
+    let mut pages: Vec<PathBuf> = others.iter().map(|page| root().join(page)).collect();
     let mut folders = vec![root().join("docs")];
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(folder).unwrap() {

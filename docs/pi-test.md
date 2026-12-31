@@ -114,7 +114,17 @@ Put an example that works in `~/midiweaver` and [turn the service on](guides/sta
 7. With [an assistant](guides/assistant.md) on the folder `midiweaver`, while it plays: ask it to change a patch and the setup together with `apply`. The change must be heard, and your comments must still be in the files. Then ask for a device that does not exist on the SPI bus, such as `bus = "spi1.0"`: it must be refused, the previous files must be back, and it must still play.
 8. Do steps 5 and 6 again with `midiweaver run` started by hand, the service being stopped.
 
-Turn the service off before the next step: `sudo systemctl disable --now midiweaver@$USER`.
+### The web page
+With `06-scenes` in `~/midiweaver`, [turn the page on](guides/web.md) and open it on a computer and on a phone.
+
+1. Type a wrong code, then the right one. Report the address that worked.
+2. Change the scene with the buttons, then with the page: both must follow. Turn a knob: its value must follow without a visible delay.
+3. Unplug a device, then plug it in again: the page must say so.
+4. Put a mistake in `setup.toml`, then correct it: the page must show it within two seconds, without being loaded again.
+5. Restart the engine, `sudo systemctl restart midiweaver@$USER`: the page must find it again. Restart the page, `sudo systemctl restart midiweaver-web@$USER`: the music must not stop.
+6. Report what *CPU* shows for the engine and for the interface.
+
+Turn both services off before the next step: `sudo systemctl disable --now midiweaver@$USER midiweaver-web@$USER`.
 
 ## 4. Latency
 This measures the time a MIDI message spends in the Pi, through two virtual ports: it leaves out USB and the synth. The target is under 2 ms at p99. Run it without `--log-events`.
@@ -149,6 +159,8 @@ midiweaver latency "Port-0" "Port-1"
 
 The difference between the two results is what the engine adds. Measure once on an idle Pi and once while it is busy (for instance during `apt full-upgrade`).
 
+Then measure it with the [web page](guides/web.md): run `midiweaver web ~/examples/latency` in a third terminal, open the page and keep it in sight, and measure again. The result must be the same as without it.
+
 The pots and switches are not measured. Pots are read every 2 ms; switches react to their interrupt.
 
 Then measure the computing time alone. Stop the engine and any other `midiweaver`, wait for the Pi to be idle, and run this twice:
@@ -162,12 +174,12 @@ Report all that it prints, then do the same with your own configuration: `midiwe
 ## 5. Results
 For each model, please report:
 
-| Model | Examples 00 to 08 | Stuck note | Reference p99 / max | Engine p99 / max, idle | busy |
-|---|---|---|---|---|---|
-| Pi 3 | | | | | |
-| Pi 3+ | | | | | |
-| Pi 4 | | | | | |
-| Pi 5 | | | | | |
+| Model | Examples 00 to 08 | Stuck note | Reference p99 / max | Engine p99 / max, idle | busy | page open |
+|---|---|---|---|---|---|---|
+| Pi 3 | | | | | | |
+| Pi 3+ | | | | | | |
+| Pi 4 | | | | | | |
+| Pi 5 | | | | | | |
 
 Add the output of `midiweaver bench`, which starts with the model.
 
