@@ -261,12 +261,14 @@ fn a_page_tries_a_patch() {
             ],
         })
     };
-    let begin = |node: &str| json!({ "call": "try", "patch": patch(node), "tempo": "120bpm" });
+    let begin =
+        |node: &str| json!({ "call": "try", "id": node, "patch": patch(node), "tempo": "120bpm" });
     page.call(&begin("transposed"));
     let wrong = page.wait("trial", |_| true);
     assert!(wrong["errors"][0].as_str().unwrap().contains("transposed"));
     page.call(&begin("transpose"));
     let rest = page.wait("trial", |_| true);
+    assert_eq!(rest["id"], "transpose");
     assert_eq!(rest["flows"], json!([[null, null], [null, null]]));
     page.call(&json!({ "call": "turn", "name": "knob", "value": 1 }));
     page.call(&json!({ "call": "play", "input": "keys", "note": 60, "velocity": 100 }));
