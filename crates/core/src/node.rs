@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::time::Duration;
 
 use crate::config::{
-    CurveType, Degrees, MessageType, Node, Operand, Operation, Outside, Selection,
+    CurveType, Degrees, MessageType, Node, Operand, Operation, Outside, Recall, Selection,
 };
 use crate::midi::{Message, RealTime};
 use crate::value::{Time, Value};
@@ -123,6 +123,34 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             }),
             _ => signal,
         }),
+        Node::Map { from, out, memory } => {
+            let value = match signal {
+                Signal::OnOff(on) => Value::OnOff(on),
+                Signal::Position(position) => Value::Position(position),
+                _ => return next(signal),
+            };
+            // A type that it does not know, such as a selector for on and off.
+            if std::mem::discriminant(&value) != std::mem::discriminant(&from[0]) {
+                return next(signal);
+            }
+            let found = from.iter().position(|known| *known == value);
+            let found = found.and_then(|place| u8::try_from(place).ok());
+            let place = match memory.mode() {
+                Recall::Probe => found,
+                Recall::New => {
+                    memory.set_last(found.or(memory.last()));
+                    found
+                }
+                // What gives nothing leaves the last value in place.
+                Recall::Again => {
+                    memory.set_last(found.or(memory.last()));
+                    memory.last()
+                }
+            };
+            if let Some(place) = place {
+                next(out[usize::from(place)].into());
+            }
+        }
         Node::Combine {
             operation,
             with,

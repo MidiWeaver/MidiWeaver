@@ -12,8 +12,8 @@ use std::time::Duration;
 use crate::agenda::{Agenda, Entry, Held, Place};
 use crate::arpeggiator::{Arpeggiator, NOTES, Note};
 use crate::config::{
-    self, Config, Control, ControlMessage, Input, MessageType, Node, Operation, Reads, Relative,
-    Setting, Slot,
+    self, Config, Control, ControlMessage, Input, MessageType, Node, Operation, Reads, Recall,
+    Relative, Setting, Slot,
 };
 use crate::midi::{Message, RealTime};
 use crate::motion::Motion;
@@ -255,6 +255,8 @@ struct Flow {
     /// For a flow that combines several inputs, that reads a number from a
     /// signal, or that sets a variable.
     combined: Option<Combined>,
+    /// The last of its nodes that something has changed since it ran.
+    changed: usize,
     pressed: Pressed,
     /// Only for a control with `pickup` that is not combined with others.
     pickup: Option<Pickup>,
@@ -552,6 +554,7 @@ impl Router {
                 ends: [None; 2],
                 last: None,
                 combined: combined.then(Combined::default),
+                changed: 0,
                 pressed: Pressed::default(),
                 pickup: None,
                 arpeggiator: None,
@@ -1005,6 +1008,7 @@ impl Flow {
                 first: Some(rest),
                 last: None,
             }),
+            changed: 0,
             pressed: Pressed::default(),
             pickup: None,
             arpeggiator: None,
@@ -1050,6 +1054,7 @@ impl Flow {
             } else {
                 Change::Settings
             });
+            self.changed = self.changed.max(live.node);
             let node = &mut self.through[live.node];
             if let (Signal::Position(position), Some(options)) = (&signal, &live.options) {
                 node.set(live.slot, &options[usize::from(*position)]);
@@ -1104,6 +1109,28 @@ impl Flow {
         true
     }
 
+    /// Before it calculates again: the nodes that nothing has changed since must
+    /// give their result again, even if it is not new for them.
+    fn recall(&mut self) {
+        let changed = std::mem::take(&mut self.changed);
+        for (i, node) in self.through.iter().enumerate() {
+            if let Some(memory) = node.memory() {
+                memory.set_mode(if i < changed {
+                    Recall::Again
+                } else {
+                    Recall::New
+                });
+            }
+        }
+    }
+
+    /// Forgets the last values, so that the next ones are new.
+    fn forget(&mut self) {
+        for memory in self.through.iter().filter_map(Node::memory) {
+            memory.set_last(None);
+        }
+    }
+
     /// Whether an envelope or an LFO makes it run through a signal.
     fn reads_motion(&self, variables: &Variables) -> bool {
         let live = self.live.iter().map(|live| &live.origin);
@@ -1116,7 +1143,8 @@ impl Flow {
 
     /// Calculates the value of the variable that the flow sets. Returns whether
     /// it is new.
-    fn set(&self, variable: &mut Variable) -> bool {
+    fn set(&mut self, variable: &mut Variable) -> bool {
+        self.recall();
         let first = self.combined.as_ref().and_then(|combined| combined.first);
         let mut is_new = false;
         calculate(&self.through, first, &mut |signal| {
@@ -1185,6 +1213,7 @@ impl Flow {
             key: self.origin.key(),
             press: 0,
         };
+        self.recall();
         let delay = self.next_delay(0, beat);
         let first = self.combined.as_ref().and_then(|combined| combined.first);
         let place = delay.map(|(node, time)| Place::new(source, node, agenda.now, time));
@@ -1203,12 +1232,15 @@ impl Flow {
                 exit.finish(place, agenda, send);
             }
         }
+        // For what comes out of a `delay` later.
+        set_mode(&self.through, Recall::New);
     }
 
     /// Makes an encoder start from the value in use, wherever it came from: the
     /// position that gives this value, or the nearest one.
     fn align(&mut self, tracker: &Tracker) {
         let (to, through) = (self.to, &self.through);
+        let probe = Probe::new(through);
         self.origin.seek(|signal| {
             let mut found = None;
             run(through, signal, &mut |message| {
@@ -1227,6 +1259,7 @@ impl Flow {
             });
             found
         });
+        drop(probe);
     }
 
     /// Makes an encoder start from the value of the variable that it sets, as
@@ -1237,6 +1270,7 @@ impl Flow {
             return;
         }
         let through = &self.through;
+        let probe = Probe::new(through);
         self.origin.seek(|signal| {
             let mut found = None;
             pass(through, signal, &mut |signal| {
@@ -1244,6 +1278,7 @@ impl Flow {
             });
             found
         });
+        drop(probe);
     }
 
     /// Makes a toggle start from the state that gives the value of the variable.
@@ -1251,6 +1286,7 @@ impl Flow {
         let (Some(state), Value::OnOff(_)) = (&mut self.origin.toggle, variable.value) else {
             return;
         };
+        let _probe = Probe::new(&self.through);
         let gives = |on: bool| {
             let mut value = None;
             pass(&self.through, Signal::OnOff(on), &mut |signal| {
@@ -1278,6 +1314,7 @@ impl Flow {
         if self.combined.is_some() {
             return;
         }
+        let _probe = Probe::new(&self.through);
         self.ends = [0.0, 1.0].map(|position| {
             let mut value = None;
             run(&self.through, Signal::Number(position), &mut |message| {
@@ -1723,6 +1760,7 @@ impl Flows {
             // The same for a toggle: the variable may have changed since.
             setter.align_toggle(variable);
             let mut change = Change::Nothing;
+            setter.changed = 0;
             for (id, event) in changed {
                 change = change.max(setter.follow(*id, *event, active));
                 if setter.receive(*id, *event, active) {
@@ -1775,6 +1813,7 @@ impl Flows {
                 flow.follow(*id, *event, true);
                 flow.receive(*id, *event, true);
             }
+            flow.changed = 0;
         }
         self.changed.clear();
     }
@@ -1926,6 +1965,11 @@ impl Flows {
                 }
             }
         }
+        for flow in self.list.iter_mut().chain(&mut self.setters) {
+            if flow.origin.device == input {
+                flow.forget();
+            }
+        }
         // Its buttons may be in another state when it comes back.
         let flows = self.list.iter_mut().chain(&mut self.setters);
         let flows = flows.flat_map(|flow| {
@@ -2034,6 +2078,7 @@ impl Flows {
                 // The settings of another scene may have changed it.
                 let reader = &mut self.list[motion.reader];
                 reader.combined.iter_mut().for_each(|c| c.last = None);
+                reader.forget();
             } else if scene.is_some() {
                 motion.sleep();
                 self.stop_motion(index, send);
@@ -2044,6 +2089,7 @@ impl Flows {
         for flow in &mut self.list {
             if flow.scene.is_some() && flow.scene == selected && flow.reads_motion(variables) {
                 flow.combined.iter_mut().for_each(|c| c.last = None);
+                flow.forget();
             }
         }
         let setters = &self.setters;
@@ -2148,6 +2194,7 @@ impl Flows {
             };
             let given = event.map(|(input, _, event)| (input, event));
             let mut moved = false;
+            flow.changed = 0;
             for (id, event) in given.iter().chain(changed) {
                 moved |= flow.follow(*id, *event, active) == Change::Input;
             }
@@ -2556,6 +2603,28 @@ fn motions(flows: &mut Vec<Flow>, first: usize, scene: Option<usize>) -> Vec<Mot
     }
     *flows = cut;
     list
+}
+
+fn set_mode(nodes: &[Node], mode: Recall) {
+    for memory in nodes.iter().filter_map(Node::memory) {
+        memory.set_mode(mode);
+    }
+}
+
+/// While it exists, these nodes say what they would give, and remember nothing.
+struct Probe<'a>(&'a [Node]);
+
+impl<'a> Probe<'a> {
+    fn new(nodes: &'a [Node]) -> Self {
+        set_mode(nodes, Recall::Probe);
+        Self(nodes)
+    }
+}
+
+impl Drop for Probe<'_> {
+    fn drop(&mut self) {
+        set_mode(self.0, Recall::New);
+    }
 }
 
 /// What becomes of the messages that come out of a flow.

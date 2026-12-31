@@ -19,6 +19,7 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`curve`](curve.md) | follows points: other response, neutral zone, change of type | `unipolar`, `on_off`, `bipolar` | the type received, or `as` |
 | [`abs`](abs.md) | makes a negative value positive | `unipolar`, `bipolar` | `unipolar` |
 | [`invert`](invert.md) | turns a control the other way round | `unipolar`, `bipolar`, `on_off`, `selector` | the type received |
+| [`map`](map.md) | gives a value for each position, or for on and off | `selector` or `on_off` | what you choose: `selector`, `on_off`, `unipolar` or `bipolar` |
 | [`sum`](sum.md) | adds other inputs | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` if one of the values is |
 | [`diff`](diff.md) | subtracts other inputs | the same | the same |
 | [`avg`](avg.md) | makes the average with other inputs | the same | the same |
