@@ -135,9 +135,9 @@ Other programs can use the same socket, `<process number>.sock` in `/run/midiwea
 | `{"call": "listen"}` | what has come since the last call from what other programs cannot listen to: the DIN sockets and what is wired to the Pi. A list, such as `{"input": "keyboard", "type": "cc", "channel": 1, "cc": 7, "value": 100}`, of 256 at most |
 
 ## web and web-code
-See [See the setup in a browser](../guides/web.md).
+See [See and set MidiWeaver in a browser](../guides/web.md).
 
-- `midiweaver web <folder>` runs until Ctrl-C, next to `run`, which it does not need. It changes no file.
+- `midiweaver web <folder>` runs until Ctrl-C, next to `run`, which it does not need. It writes the files only when someone presses *Apply* in the page.
 - `--port 8000`, after the folder, uses this port instead of 8080.
 - `--page <folder>`, after the folder, takes the files of the page there instead of in `/usr/share/midiweaver/web`, where the package puts them.
 - `midiweaver web-code` shows the code of the user who runs it, which must be the one who runs `web`. It is kept in `~/.local/state/midiweaver`, which only this user can read. `--new` makes another one: every browser has to give it.
