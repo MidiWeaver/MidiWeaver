@@ -22,6 +22,7 @@ export const ICONS = {
   pi: "M6 6h12v12h-12zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4",
   funnel: "M4 5h16l-6.5 8v6l-3 2v-8z",
   nofunnel: "M8.5 5H20l-5 6.2M10.5 13v8l3-2v-4M10.5 13L4 5M3 2.5L21 20.5",
+  sound: "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11",
   lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
   plugged: "M9 2.5v5M15 2.5v5M6 7.5h12v3.5a6 6 0 0 1-12 0zM12 17v4.5",
   unplugged:

@@ -156,6 +156,20 @@ test("a patch is tried without the engine", async ({ page }) => {
   await expect.poll(() => studio.last("try")?.patch).toBeNull();
 });
 
+test("a trial goes on when the page is seen again", async ({ page }) => {
+  const studio = new Studio(page);
+  await studio.open([], "#patches/chord-bass");
+  await expect.poll(() => studio.last("try")?.id).toBe(1);
+  const show = (hidden: boolean) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await show(true);
+  await show(false);
+  await expect.poll(() => studio.last("try")?.id).toBe(2);
+});
+
 test("the routes go with their patch", async ({ page }) => {
   const studio = new Studio(page);
   await studio.open([], "#patches/moving-filter");

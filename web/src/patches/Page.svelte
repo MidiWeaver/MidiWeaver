@@ -35,10 +35,16 @@
     isNew = false;
   });
   $effect(() => {
+    void link.session;
     if (link.online && name !== null) return bench.try();
+    // Nothing would release the notes.
+    bench.ears.silence();
   });
   // The Pi has nothing to calculate for another page.
-  $effect(() => () => void link.try(null));
+  $effect(() => () => {
+    bench.ears.stop();
+    bench.rest();
+  });
 
   let panel = $state<HTMLElement>();
   /** What is chosen, and not its content. */

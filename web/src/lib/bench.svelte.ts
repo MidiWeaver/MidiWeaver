@@ -2,8 +2,9 @@
  * when it is tried. */
 import type { PatchFile, Shown } from "./config";
 import type { Desk } from "./desk.svelte";
+import { Ears } from "./ears.svelte";
 import { type Doc, pathOf } from "./doc";
-import { knobsOf, linesOf, playable, plugKind, plugSize } from "./patch";
+import { knobsOf, linesOf, makesNotes, playable, plugKind, plugSize } from "./patch";
 import {
   type PlugSide,
   dropPatch,
@@ -29,6 +30,9 @@ export const hashOf = (patch: string | null) => (patch === null ? "#patches" : `
 
 export class Bench {
   desk: Desk;
+  ears = new Ears();
+  /** Holds a note, for a patch that receives none. */
+  #hold = $state<boolean | null>(null);
   /** The patch that is open. */
   name = $state<string | null>(null);
   #picked = $state.raw<Picked | null>(null);
@@ -58,6 +62,20 @@ export class Bench {
 
   constructor(desk: Desk) {
     this.desk = desk;
+    desk.link.hear = (played) => {
+      // The lines that are not finished have an output of their own.
+      const isOwn = (output: string) => this.file?.outputs?.[output] !== undefined;
+      this.ears.hear(played.filter(([, output]) => output === null || isOwn(output)));
+    };
+  }
+
+  get hold(): boolean {
+    if (this.keyed.length) return false;
+    return this.#hold ?? !(this.file && makesNotes(this.file));
+  }
+
+  set hold(hold: boolean) {
+    this.#hold = hold;
   }
 
   #inputs = (areKeys: boolean) =>
@@ -95,6 +113,7 @@ export class Bench {
     this.#picked = null;
     this.keys = [];
     this.turned = {};
+    this.#hold = null;
   }
 
   /** Changes the patch. `make` can return what the panel then shows. */
@@ -196,10 +215,12 @@ export class Bench {
   /** Begins the trial again with the patch as it is now. Returns what ends it. */
   try(): () => void {
     const { link } = this.desk;
-    const { played, tempo, into, knobs } = this;
+    const { played, tempo, into, knobs, ears, hold } = this;
+    const { isOn } = ears;
     const timer = setTimeout(() => {
-      if (!played) return void link.try(null);
-      link.try(played.file, tempo ?? "120bpm");
+      if (!played) return void this.rest();
+      ears.begin(hold);
+      link.try(played.file, tempo ?? "120bpm", isOn);
       for (const name of knobs) {
         // A parameter begins with its own value.
         if (!name.startsWith("$") || this.turned[name] !== undefined) {
@@ -209,6 +230,12 @@ export class Bench {
       if (into !== undefined) for (const note of this.keys) link.play(into, note, 100);
     }, PAUSE);
     return () => clearTimeout(timer);
+  }
+
+  /** Tries nothing any more. */
+  rest() {
+    this.ears.silence();
+    this.desk.link.try(null);
   }
 
   /** What goes through a point of a line: 0 for what comes in. */

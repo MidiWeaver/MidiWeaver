@@ -1,4 +1,5 @@
 /** What the page of the patches says. */
+import type { Hearing } from "./ears.svelte";
 import type { Kind } from "./config";
 import type { Carried, NodeName } from "./patch";
 import type { Way } from "./patch-edit";
@@ -297,6 +298,15 @@ const fr = {
   givesOn: (output: string) => `Donne sur ${output}`,
   silence: "rien",
   notYet: "L’essai attend une ligne complète.",
+  listen: "Écouter",
+  hearings: {
+    before: "Avant",
+    after: "Après",
+    both: "Un par oreille",
+  } as Record<Hearing, string>,
+  bothHelp: "Avant à gauche, après à droite.",
+  volume: "Volume",
+  hold: "Tenir une note",
   notes: (count: number) => `${count} notes`,
   toFinish: (count: number) => (count > 1 ? `${count} lignes à finir` : "1 ligne à finir"),
   edit: "Modifier ce patch",
@@ -583,6 +593,11 @@ const en: PatchWords = {
   givesOn: (output) => `Gives on ${output}`,
   silence: "nothing",
   notYet: "It can be tried once a line is complete.",
+  listen: "Listen",
+  hearings: { before: "Before", after: "After", both: "One in each ear" },
+  bothHelp: "Before left, after right.",
+  volume: "Volume",
+  hold: "Hold a note",
   notes: (count) => `${count} notes`,
   toFinish: (count) => (count > 1 ? `${count} lines to finish` : "1 line to finish"),
   edit: "Edit this patch",
