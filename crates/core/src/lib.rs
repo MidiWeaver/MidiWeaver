@@ -19,4 +19,5 @@ pub mod quadrature;
 pub mod router;
 mod switch;
 mod tempo;
+pub mod trial;
 pub mod value;
