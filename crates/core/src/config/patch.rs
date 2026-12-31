@@ -464,6 +464,7 @@ impl Patch {
         let mut arpeggiated = false;
         let mut enveloped = false;
         let mut oscillates = false;
+        let mut combined = false;
         for raw in &flow.through {
             let mut raw = raw.clone();
             let span = raw.span();
@@ -543,12 +544,21 @@ impl Patch {
                 (node, _) if delayed && !moves && node.with().next().is_some() => {
                     Some("must come before `delay`, because it reads other inputs")
                 }
+                (Node::Arpeggiator(_) | Node::Envelope(_) | Node::Lfo(_), _)
+                    if (combined || moves)
+                        && types.is_some_and(|t| !t.intersection(node.accepts()).is_empty()) =>
+                {
+                    Some(
+                        "cannot come after a movement or a calculation with other inputs: put the result in a signal, from which another flow begins",
+                    )
+                }
                 (Node::Arpeggiator(_), _) if arpeggiated => Some("can only be used once in a flow"),
                 _ => None,
             };
             if let Some(reason) = reason {
                 problems.add(span.clone(), format!("node `{name}` {reason}"));
             }
+            combined |= node.is_combined();
             delayed |= matches!(node, Node::Delay { .. });
             arpeggiated |= matches!(node, Node::Arpeggiator(_));
             enveloped |= matches!(node, Node::Envelope(_));

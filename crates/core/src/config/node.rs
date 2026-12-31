@@ -424,6 +424,18 @@ pub enum Node {
         out: Vec<value::Value>,
         memory: Memory,
     },
+    /// Divides the travel into zones, and gives the value of the one that it
+    /// enters.
+    Zones {
+        /// The borders between the zones, in increasing order. Each belongs to
+        /// the zone above it.
+        at: Vec<f64>,
+        /// The result of each zone, all of the same type: one more than borders.
+        out: Vec<value::Value>,
+        /// How far beyond a border the zone changes.
+        margin: f64,
+        memory: Memory,
+    },
     /// Calculates with the value received, other inputs and constants.
     Combine {
         operation: Operation,
@@ -836,8 +848,11 @@ impl Node {
             | Self::Combine { .. }
             | Self::ToCc { .. }
             | Self::ToPitchBend { .. } => NUMERIC,
-            // Subtracting from a unipolar can make it negative.
-            Self::Abs => TypeSet::of(&[ValueType::Unipolar, ValueType::Bipolar]),
+            // Subtracting from a unipolar can make it negative. A switch has no
+            // zones: `map` is for it.
+            Self::Abs | Self::Zones { .. } => {
+                TypeSet::of(&[ValueType::Unipolar, ValueType::Bipolar])
+            }
             // They have no centre, so half of a bipolar value would be lost.
             Self::ToAftertouch { .. } | Self::ToDuration { .. } => {
                 TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar])
@@ -893,7 +908,7 @@ impl Node {
             | Self::Lfo(_)
             | Self::Invert { .. }
             | Self::Delay { .. } => accepted,
-            Self::Map { out, .. } => type_of(out),
+            Self::Map { out, .. } | Self::Zones { out, .. } => type_of(out),
             Self::ToDuration { .. } => TypeSet::of(&[ValueType::Duration]),
             Self::Abs
             | Self::Curve {
@@ -927,7 +942,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 28] = [
+const NODES: [(&str, Read); 29] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -962,6 +977,7 @@ const NODES: [(&str, Read); 28] = [
     ("abs", |_, _| Some(Node::Abs)),
     ("invert", |_, _| Some(Node::Invert { positions: None })),
     ("map", |fields, _| map(fields)),
+    ("zones", |fields, _| zones(fields)),
     ("sum", |fields, _| combine(fields, Operation::Sum)),
     ("diff", |fields, _| combine(fields, Operation::Diff)),
     ("avg", |fields, _| combine(fields, Operation::Avg)),
@@ -992,7 +1008,10 @@ impl Node {
                 let mut constants = with.iter().filter_map(|operand| operand.value);
                 constants.any(is_large).then_some("with")
             }
-            Self::Map { out, .. } => out.iter().any(is_large_value).then_some("out"),
+            Self::Zones { at, .. } if any(at) => Some("at"),
+            Self::Map { out, .. } | Self::Zones { out, .. } => {
+                out.iter().any(is_large_value).then_some("out")
+            }
             _ => None,
         }
     }
@@ -1026,20 +1045,23 @@ impl Node {
 
     /// Whether it can turn a press into a release, or make one of either.
     pub(crate) const fn remakes_presses(&self) -> bool {
-        matches!(self, Self::Invert { .. } | Self::Map { .. })
+        matches!(
+            self,
+            Self::Invert { .. } | Self::Map { .. } | Self::Zones { .. }
+        )
     }
 
     /// What it remembers, if it does.
     pub(crate) const fn memory(&self) -> Option<&Memory> {
         match self {
-            Self::Map { memory, .. } => Some(memory),
+            Self::Map { memory, .. } | Self::Zones { memory, .. } => Some(memory),
             _ => None,
         }
     }
 
     /// Whether it chooses the position of a selector itself.
     pub(crate) fn chooses(&self) -> bool {
-        matches!(self, Self::Map { out, .. } if last_position(out).is_some())
+        matches!(self, Self::Map { out, .. } | Self::Zones { out, .. } if last_position(out).is_some())
     }
 
     /// Takes the number of positions of the selector it receives, if this is
@@ -1050,7 +1072,9 @@ impl Node {
                 *positions = received;
                 received
             }
-            Self::Map { out, .. } => last_position(out).map(|last| last + 1),
+            Self::Map { out, .. } | Self::Zones { out, .. } => {
+                last_position(out).map(|last| last + 1)
+            }
             _ => received,
         }
     }
@@ -1671,6 +1695,41 @@ fn map(fields: &mut Fields) -> Option<Node> {
     Some(Node::Map {
         from,
         out,
+        memory: Memory::default(),
+    })
+}
+
+fn zones(fields: &mut Fields) -> Option<Node> {
+    let at = fields.required("at").and_then(|value| {
+        let items = value.get_ref().as_array();
+        let items = items.filter(|items| (1..=127).contains(&items.len()));
+        let at: Option<Vec<f64>> = items.and_then(|items| items.iter().map(number).collect());
+        let reason = match &at {
+            None => "`at` must be a list of 1 to 127 numbers",
+            Some(at) if at.windows(2).any(|pair| pair[0] >= pair[1]) => {
+                "`at` must be in increasing order"
+            }
+            Some(_) => return at,
+        };
+        fields.error(value.span(), reason);
+        None
+    });
+    let margin = share(fields, "margin", 0.0);
+    let out = results(fields);
+    let ((at, margin), (out, span)) = at.zip(margin).zip(out)?;
+    if out.len() != at.len() + 1 {
+        let reason = format!(
+            "`out` must have one value more than `at`: {}, not {}",
+            at.len() + 1,
+            out.len()
+        );
+        fields.error(span, reason);
+        return None;
+    }
+    Some(Node::Zones {
+        at,
+        out,
+        margin,
         memory: Memory::default(),
     })
 }
