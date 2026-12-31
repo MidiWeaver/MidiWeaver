@@ -2,6 +2,7 @@
 //! text of a file, with the fewest changes: its comments stay.
 
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor};
@@ -14,6 +15,22 @@ use toml_edit::{
 /// The content that a file must have. It is read from JSON, for example.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draft(Entries);
+
+/// The content of some files, or `None` for one that is not there.
+type Drafts = BTreeMap<String, Option<Draft>>;
+
+/// The changes that a page makes to the files. The order of the keys counts for
+/// what is new: it is written in the same one.
+#[derive(Debug, serde::Deserialize)]
+pub struct Edit {
+    /// The new content of some files.
+    pub files: Drafts,
+    /// What they said when the changes were begun.
+    pub from: Drafts,
+    /// For a new file, which other one it was made from: it keeps its comments.
+    #[serde(default)]
+    pub like: BTreeMap<String, String>,
+}
 
 impl Draft {
     /// The content of a file, in its order.
@@ -98,7 +115,12 @@ pub fn merge(text: &str, draft: &Draft) -> Result<String, String> {
     }
     update_table(document.as_table_mut(), &draft.0, Place::Root);
     let result = document.to_string();
-    let result = format!("{head}{}", result.trim_start_matches('\n'));
+    let mut result = format!("{head}{}", result.trim_start_matches('\n'));
+    if body.is_empty() {
+        // What was put before it is after it, now that it has tables.
+        result.truncate(result.trim_end().len());
+        result.push('\n');
+    }
     // The text must never say anything else than the draft.
     if is_same_table(parse(&result)?.as_table(), &draft.0) {
         Ok(result)

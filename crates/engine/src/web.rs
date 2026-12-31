@@ -274,7 +274,7 @@ impl Server {
         &self,
         request: &Request,
         stream: &mut TcpStream,
-        answer: impl FnOnce(Value) -> Result<Value, String>,
+        answer: impl FnOnce(&[u8]) -> Result<Value, String>,
     ) -> io::Result<()> {
         if !request.is_from_here() {
             return respond(stream, 403, "", b"");
@@ -282,9 +282,7 @@ impl Server {
         if !self.is_known(request) {
             return respond(stream, 401, "", b"");
         }
-        let content = serde_json::from_slice(&request.body);
-        let content = content.map_err(|_| "this is not JSON".to_owned());
-        let (status, answer) = match content.and_then(answer) {
+        let (status, answer) = match answer(&request.body) {
             Ok(answer) => (200, answer),
             Err(problem) => (400, json!({ "failed": problem })),
         };

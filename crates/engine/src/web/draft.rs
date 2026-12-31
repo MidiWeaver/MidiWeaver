@@ -1,18 +1,14 @@
 //! What someone changes in a page: tried on the configuration as it is now, and
 //! then written.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use midiweaver_core::config::{self, Changes, ConfigError, Draft, Notice, Overview};
+use midiweaver_core::config::{self, Changes, ConfigError, Edit, Notice, Overview};
 use serde_json::{Value, json};
 
 use crate::store::{self, Seen};
-
-/// The content of some files, or `None` for one that is not there.
-type Drafts = BTreeMap<String, Option<Draft>>;
 
 /// What a draft makes of the files.
 struct Prepared {
@@ -23,17 +19,9 @@ struct Prepared {
     outdated: Vec<String>,
 }
 
-/// `request` holds the new content of some files, in `files`, and what they said
-/// when the draft was begun, in `from`. A new file can say in `like` which other
-/// one it was made from: it keeps its comments.
-fn prepare(dir: &Path, mut request: Value) -> Result<Prepared, String> {
-    let mut drafts = |key: &str| -> Result<Drafts, String> {
-        serde_json::from_value(request[key].take()).map_err(|error| format!("`{key}`: {error}"))
-    };
-    let (files, from) = (drafts("files")?, drafts("from")?);
-    let like: Option<BTreeMap<String, String>> = serde_json::from_value(request["like"].take())
-        .map_err(|error| format!("`like`: {error}"))?;
-    let like = like.unwrap_or_default();
+fn prepare(dir: &Path, request: &[u8]) -> Result<Prepared, String> {
+    let request = serde_json::from_slice(request);
+    let Edit { files, from, like } = request.map_err(|error| error.to_string())?;
     let mut prepared = Prepared {
         changes: Changes::new(),
         seen: Seen::new(),
@@ -90,7 +78,7 @@ pub fn shown(dir: &Path, overview: Result<Overview, Vec<ConfigError>>) -> Value 
 
 /// Changes nothing. Returns the configuration that this would make, and the text
 /// of the files.
-pub fn check(dir: &Path, request: Value) -> Result<Value, String> {
+pub fn check(dir: &Path, request: &[u8]) -> Result<Value, String> {
     let Prepared {
         changes, outdated, ..
     } = prepare(dir, request)?;
@@ -106,7 +94,7 @@ pub fn check(dir: &Path, request: Value) -> Result<Value, String> {
 /// runs them read them. `reload` says whether there is one.
 pub fn apply(
     dir: &Path,
-    request: Value,
+    request: &[u8],
     reload: impl FnOnce() -> Result<bool, String>,
 ) -> Result<Value, String> {
     let prepared = prepare(dir, request)?;
@@ -143,8 +131,10 @@ mod tests {
         (from, files)
     }
 
-    fn request(from: &Value, files: &Value) -> Value {
+    fn request(from: &Value, files: &Value) -> Vec<u8> {
         json!({ "from": from, "files": files })
+            .to_string()
+            .into_bytes()
     }
 
     fn open(name: &str) -> (PathBuf, Value, Value) {
@@ -157,7 +147,7 @@ mod tests {
     fn a_draft_is_checked_without_a_change() {
         let (dir, from, mut files) = open("draft-check");
         let before = read(&dir, "hardware.toml");
-        let answer = check(&dir, request(&from, &files)).unwrap();
+        let answer = check(&dir, &request(&from, &files)).unwrap();
         assert_eq!(answer["outdated"], json!([]));
         let shown = &answer["config"]["files"]["hardware.toml"];
         assert_eq!(*shown, files["hardware.toml"]);
@@ -166,7 +156,7 @@ mod tests {
         assert_eq!(text.lines().next(), before.lines().next());
 
         files["hardware.toml"]["inputs"]["reverb"]["cc"] = json!(200);
-        let answer = check(&dir, request(&from, &files)).unwrap();
+        let answer = check(&dir, &request(&from, &files)).unwrap();
         assert_eq!(answer["config"]["errors"][0]["file"], "hardware.toml");
         assert_eq!(read(&dir, "hardware.toml"), before);
         fs::remove_dir_all(dir).unwrap();
@@ -175,7 +165,7 @@ mod tests {
     #[test]
     fn a_draft_is_applied() {
         let (dir, from, files) = open("draft-apply");
-        let answer = apply(&dir, request(&from, &files), || Ok(true)).unwrap();
+        let answer = apply(&dir, &request(&from, &files), || Ok(true)).unwrap();
         assert_eq!(answer["runs"], true);
         assert!(read(&dir, "hardware.toml").contains("pickup = true"));
         assert!(dir.join("history/hardware.toml.1").exists());
@@ -192,7 +182,7 @@ mod tests {
         let (dir, from, files) = open("draft-refused");
         let before = read(&dir, "hardware.toml");
         let refused = || Err("cannot open the chip".into());
-        let answer = apply(&dir, request(&from, &files), refused).unwrap();
+        let answer = apply(&dir, &request(&from, &files), refused).unwrap();
         let failed = answer["failed"].as_str().unwrap();
         assert_eq!(failed, "cannot open the chip\nthe previous files are back");
         assert_eq!(read(&dir, "hardware.toml"), before);
@@ -206,7 +196,7 @@ mod tests {
         let text = read(&dir, "hardware.toml");
         // A comment changes nothing for the draft, and stays.
         fs::write(&file, format!("{text}# mine\n")).unwrap();
-        let answer = check(&dir, request(&from, &files)).unwrap();
+        let answer = check(&dir, &request(&from, &files)).unwrap();
         assert_eq!(answer["outdated"], json!([]));
         let checked = answer["texts"]["hardware.toml"].as_str().unwrap();
         assert!(checked.contains("# mine"));
@@ -216,10 +206,10 @@ mod tests {
             assert_ne!(other, text);
             fs::write(&file, &other).unwrap();
             let request = || request(&from, &files);
-            let answer = apply(&dir, request(), || panic!("not applied")).unwrap();
+            let answer = apply(&dir, &request(), || panic!("not applied")).unwrap();
             assert_eq!(answer, json!({ "outdated": ["hardware.toml"] }));
             assert_eq!(read(&dir, "hardware.toml"), other);
-            let answer = check(&dir, request()).unwrap();
+            let answer = check(&dir, &request()).unwrap();
             assert_eq!(answer["outdated"], json!(["hardware.toml"]));
         }
         fs::remove_dir_all(dir).unwrap();
@@ -230,10 +220,10 @@ mod tests {
         let (dir, ..) = open("draft-names");
         for file in ["../x.toml", "patches/../x.toml", "state.toml", "/etc/x"] {
             let files = json!({ file: {} });
-            let error = check(&dir, request(&json!({}), &files)).unwrap_err();
+            let error = check(&dir, &request(&json!({}), &files)).unwrap_err();
             assert!(error.contains("cannot be written"), "{error}");
         }
-        assert!(check(&dir, json!({ "files": 1 })).is_err());
+        assert!(check(&dir, br#"{ "files": 1 }"#).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -255,7 +245,7 @@ mod tests {
             "files": { "setup.toml": setup, old: null, new: files[old] },
             "like": { new: old, "patches/other.toml": "../secret" },
         });
-        let answer = apply(&dir, request, || Ok(false)).unwrap();
+        let answer = apply(&dir, request.to_string().as_bytes(), || Ok(false)).unwrap();
         assert_eq!(answer["failed"], Value::Null, "{answer}");
         assert_eq!(read(&dir, new), before);
         assert!(!dir.join(old).exists());
@@ -269,7 +259,7 @@ mod tests {
             })
         };
         let text = |like: &str| {
-            let answer = check(&dir, request(like)).unwrap();
+            let answer = check(&dir, request(like).to_string().as_bytes()).unwrap();
             let text = answer["texts"]["patches/other.toml"].as_str();
             text.unwrap().to_owned()
         };
@@ -278,5 +268,36 @@ mod tests {
             assert!(!text(like).contains('#'), "{like}");
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_patch_is_written_in_the_order_of_the_page() {
+        let (dir, ..) = open("draft-order");
+        let request = br#"{ "from": {}, "files": { "patches/new.toml": {
+            "inputs": { "knob": "unipolar", "keys": "midi" },
+            "outputs": { "out": "midi" },
+            "flows": [{
+                "name": "The knob",
+                "from": "knob",
+                "through": [{ "node": "to_cc", "cc": 74, "channel": 1 }],
+                "to": "out"
+            }]
+        } } }"#;
+        let answer = check(&dir, request).unwrap();
+        let text = "[inputs]
+knob = \"unipolar\"
+keys = \"midi\"
+
+[outputs]
+out = \"midi\"
+
+[[flows]]
+name = \"The knob\"
+from = \"knob\"
+through = [{ node = \"to_cc\", cc = 74, channel = 1 }]
+to = \"out\"
+";
+        assert_eq!(answer["texts"]["patches/new.toml"], text);
+        fs::remove_dir_all(dir).unwrap();
     }
 }
