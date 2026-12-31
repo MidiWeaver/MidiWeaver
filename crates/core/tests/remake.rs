@@ -286,3 +286,186 @@ fn invert_needs_a_control() {
         "{errors:?}"
     );
 }
+
+#[test]
+fn each_position_has_its_value() {
+    let selector = r#"{ type = "selector", positions = 4 }"#;
+    let map = r#"{ node = "map", in = [0, 1, 3], out = [0, 0.3, 1], as = "unipolar" }"#;
+    let mut rig = Rig::new("map_values", "choice", selector, &[map, TO_CC]);
+    assert_eq!(rig.cc(5, 127), [cc(80, 127)]);
+    // Position 2 gives nothing.
+    assert_eq!(rig.cc(5, 80), []);
+    assert_eq!(rig.cc(5, 40), [cc(80, 38)]);
+    assert_eq!(rig.cc(5, 0), [cc(80, 0)]);
+
+    let map = r#"{ node = "map", in = [3, 0], out = [5, 9] }"#;
+    let mut rig = Rig::new("map_positions", "choice", selector, &[map, TO_PROGRAM]);
+    assert_eq!(rig.cc(5, 0), [program(9)]);
+    assert_eq!(rig.cc(5, 127), [program(5)]);
+}
+
+#[test]
+fn some_positions_hold_a_note() {
+    let selector = r#"{ type = "selector", positions = 4 }"#;
+    let map = r#"{ node = "map", in = [0, 1, 2, 3], out = [false, true, false, true] }"#;
+    let mut rig = Rig::new("map_note", "choice", selector, &[map, TO_NOTE]);
+    assert_eq!(rig.cc(5, 40), [note_on(60)]);
+    assert_eq!(rig.cc(5, 80), [note_off(60)]);
+    assert_eq!(rig.cc(5, 127), [note_on(60)]);
+    assert_eq!(rig.unplug(), [note_off(60)]);
+}
+
+/// Its release gives nothing.
+#[test]
+fn a_button_chooses_a_program() {
+    let map = r#"{ node = "map", in = [true], out = [12] }"#;
+    let mut rig = Rig::new("map_button", "button", r#""on_off""#, &[map, TO_PROGRAM]);
+    assert_eq!(rig.cc(3, 127), [program(12)]);
+    assert_eq!(rig.cc(3, 0), []);
+    assert_eq!(rig.cc(3, 127), [program(12)]);
+}
+
+/// Another control moves the result: the value of the last position counts, even
+/// where the present one gives nothing.
+#[test]
+fn a_calculation_keeps_the_last_value() {
+    let patch = patch(
+        "{ type = \"selector\", positions = 4 }\nother = \"unipolar\"",
+        &[
+            r#"{ node = "map", in = [0, 3], out = [0, 0.6], as = "unipolar" }"#,
+            r#"{ node = "sum", with = "other" }"#,
+            TO_CC,
+        ],
+    );
+    let setup = "[[routes]]\nuse = \"test\"\ninputs = { in = \"choice\", other = \"other\" }\nto = \"synth\"\n";
+    let mut rig = Rig::with("map_sum", setup, &patch);
+    assert_eq!(rig.cc(5, 127), [cc(80, 76)]);
+    assert_eq!(rig.cc(2, 20), [cc(80, 96)]);
+    assert_eq!(rig.cc(5, 40), []);
+    assert_eq!(rig.cc(2, 30), [cc(80, 106)]);
+}
+
+/// An inverted map counts from the highest position that it gives.
+#[test]
+fn invert_after_map() {
+    let selector = r#"{ type = "selector", positions = 2 }"#;
+    let map = r#"{ node = "map", in = [0, 1], out = [0, 5] }"#;
+    let mut rig = Rig::new("map_invert", "choice", selector, &[map, INVERT, TO_PROGRAM]);
+    assert_eq!(rig.cc(5, 0), [program(5)]);
+    assert_eq!(rig.cc(5, 127), [program(0)]);
+}
+
+/// The errors of a patch that has only this node before the output.
+fn errors(name: &str, kind: &str, through: &[&str]) -> Vec<String> {
+    let errors = load(name, &route("choice"), &patch(kind, through)).unwrap_err();
+    let patch = errors.into_iter().filter_map(|error| {
+        let (_, reason) = error.split_once("patches/test.toml:")?;
+        Some(reason.split_once(": ")?.1.to_owned())
+    });
+    patch.collect()
+}
+
+#[test]
+fn wrong_maps() {
+    let selector = r#"{ type = "selector", positions = 4 }"#;
+    let cases = [
+        (
+            r#"{ node = "map", out = [0] }"#,
+            "node `map`: missing key `in`",
+        ),
+        (
+            r#"{ node = "map", in = [0, 1], out = [0] }"#,
+            "node `map`: `out` must have as many values as `in`: 2, not 1",
+        ),
+        (
+            r#"{ node = "map", in = [0, 0], out = [0, 1] }"#,
+            "node `map`: `in` contains the same value twice",
+        ),
+        (
+            r#"{ node = "map", in = [0, true], out = [0, 1] }"#,
+            "node `map`: `in` must be a list of positions, from 0 to 127, or of true and false",
+        ),
+        (
+            r#"{ node = "map", in = [0, 1], out = [0, 0.5] }"#,
+            "node `map`: `out` must be a list of positions, from 0 to 127, or of true and false: for other numbers, add `as`, which must be unipolar or bipolar",
+        ),
+        (
+            r#"{ node = "map", in = [0], out = [true], as = "unipolar" }"#,
+            "node `map`: `out` must be a list of numbers",
+        ),
+        (
+            r#"{ node = "map", in = [0], out = [true], as = "on_off" }"#,
+            "node `map`: `as` must be unipolar or bipolar",
+        ),
+        (
+            r#"{ node = "map", in = [0, 4], out = [0, 1] }"#,
+            "node `map`: `in` has the position 4, but it receives a selector with 4 positions, from 0 to 3",
+        ),
+        (
+            r#"{ node = "map", in = [true], out = [0] }"#,
+            "node `map` expects on/off but receives selector",
+        ),
+    ];
+    for (i, (node, expected)) in cases.into_iter().enumerate() {
+        let errors = errors(&format!("map_{i}"), selector, &[node, TO_PROGRAM]);
+        assert_eq!(errors, [expected]);
+    }
+}
+
+#[test]
+fn map_takes_no_parameter() {
+    let node = r#"{ node = "map", in = [0], out = ["$x"], as = "unipolar" }"#;
+    let patch = "[params]\nx = { type = \"unipolar\", default = 0 }\n".to_owned()
+        + &patch(r#"{ type = "selector", positions = 4 }"#, &[node, TO_CC]);
+    let errors = load("map_param", &route("choice"), &patch).unwrap_err();
+    assert!(
+        errors[0].ends_with("node `map`: `out` cannot take a parameter"),
+        "{errors:?}"
+    );
+}
+
+/// The parameter must have all the positions that the node gives, not as many.
+#[test]
+fn map_goes_to_a_selector() {
+    let patch = |out: &str| {
+        format!(
+            r#"
+[inputs]
+in = "on_off"
+keys = "midi"
+[outputs]
+out = "midi"
+[params.shift]
+type = "selector"
+options = [0, 12, 24]
+default = 0
+[[flows]]
+from = "in"
+through = [{{ node = "map", in = [false, true], out = {out} }}]
+to = "$shift"
+[[flows]]
+from = "keys"
+through = [
+  {{ node = "filter", type = "note" }},
+  {{ node = "transpose", semitones = "$shift" }},
+]
+to = "out"
+"#
+        )
+    };
+    let setup = "[[routes]]\nuse = \"test\"\ninputs = { in = \"button\", keys = \"desk\" }\nto = \"synth\"\n";
+    let mut rig = Rig::with("map_shift", setup, &patch("[0, 1]"));
+    assert_eq!(rig.message(&note_on(60)), [note_on(60)]);
+    rig.cc(3, 127);
+    assert_eq!(rig.message(&note_on(61)), [note_on(73)]);
+    rig.cc(3, 0);
+    assert_eq!(rig.message(&note_on(62)), [note_on(62)]);
+
+    let errors = load("map_shift_wrong", setup, &patch("[0, 3]")).unwrap_err();
+    assert!(
+        errors[0].ends_with(
+            "parameter `shift` has 3 options, from 0 to 2, but it receives the position 3"
+        ),
+        "{errors:?}"
+    );
+}

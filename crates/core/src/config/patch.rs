@@ -441,6 +441,12 @@ impl Patch {
             }
             None => Some(TypeSet::default()),
         };
+        let mut positions = flow
+            .from()
+            .and_then(|from| self.source(from).ok())
+            .and_then(|port| port.positions);
+        // Whether a node chooses the position, instead of what the flow reads.
+        let mut chosen = false;
         // Whether something gives a value to the next node.
         let mut has_source = flow.from.is_some();
         let expected = match self.target_type(flow) {
@@ -561,22 +567,31 @@ impl Patch {
                     node.accepts()
                 );
                 problems.add(span, reason);
-            } else if let Err(reason) = node.check(input) {
+            } else if let Err(reason) = node
+                .check(input)
+                .and_then(|()| node.check_positions(positions))
+            {
                 problems.add(span, format!("node `{name}`: {reason}"));
             } else if output.is_empty() {
                 problems.add(span, format!("node `{name}` lets nothing through"));
             } else {
                 types = Some(output);
             }
+            chosen |= node.chooses();
+            positions = node.take_positions(positions);
         }
 
         if !has_source {
             let reason = "a flow without `from` must begin with the node `lfo`";
             problems.add(flow.to.span(), reason);
         }
-        if let Some(types) = types
-            && !types.difference(expected).is_empty()
-        {
+        let Some(types) = types else { return };
+        if types.difference(expected).is_empty() {
+            let checked = self.check_positions(flow, positions.zip(Some(chosen)));
+            if let Err(reason) = checked {
+                problems.add(flow.to.span(), reason);
+            }
+        } else {
             let reason = match self.target(flow) {
                 Target::Output(to) => format!(
                     "output `{to}` expects MIDI but receives {types}: add a node such as `to_cc` or `to_note`"
@@ -600,9 +615,7 @@ impl Patch {
             }
             Target::Output(name) => return Err(format!("unknown output or signal `{name}`")),
             Target::Signal(name) => {
-                let signal = self.signals[name];
-                self.check_positions(flow, target, (signal.positions, "positions"))?;
-                return Ok(signal.kind.receives());
+                return Ok(self.signals[name].kind.receives());
             }
             Target::Param(name) => name,
         };
@@ -615,22 +628,36 @@ impl Patch {
                 "a flow cannot set parameter `{name}`: its type must be unipolar, bipolar, on_off, selector or duration"
             )
         })?;
-        self.check_positions(flow, target, (param.positions(), "options"))?;
         Ok(receives)
     }
 
-    /// Checks that a selector goes to one of the same size.
-    fn check_positions(
-        &self,
-        flow: &RawFlow,
-        target: Target,
-        (own, what): (Option<u8>, &str),
-    ) -> Result<(), String> {
-        if let Some(own) = own
+    /// Checks that a selector goes to one of the same size, or that has all the
+    /// positions that a node chooses. `given` is the number of positions, and
+    /// whether a node chooses them.
+    fn check_positions(&self, flow: &RawFlow, given: Option<(u8, bool)>) -> Result<(), String> {
+        let target = self.target(flow);
+        let (own, what) = match target {
+            Target::Output(_) => return Ok(()),
+            Target::Signal(name) => (self.signals[name].positions, "positions"),
+            Target::Param(name) => {
+                let param = self.params.get(name);
+                (param.and_then(Param::positions), "options")
+            }
+        };
+        let (Some(own), Some((given, chosen))) = (own, given) else {
+            return Ok(());
+        };
+        if chosen && given > own {
+            return Err(format!(
+                "{target} has {own} {what}, from 0 to {}, but it receives the position {}",
+                own - 1,
+                given - 1
+            ));
+        }
+        if !chosen
+            && given != own
             && let Some(from) = flow.from()
             && let Ok(port) = self.source(from)
-            && let Some(given) = port.positions
-            && own != given
         {
             return Err(format!(
                 "{target} has {own} {what}, but {} `{from}` has {given} positions",

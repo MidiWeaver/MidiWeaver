@@ -1,6 +1,7 @@
 //! The nodes of a flow, as written in a patch.
 
 use std::ops::Range;
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use std::time::Duration;
 
 use toml::{Spanned, Value};
@@ -8,7 +9,7 @@ use toml::{Spanned, Value};
 use super::fields::{Fields, Problems, RawTable};
 use super::params::{bank, duration, number, signed_unit, unit};
 use super::patch::{Port, PortType};
-use crate::value::{Time, TypeSet, ValueType};
+use crate::value::{self, Time, TypeSet, ValueType};
 
 const BIPOLAR: TypeSet = TypeSet::of(&[ValueType::Bipolar]);
 const SELECTOR: TypeSet = TypeSet::of(&[ValueType::Selector]);
@@ -19,7 +20,7 @@ const NUMERIC: TypeSet = TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar, Va
 /// MIDI velocity 100.
 const DEFAULT_VELOCITY: f64 = 100.0 / 127.0;
 
-/// What `curve` can turn a value into.
+/// The numbers that a node can give.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CurveType {
     Unipolar,
@@ -73,6 +74,76 @@ pub struct Operand {
     /// `None` until its control moves: a MIDI controller does not tell its
     /// position at startup.
     pub value: Option<f64>,
+}
+
+/// What a node remembers of the values it has received. It is empty in a
+/// configuration. Only one thread uses it: atomics only let the others share the
+/// configuration.
+#[derive(Debug)]
+pub struct Memory {
+    /// The place in a list that the last value led to, or [`Self::EMPTY`].
+    last: AtomicU8,
+    /// A [`Recall`].
+    mode: AtomicU8,
+}
+
+impl Memory {
+    const EMPTY: u8 = u8::MAX;
+
+    pub(crate) fn last(&self) -> Option<u8> {
+        Some(self.last.load(Relaxed)).filter(|last| *last != Self::EMPTY)
+    }
+
+    pub(crate) fn set_last(&self, last: Option<u8>) {
+        self.last.store(last.unwrap_or(Self::EMPTY), Relaxed);
+    }
+
+    pub(crate) fn mode(&self) -> Recall {
+        let mode = self.mode.load(Relaxed);
+        let mut all = [Recall::Again, Recall::Probe].into_iter();
+        all.find(|recall| *recall as u8 == mode).unwrap_or_default()
+    }
+
+    pub(crate) fn set_mode(&self, mode: Recall) {
+        self.mode.store(mode as u8, Relaxed);
+    }
+}
+
+impl Default for Memory {
+    fn default() -> Self {
+        Self {
+            last: AtomicU8::new(Self::EMPTY),
+            mode: AtomicU8::new(Recall::New as u8),
+        }
+    }
+}
+
+impl Clone for Memory {
+    fn clone(&self) -> Self {
+        let copy = Self::default();
+        copy.set_last(self.last());
+        copy.set_mode(self.mode());
+        copy
+    }
+}
+
+/// It says nothing of the configuration.
+impl PartialEq for Memory {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// Why a node receives a value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Recall {
+    /// It is new.
+    #[default]
+    New,
+    /// Something has changed further in the flow, which needs the result again.
+    Again,
+    /// To know what it would give: nothing must be remembered.
+    Probe,
 }
 
 /// The banks among which an input of the patch chooses.
@@ -343,6 +414,15 @@ pub enum Node {
     Invert {
         /// How many positions the selector received has.
         positions: Option<u8>,
+    },
+    /// Gives a value for each state or position that it knows. The others give
+    /// nothing.
+    Map {
+        /// All of the same type, on/off or positions, and all different.
+        from: Vec<value::Value>,
+        /// The result for each, all of the same type.
+        out: Vec<value::Value>,
+        memory: Memory,
     },
     /// Calculates with the value received, other inputs and constants.
     Combine {
@@ -743,7 +823,7 @@ impl Node {
         }
     }
 
-    pub(super) const fn accepts(&self) -> TypeSet {
+    pub(super) fn accepts(&self) -> TypeSet {
         match self {
             // Polyphonic pressure also names a note.
             Self::Filter { .. }
@@ -765,6 +845,7 @@ impl Node {
             Self::ToProgram { .. } => SELECTOR,
             Self::ToNote { .. } => TypeSet::of(&[ValueType::OnOff]),
             Self::Invert { .. } => NUMERIC.union(SELECTOR),
+            Self::Map { from, .. } => type_of(from),
             Self::Chord { .. } | Self::Velocity { .. } | Self::Arpeggiator(_) => {
                 TypeSet::of(&[ValueType::Note])
             }
@@ -812,6 +893,7 @@ impl Node {
             | Self::Lfo(_)
             | Self::Invert { .. }
             | Self::Delay { .. } => accepted,
+            Self::Map { out, .. } => type_of(out),
             Self::ToDuration { .. } => TypeSet::of(&[ValueType::Duration]),
             Self::Abs
             | Self::Curve {
@@ -845,7 +927,7 @@ type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 27] = [
+const NODES: [(&str, Read); 28] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -879,6 +961,7 @@ const NODES: [(&str, Read); 27] = [
     ("curve", |fields, _| curve(fields)),
     ("abs", |_, _| Some(Node::Abs)),
     ("invert", |_, _| Some(Node::Invert { positions: None })),
+    ("map", |fields, _| map(fields)),
     ("sum", |fields, _| combine(fields, Operation::Sum)),
     ("diff", |fields, _| combine(fields, Operation::Diff)),
     ("avg", |fields, _| combine(fields, Operation::Avg)),
@@ -909,6 +992,7 @@ impl Node {
                 let mut constants = with.iter().filter_map(|operand| operand.value);
                 constants.any(is_large).then_some("with")
             }
+            Self::Map { out, .. } => out.iter().any(is_large_value).then_some("out"),
             _ => None,
         }
     }
@@ -942,16 +1026,47 @@ impl Node {
 
     /// Whether it can turn a press into a release, or make one of either.
     pub(crate) const fn remakes_presses(&self) -> bool {
-        matches!(self, Self::Invert { .. })
+        matches!(self, Self::Invert { .. } | Self::Map { .. })
+    }
+
+    /// What it remembers, if it does.
+    pub(crate) const fn memory(&self) -> Option<&Memory> {
+        match self {
+            Self::Map { memory, .. } => Some(memory),
+            _ => None,
+        }
+    }
+
+    /// Whether it chooses the position of a selector itself.
+    pub(crate) fn chooses(&self) -> bool {
+        matches!(self, Self::Map { out, .. } if last_position(out).is_some())
     }
 
     /// Takes the number of positions of the selector it receives, if this is
     /// one. Returns that of its result.
-    pub(crate) const fn take_positions(&mut self, received: Option<u8>) -> Option<u8> {
-        if let Self::Invert { positions } = self {
-            *positions = received;
+    pub(crate) fn take_positions(&mut self, received: Option<u8>) -> Option<u8> {
+        match self {
+            Self::Invert { positions } => {
+                *positions = received;
+                received
+            }
+            Self::Map { out, .. } => last_position(out).map(|last| last + 1),
+            _ => received,
         }
-        received
+    }
+
+    /// Whether it only names positions that the selector it receives has.
+    pub(super) fn check_positions(&self, received: Option<u8>) -> Result<(), String> {
+        match (self, received) {
+            (Self::Map { from, .. }, Some(count)) => match last_position(from) {
+                Some(last) if last >= count => Err(format!(
+                    "`in` has the position {last}, but it receives a selector with {count} positions, from 0 to {}",
+                    count - 1
+                )),
+                _ => Ok(()),
+            },
+            _ => Ok(()),
+        }
     }
 
     /// What each position of its other input gives, if that is a selector.
@@ -1418,23 +1533,26 @@ fn range(fields: &mut Fields) -> Option<[f64; 2]> {
 
 fn curve(fields: &mut Fields) -> Option<Node> {
     let points = points(fields, true);
-    let gives = match fields.optional("as") {
-        None => Some(None),
-        Some(value) => {
-            let text = fields.string("as", Some(value))?;
-            let gives = match text.get_ref().as_str() {
-                "unipolar" => Some(CurveType::Unipolar),
-                "bipolar" => Some(CurveType::Bipolar),
-                _ => None,
-            };
-            if gives.is_none() {
-                fields.error(text.span(), "`as` must be unipolar or bipolar");
-            }
-            gives.map(Some)
-        }
-    };
+    let gives = curve_type(fields);
     let ((points, out), gives) = points.zip(gives)?;
     Some(Node::Curve { points, out, gives })
+}
+
+/// The optional key `as`. The outer `None` means it is wrong.
+fn curve_type(fields: &mut Fields) -> Option<Option<CurveType>> {
+    let Some(value) = fields.optional("as") else {
+        return Some(None);
+    };
+    let text = fields.string("as", Some(value))?;
+    let gives = match text.get_ref().as_str() {
+        "unipolar" => Some(CurveType::Unipolar),
+        "bipolar" => Some(CurveType::Bipolar),
+        _ => None,
+    };
+    if gives.is_none() {
+        fields.error(text.span(), "`as` must be unipolar or bipolar");
+    }
+    gives.map(Some)
 }
 
 /// The points `in` and `out`. For a `control`, which may be bipolar, `in` is
@@ -1496,6 +1614,109 @@ fn points(fields: &mut Fields, control: bool) -> Option<(Vec<f64>, Vec<f64>)> {
 /// Probably a MIDI value written by mistake.
 pub(super) fn is_large(number: f64) -> bool {
     number.abs() > 10.0
+}
+
+fn is_large_value(value: &value::Value) -> bool {
+    match value {
+        value::Value::Number(number) | value::Value::Bipolar(number) => is_large(*number),
+        _ => false,
+    }
+}
+
+/// The type of these values, which all have the same.
+fn type_of(values: &[value::Value]) -> TypeSet {
+    let kind = match values.first() {
+        Some(value::Value::Number(_)) => ValueType::Unipolar,
+        Some(value::Value::Bipolar(_)) => ValueType::Bipolar,
+        Some(value::Value::OnOff(_)) => ValueType::OnOff,
+        Some(value::Value::Position(_)) => ValueType::Selector,
+        Some(value::Value::Duration(_)) => ValueType::Duration,
+        None => return TypeSet::default(),
+    };
+    TypeSet::of(&[kind])
+}
+
+/// The highest position, if these are positions.
+pub(crate) fn last_position(values: &[value::Value]) -> Option<u8> {
+    let positions = values.iter().filter_map(|value| match value {
+        value::Value::Position(position) => Some(*position),
+        _ => None,
+    });
+    positions.max()
+}
+
+fn map(fields: &mut Fields) -> Option<Node> {
+    let from = fields.required("in").and_then(|value| {
+        let from = states(&value);
+        let twice = |from: &[value::Value]| (1..from.len()).any(|i| from[..i].contains(&from[i]));
+        let reason = match &from {
+            None => "`in` must be a list of positions, from 0 to 127, or of true and false",
+            Some(from) if twice(from) => "`in` contains the same value twice",
+            Some(_) => return from,
+        };
+        fields.error(value.span(), reason);
+        None
+    });
+    let out = results(fields);
+    let (from, (out, span)) = from.zip(out)?;
+    if from.len() != out.len() {
+        let reason = format!(
+            "`out` must have as many values as `in`: {}, not {}",
+            from.len(),
+            out.len()
+        );
+        fields.error(span, reason);
+        return None;
+    }
+    Some(Node::Map {
+        from,
+        out,
+        memory: Memory::default(),
+    })
+}
+
+/// A list of positions, or of true and false. `None` for anything else.
+fn states(value: &Spanned<Value>) -> Option<Vec<value::Value>> {
+    let items = value
+        .get_ref()
+        .as_array()
+        .filter(|items| !items.is_empty())?;
+    let on_off = items
+        .iter()
+        .map(|item| item.as_bool().map(value::Value::OnOff));
+    let positions = items.iter().map(|item| {
+        let position = u8::try_from(item.as_integer()?).ok()?;
+        (position < 128).then_some(value::Value::Position(position))
+    });
+    on_off
+        .collect::<Option<_>>()
+        .or_else(|| positions.collect())
+}
+
+/// The values of `out`, all of the same type, and where they are. `as` tells
+/// numbers from positions.
+fn results(fields: &mut Fields) -> Option<(Vec<value::Value>, Range<usize>)> {
+    let kind = curve_type(fields);
+    let value = fields.required("out")?;
+    let numbers = |make: fn(f64) -> value::Value| {
+        let items = value.get_ref().as_array().filter(|items| !items.is_empty());
+        items.and_then(|items| {
+            let numbers = items.iter().map(|item| number(item).map(make));
+            numbers.collect::<Option<Vec<_>>>()
+        })
+    };
+    let (out, expected) = match kind? {
+        None => (
+            states(&value),
+            "a list of positions, from 0 to 127, or of true and false: for other numbers, add `as`, which must be unipolar or bipolar",
+        ),
+        Some(CurveType::Unipolar) => (numbers(value::Value::Number), "a list of numbers"),
+        Some(CurveType::Bipolar) => (numbers(value::Value::Bipolar), "a list of numbers"),
+    };
+    if out.is_none() {
+        fields.error(value.span(), format!("`out` must be {expected}"));
+    }
+    out.map(|out| (out, value.span()))
 }
 
 /// `with` has numbers and names of inputs, which [`Node::connect`] checks.

@@ -477,11 +477,20 @@ impl Scope<'_> {
             .find(|(key, _)| key.get_ref() == "node")
             .and_then(|(_, name)| name.get_ref().as_str())
             .map_or_else(|| "node".into(), |name| format!("node `{name}`"));
+        // Their results are not only numbers.
+        let fixed = matches!(owner.as_str(), "node `map`" | "node `zones`");
         let mut uses = Vec::new();
         let mut valid = true;
         for (key, value) in node.iter_mut() {
             let span = value.span();
-            if let Err(reason) = self.resolve_value(key.get_ref(), value.get_mut(), &mut uses) {
+            let found = self.resolve_value(key.get_ref(), value.get_mut(), &mut uses);
+            let found = found.and_then(|()| {
+                if fixed && !uses.is_empty() {
+                    return Err(format!("`{}` cannot take a parameter", key.get_ref()));
+                }
+                Ok(())
+            });
+            if let Err(reason) = found {
                 problems.add(span, format!("{owner}: {reason}"));
                 valid = false;
             }
