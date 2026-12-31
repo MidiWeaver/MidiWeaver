@@ -77,3 +77,45 @@ test("a scene prepares the devices", async ({ page }) => {
   await button(page, "Done").click();
   await expect(panel(page, "verse")).toContainText("Reverb CC 91 = 30%");
 });
+
+test("the settings hold for the whole setup", async ({ page }) => {
+  const studio = new Studio(page);
+  await studio.open([], "#settings");
+  const setup = () => setupOf(studio);
+  const tempo = page.getByRole("region", { name: "Tempo" });
+  await expect(tempo).toContainText("100 bpm");
+  await tempo.getByRole("spinbutton", { name: "Tempo" }).fill("12");
+  await tempo.getByRole("spinbutton", { name: "Tempo" }).press("Enter");
+  await expect(tempo.getByRole("spinbutton", { name: "Tempo" })).toHaveValue("100");
+  for (let tap = 0; tap < 4; tap++) await tempo.getByRole("button", { name: "Tap the tempo" }).click();
+  await expect.poll(() => setup()?.clock?.tempo).not.toBe("100bpm");
+  await tempo.getByRole("checkbox", { name: /^synth/ }).check();
+  await tempo.getByLabel("Start and stop them").selectOption("hold");
+  await expect.poll(setup).toMatchObject({ clock: { to: ["synth", "drums"], play: "hold" } });
+
+  await tempo.getByRole("button", { name: "A knob" }).click();
+  await expect(page.getByRole("status")).toHaveText("1 thing to complete");
+  await tempo.getByLabel("The knob").selectOption("volume");
+  await tempo.getByLabel("Fully right").fill("140");
+  await tempo.getByLabel("Fully right").press("Enter");
+  await expect
+    .poll(() => setup()?.clock?.tempo)
+    .toMatchObject({ from: "volume", out: ["60bpm", "140bpm"] });
+  await tempo.getByRole("button", { name: "A device" }).click();
+  await tempo.getByLabel("The device").selectOption("keyboard");
+  await expect(tempo).toContainText("keyboard also starts and stops");
+  await expect.poll(() => setup()?.clock?.from).toBe("keyboard");
+  expect(setup()?.clock?.play).toBeUndefined();
+
+  const boot = page.getByRole("region", { name: "At startup" });
+  await boot.getByRole("radio", { name: "chorus" }).check();
+  await boot.getByRole("checkbox").check();
+  await expect.poll(setup).toMatchObject({ start: "chorus", resume: true });
+  const panic = page.getByRole("region", { name: "Panic" });
+  await panic.getByRole("button", { name: "Panic now" }).click();
+  await expect.poll(() => studio.last("panic")).toBeDefined();
+  // Only the wired switches.
+  await expect(panic.getByRole("option")).toHaveText(["No button", "hold"]);
+  await panic.getByLabel("With a button").selectOption("hold");
+  await expect.poll(() => studio.drafts.at(-1)?.files["hardware.toml"]?.panic).toBe("hold");
+});
