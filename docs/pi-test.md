@@ -151,6 +151,14 @@ The difference between the two results is what the engine adds. Measure once on 
 
 The pots and switches are not measured. Pots are read every 2 ms; switches react to their interrupt.
 
+Then measure the computing time alone. Stop the engine and any other `midiweaver`, wait for the Pi to be idle, and run this twice:
+
+```sh
+midiweaver bench
+```
+
+Report all that it prints, then do the same with your own configuration: `midiweaver bench <folder>`.
+
 ## 5. Results
 For each model, please report:
 
@@ -160,5 +168,7 @@ For each model, please report:
 | Pi 3+ | | | | | |
 | Pi 4 | | | | | |
 | Pi 5 | | | | | |
+
+Add the output of `midiweaver bench`, which starts with the model.
 
 With a problem, send the output of `midiweaver ports`, of `midiweaver monitor` and of `run --log-events`, your TOML files, and `uname -r`.

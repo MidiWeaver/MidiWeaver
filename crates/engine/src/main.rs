@@ -1,5 +1,6 @@
 //! The `midiweaver` binary.
 
+mod bench;
 mod contacts;
 mod control;
 mod devices;
@@ -39,6 +40,7 @@ usage: midiweaver check <dir>
        midiweaver panic
        midiweaver reload
        midiweaver latency <send to> <receive from>
+       midiweaver bench [<dir>...]
        midiweaver mcp <dir>";
 
 fn main() -> ExitCode {
@@ -73,6 +75,9 @@ fn main() -> ExitCode {
         [command] if command == "reload" => exit(control::reload()),
         [command, to, from] if command == "latency" => {
             latency::latency(&to.to_string_lossy(), &from.to_string_lossy())
+        }
+        [command, dirs @ ..] if command == "bench" => {
+            bench::bench(&dirs.iter().map(Path::new).collect::<Vec<_>>())
         }
         [command, dir] if command == "mcp" => mcp::mcp(Path::new(dir)),
         _ => usage(),
