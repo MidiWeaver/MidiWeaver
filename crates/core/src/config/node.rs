@@ -940,6 +940,14 @@ impl Node {
 
 type Read = fn(&mut Fields, Range<usize>) -> Option<Node>;
 
+/// The names of all the nodes, sorted.
+#[cfg(test)]
+pub(crate) fn names() -> Vec<&'static str> {
+    let mut names: Vec<_> = NODES.iter().map(|(name, _)| *name).collect();
+    names.sort_unstable();
+    names
+}
+
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
 const NODES: [(&str, Read); 29] = [
