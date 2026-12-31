@@ -13,6 +13,8 @@
 | `midiweaver reload` | applies the files that you changed, without stopping |
 | `midiweaver latency <send to> <receive from>` | measures the time a message takes |
 | `midiweaver bench [<folder>...]` | measures the time the engine takes to compute, without any device |
+| `midiweaver web <folder>` | shows a configuration in the browsers of the local network |
+| `midiweaver web-code` | shows the code that these browsers ask for |
 | `midiweaver mcp <folder>` | lets an assistant use MidiWeaver |
 
 A folder holds [`hardware.toml`](hardware-toml.md), [`setup.toml`](setup-toml.md) and, if needed, a `patches` folder.
@@ -130,6 +132,15 @@ Other programs can use the same socket, `<process number>.sock` in `/run/midiwea
 | `{"call": "panic"}` | `null` |
 | `{"call": "reload"}` | `warnings`, a list, once it is done |
 | `{"call": "live"}` | `scene`; `values`, where the controls that have moved are; `messages`, how many each MIDI device has sent; `outputs`, how many each one has received, and for a DIN socket how `late` the next message would be and how long the cable has been `busy`, in seconds |
+
+## web and web-code
+See [See the setup in a browser](../guides/web.md).
+
+- `midiweaver web <folder>` runs until Ctrl-C, next to `run`, which it does not need. It changes no file.
+- `--port 8000`, after the folder, uses this port instead of 8080.
+- `--page <folder>`, after the folder, takes the files of the page there instead of in `/usr/share/midiweaver/web`, where the package puts them.
+- `midiweaver web-code` shows the code of the user who runs it, which must be the one who runs `web`. It is kept in `~/.local/state/midiweaver`, which only this user can read. `--new` makes another one: every browser has to give it.
+- After a wrong code, the answer waits for a second.
 
 ## latency
 Sends 1000 messages to one port and times their return on another. For [DIN sockets](../hardware/midi-din-in.md#check), give the serial port, such as `ttyAMA0`. [Trying MidiWeaver on a Pi](../pi-test.md#4-latency) explains how to use it.

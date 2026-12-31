@@ -29,6 +29,7 @@ You describe this in a few text files, without programming.
 - [Combine several controls](guides/combine-controls.md)
 - [Use scenes](guides/scenes.md)
 - [Start with the Pi](guides/start-with-the-pi.md)
+- [See the setup in a browser](guides/web.md)
 - [Send to Ableton Live](guides/ableton-live.md)
 - [Get help from an assistant](guides/assistant.md)
 - [Solve a problem](guides/troubleshooting.md)
@@ -57,3 +58,4 @@ You describe this in a few text files, without programming.
 - [From a key to a sound](pipeline.md): the path of each event through the engine
 - [v0 specification](spec-v0.md)
 - [Trying MidiWeaver on a Pi](pi-test.md)
+- [The web page](../web/README.md): how to build it and test it
