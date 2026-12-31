@@ -6,7 +6,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use midiweaver_core::config::{self, Changes, ConfigError, Edit, Notice, Overview};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::store::{self, Seen};
 
@@ -63,31 +63,43 @@ fn prepare(dir: &Path, request: &[u8]) -> Result<Prepared, String> {
     Ok(prepared)
 }
 
-/// What a page shows of a configuration, or of its errors.
-pub fn shown(dir: &Path, overview: Result<Overview, Vec<ConfigError>>) -> Value {
+/// Writes an object whose values are already written.
+///
+/// A `serde_json::Value` would sort the scenes and the devices, which a page
+/// shows in the order of the files.
+fn object(fields: &[(&str, String)]) -> String {
+    let fields = fields
+        .iter()
+        .map(|(key, value)| format!("\"{key}\":{value}"));
+    format!("{{{}}}", fields.collect::<Vec<_>>().join(","))
+}
+
+/// What a page shows of a configuration, or of its errors, in JSON.
+pub fn shown(dir: &Path, overview: Result<Overview, Vec<ConfigError>>) -> String {
     let shown = match overview {
-        Ok(overview) => serde_json::to_value(&overview),
+        Ok(overview) => serde_json::to_string(&overview),
         Err(errors) => {
             let errors = errors.iter().map(|error| Notice::new(dir, error));
-            serde_json::to_value(errors.collect::<Vec<_>>())
-                .map(|errors| json!({ "errors": errors }))
+            serde_json::to_string(&errors.collect::<Vec<_>>())
+                .map(|errors| object(&[("errors", errors)]))
         }
     };
+    // Names and numbers can always be written.
     shown.unwrap_or_default()
 }
 
 /// Changes nothing. Returns the configuration that this would make, and the text
 /// of the files.
-pub fn check(dir: &Path, request: &[u8]) -> Result<Value, String> {
+pub fn check(dir: &Path, request: &[u8]) -> Result<String, String> {
     let Prepared {
         changes, outdated, ..
     } = prepare(dir, request)?;
     let overview = config::overview_changed(dir, &changes);
-    Ok(json!({
-        "outdated": outdated,
-        "config": shown(dir, overview),
-        "texts": changes,
-    }))
+    Ok(object(&[
+        ("outdated", json!(outdated).to_string()),
+        ("config", shown(dir, overview)),
+        ("texts", json!(changes).to_string()),
+    ]))
 }
 
 /// Writes the files if nobody else has changed them, and makes the engine that
@@ -96,18 +108,18 @@ pub fn apply(
     dir: &Path,
     request: &[u8],
     reload: impl FnOnce() -> Result<bool, String>,
-) -> Result<Value, String> {
+) -> Result<String, String> {
     let prepared = prepare(dir, request)?;
     if !prepared.outdated.is_empty() {
-        return Ok(json!({ "outdated": prepared.outdated }));
+        return Ok(json!({ "outdated": prepared.outdated }).to_string());
     }
     match store::apply(dir, &prepared.changes, &prepared.seen, reload) {
-        Ok((_, _, runs)) => Ok(json!({
-            "outdated": [],
-            "config": shown(dir, config::overview(dir)),
-            "runs": runs,
-        })),
-        Err(error) => Ok(json!({ "outdated": [], "failed": error })),
+        Ok((_, _, runs)) => Ok(object(&[
+            ("outdated", "[]".into()),
+            ("config", shown(dir, config::overview(dir))),
+            ("runs", json!(runs).to_string()),
+        ])),
+        Err(error) => Ok(json!({ "outdated": [], "failed": error }).to_string()),
     }
 }
 
@@ -115,8 +127,31 @@ pub fn apply(
 mod tests {
     use std::path::PathBuf;
 
+    use serde_json::Value;
+
     use super::*;
     use crate::test_support::copy;
+
+    // As a page receives them.
+    fn value(text: &str) -> Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    fn shown(dir: &Path) -> Value {
+        value(&super::shown(dir, config::overview(dir)))
+    }
+
+    fn check(dir: &Path, request: &[u8]) -> Result<Value, String> {
+        super::check(dir, request).map(|answer| value(&answer))
+    }
+
+    fn apply(
+        dir: &Path,
+        request: &[u8],
+        reload: impl FnOnce() -> Result<bool, String>,
+    ) -> Result<Value, String> {
+        super::apply(dir, request, reload).map(|answer| value(&answer))
+    }
 
     fn read(dir: &Path, file: &str) -> String {
         fs::read_to_string(dir.join(file)).unwrap()
@@ -124,7 +159,7 @@ mod tests {
 
     /// The files as a page has them, and the same with a deeper reverb.
     fn change(dir: &Path) -> (Value, Value) {
-        let shown = shown(dir, config::overview(dir));
+        let shown = shown(dir);
         let from = json!({ "hardware.toml": shown["files"]["hardware.toml"] });
         let mut files = from.clone();
         files["hardware.toml"]["inputs"]["reverb"]["pickup"] = json!(true);
@@ -159,6 +194,20 @@ mod tests {
         let answer = check(&dir, &request(&from, &files)).unwrap();
         assert_eq!(answer["config"]["errors"][0]["file"], "hardware.toml");
         assert_eq!(read(&dir, "hardware.toml"), before);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// So that nothing moves in the page once a draft is applied.
+    #[test]
+    fn the_order_of_the_files_is_kept() {
+        let dir = copy("06-scenes", "draft-order");
+        let file = dir.join("setup.toml");
+        let mut text = read(&dir, "setup.toml");
+        text.push_str("\n[scenes.a]\nroutes = [{ from = \"keyboard\", to = \"synth\" }]\n");
+        fs::write(file, &text).unwrap();
+        let shown = super::shown(&dir, config::overview(&dir));
+        let scenes = &shown[shown.find("\"scenes\"").unwrap()..];
+        assert!(scenes.find("\"verse\"") < scenes.find("\"a\""), "{scenes}");
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -233,7 +282,7 @@ mod tests {
         let dir = copy("26-moving-filter", "draft-name");
         let [old, new] = ["patches/moving-filter.toml", "patches/sweep.toml"];
         let before = read(&dir, old);
-        let shown = shown(&dir, config::overview(&dir));
+        let shown = shown(&dir);
         let files = &shown["files"];
         let mut setup = files["setup.toml"].clone();
         let route = setup["routes"].as_array_mut().unwrap().iter_mut();

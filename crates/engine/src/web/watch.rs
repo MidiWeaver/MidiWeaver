@@ -269,8 +269,7 @@ impl<'a> Follower<'a> {
         }
         self.marks = Some(marks);
         let config = shown(self.dir, config::overview(self.dir));
-        self.watch
-            .tell(Topic::Config, "config", &config.to_string());
+        self.watch.tell(Topic::Config, "config", &config);
     }
 
     fn read_state(&mut self) {
