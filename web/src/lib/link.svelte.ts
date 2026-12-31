@@ -10,6 +10,7 @@ import type {
   Problem,
   Trial,
 } from "./config";
+import type { Played } from "./ears.svelte";
 
 /** How long a value stays shown after a move, and a plug after a message. */
 const MOVED = 2000;
@@ -24,6 +25,7 @@ type News = {
   ports?: Ports;
   heard?: Heard[];
   trial?: Trial;
+  sound?: { id: number; played: Played[] };
   failed?: string;
 };
 
@@ -71,6 +73,10 @@ export class Link {
   heard = new Recent(HEARD);
   /** Who wants to hear what comes from the devices. */
   #listeners = new Set<Listener>();
+  /** Who hears what the trial plays. */
+  hear: (played: Played[]) => void = () => {};
+  /** Changes when the Pi has forgotten what this page asked. */
+  session = $state(0);
   #tried = 0;
   #socket: WebSocket | null = null;
   #again: ReturnType<typeof setTimeout> | undefined;
@@ -106,9 +112,9 @@ export class Link {
   }
 
   /** Tries a patch alone, or nothing any more. Returns what the answers have. */
-  try(patch: PatchFile | null, tempo = ""): number {
+  try(patch: PatchFile | null, tempo = "", sound = false): number {
     this.trial = null;
-    this.#send({ call: "try", patch, tempo, id: ++this.#tried });
+    this.#send({ call: "try", patch, tempo, sound, id: ++this.#tried });
     return this.#tried;
   }
 
@@ -179,6 +185,7 @@ export class Link {
     this.#socket = socket;
     socket.onopen = () => {
       this.online = true;
+      this.session++;
       if (this.#listeners.size) this.#listen();
     };
     socket.onmessage = ({ data }) => this.receive(JSON.parse(data));
@@ -206,6 +213,7 @@ export class Link {
       for (const { hear } of [...this.#listeners]) hear(heard);
     }
     if (news.trial?.id === this.#tried) this.trial = news.trial;
+    if (news.sound?.id === this.#tried) this.hear(news.sound.played);
     if (news.failed) this.failed = news.failed;
     if (news.live !== undefined) {
       const [last, now] = [this.live, news.live];

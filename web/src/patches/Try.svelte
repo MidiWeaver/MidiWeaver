@@ -1,9 +1,11 @@
 <!-- Plays the patch alone. -->
 <script lang="ts">
+  import Icon from "../Icon.svelte";
   import type { Bench } from "../lib/bench.svelte";
   import { messagesText, noteName, settingText } from "../lib/face";
   import type { Kind } from "../lib/config";
   import { preferences } from "../lib/prefs.svelte";
+  import { HEARINGS } from "../lib/ears.svelte";
   import { valueText } from "../lib/studio";
 
   const { bench }: { bench: Bench } = $props();
@@ -11,6 +13,7 @@
   const p = $derived(w.patch);
   /** The white keys, from C3 to C4. */
   const KEYS = [60, 62, 64, 65, 67, 69, 71, 72];
+  const { ears } = $derived(bench);
   const trial = $derived(bench.desk.link.trial);
   /** Without the one of the lines that are not finished. */
   const outputs = $derived(
@@ -94,6 +97,37 @@
         {/each}
       {/if}
     </div>
+    {#if ears.isPossible}
+      <div class="listen" role="group" aria-label={p.listen}>
+        <button
+          class="plain"
+          aria-pressed={ears.isOn}
+          onclick={() => (ears.isOn ? ears.stop() : ears.start())}
+        >
+          <Icon name="sound" /><span>{p.listen}</span>
+        </button>
+        {#if ears.isOn}
+          <div class="segments">
+            {#each HEARINGS as hearing (hearing)}
+              <button
+                aria-pressed={ears.hearing === hearing}
+                onclick={() => (ears.hearing = hearing)}>{p.hearings[hearing]}</button
+              >
+            {/each}
+          </div>
+          <label class="volume">
+            <span>{p.volume}</span>
+            <input type="range" min="0" max="1" step="0.01" bind:value={ears.volume} />
+          </label>
+          {#if !bench.keyed.length}
+            <label class="hold"
+              ><input type="checkbox" bind:checked={bench.hold} /><span>{p.hold}</span></label
+            >
+          {/if}
+          {#if ears.hearing === "both"}<span class="small">{p.bothHelp}</span>{/if}
+        {/if}
+      </div>
+    {/if}
   {/if}
 </section>
 
@@ -180,6 +214,43 @@
     font-weight: 500;
   }
 
+  .listen {
+    flex: 1 0 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+  }
+
+  .listen > button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .listen > button[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--on-ink);
+  }
+
+  .segments button {
+    flex: none;
+    padding: 0 14px;
+  }
+
+  .volume,
+  .hold {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+  }
+
+  .volume input {
+    width: 90px;
+    accent-color: var(--ink);
+  }
+
   .wrong {
     color: var(--bad);
   }
@@ -197,6 +268,21 @@
 
     .keys {
       flex-wrap: wrap;
+    }
+
+    .listen .segments,
+    .volume,
+    .volume input {
+      flex: 1 1 100%;
+    }
+
+    .volume {
+      flex-wrap: nowrap;
+    }
+
+    .listen .segments button {
+      flex: 1 1 auto;
+      padding: 0 8px;
     }
 
     .keys button {
