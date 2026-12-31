@@ -44,7 +44,7 @@ pub use setup::{
 pub use tap::Tap;
 pub(crate) use tap::{Seen, Traffic};
 pub(crate) use trial::{Handle, Reads as TrialReads, Stage, stage};
-pub use write::{Draft, merge};
+pub use write::{Draft, Edit, merge};
 
 /// A complete, valid configuration.
 #[derive(Clone, Debug, PartialEq)]
