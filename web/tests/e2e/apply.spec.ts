@@ -5,9 +5,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Page, expect, test } from "@playwright/test";
 import { PROGRAM } from "../../playwright.config";
-import type { Config, FlowFile, Input, Kind, PatchFile } from "../../src/lib/config";
+import type { Config, FlowFile, Input, Kind, PatchFile, Sent } from "../../src/lib/config";
 import { makeEndless, reverse } from "../../src/lib/control";
-import { type Doc, add, kindOf, readAs, readings, tidy } from "../../src/lib/doc";
+import * as clock from "../../src/lib/clock";
+import {
+  type Doc,
+  add,
+  ccReads,
+  fits,
+  followed,
+  kindOf,
+  readAs,
+  readings,
+  routesOf,
+  tidy,
+} from "../../src/lib/doc";
+import { Sends, drafted, holes } from "../../src/lib/drafted";
+import * as routes from "../../src/lib/routes";
+import * as scenes from "../../src/lib/scenes";
 import { linesOf, offers } from "../../src/lib/patch";
 import { type Way, addInput, bind, liveParam, settle, waysOf } from "../../src/lib/patch-edit";
 import { hasRhythm, placesOf, read, settingsOf } from "../../src/lib/settings";
@@ -195,6 +210,131 @@ test("the server accepts all the patches that the page makes", async ({ page }) 
   expect(wrong).toEqual([]);
 });
 
+/** Setups that the page can make, with what is left to do in them. */
+function madeSetups(config: Config): Record<string, Doc> {
+  const made: Record<string, Doc> = {};
+  const make = (what: string, change: (doc: Doc) => void) => {
+    const doc: Doc = structuredClone(config.files);
+    change(doc);
+    made[what] = doc;
+  };
+  const kinds = routes.kindsOf(config.files);
+  for (const [name, kind] of Object.entries(kinds)) {
+    for (const use of routes.patchesFor(config.files, kind, config)) {
+      make(`${name} into ${use}`, (doc) => {
+        const place = routes.addRoute(doc, null, routes.newRoute(doc, use, name, "synth", config));
+        const route = place && routes.routeAt(doc, place);
+        if (!route) throw new Error(use);
+        // What the page says is missing is then linked or set.
+        for (const end of routes.endsOf(doc, route, "inputs", config)) {
+          const [fitting] = Object.keys(kinds).filter((name) => fits(kinds[name] ?? "midi", end.kind));
+          if (end.names.length || end.optional || !fitting) continue;
+          routes.plugIn(doc, route, "inputs", end.name, fitting, config);
+        }
+      });
+    }
+    // Each parameter that a control can move.
+    for (const use of ["to_note", "chord-bass"]) {
+      for (const [param, about] of Object.entries(routes.paramsOf(config.files, use))) {
+        const wants = followed(about);
+        if (!wants || !fits(kind, wants)) continue;
+        make(`${name} moves ${param} of ${use}`, (doc) => {
+          const source = use === "to_note" ? "hold" : "keyboard";
+          const route = routes.newRoute(doc, use, source, "drums", config);
+          routes.plugIn(doc, route, "params", param, name, config);
+          routes.addRoute(doc, "verse", route);
+        });
+      }
+    }
+  }
+  make("a route without its links", (doc) => {
+    routes.addRoute(doc, null, routes.newRoute(doc, "moving-filter", null, null, config));
+  });
+  make("a group", (doc) => {
+    const group = routes.addGroup(doc, "choice");
+    for (const button of routes.buttonsOf(doc)) routes.addButton(doc, group, button, 3);
+  });
+  make("a group without buttons", (doc) => void routes.addGroup(doc, "choice"));
+  make("a group less", (doc) => routes.dropGroup(doc, "chord_choice", config));
+  make("an empty scene", (doc) => scenes.addScene(doc, "bridge", null));
+  make("the copy of a scene", (doc) => {
+    scenes.addScene(doc, "bridge", "chorus");
+    scenes.setButton(doc, "bridge", "hold");
+    scenes.renameScene(doc, "verse", "intro");
+  });
+  make("a scene less", (doc) => scenes.dropScene(doc, "verse"));
+  make("no scene", (doc) => {
+    for (const scene of ["verse", "chorus"]) scenes.dropScene(doc, scene);
+  });
+  make("one control for the scenes", (doc) => {
+    scenes.setOne(doc, true);
+    scenes.setPicker(doc, { from: "chord_knob" });
+    scenes.dropScene(doc, "verse");
+  });
+  make("no control for the scenes", (doc) => scenes.setOne(doc, true));
+  make("things to send", (doc) => {
+    const cc = Object.fromEntries(
+      Array.from({ length: 128 }, (_, cc) => cc).flatMap((cc) => {
+        const kind = ccReads(cc);
+        if (kind === null || kind === "selector") return [];
+        return [[cc, kind === "on_off" ? true : kind === "bipolar" ? -1 : 0.123]];
+      }),
+    );
+    scenes.setSends(doc, "verse", [{ to: ["synth", "drums"], channel: 2, bank: [63, 0], cc }]);
+    for (const left of scenes.leftBy(doc["setup.toml"], "chorus")) scenes.sendToo(doc, "chorus", left);
+  });
+  make("nothing to send", (doc) => scenes.setSends(doc, null, [{ to: "synth", channel: 1 }]));
+  for (const mode of clock.MODES) {
+    make(`a tempo from ${mode}`, (doc) => {
+      clock.setMode(doc, mode, mode === "knob" ? "volume" : "keyboard");
+      clock.setFollowers(doc, ["synth", "drums"]);
+    });
+    if (mode === "none") continue;
+    make(`a tempo from ${mode}, not chosen`, (doc) => clock.setMode(doc, mode));
+  }
+  return made;
+}
+
+test("the server accepts all the setups that the page makes", async ({ page }) => {
+  await enter(page);
+  const applied = demo as unknown as Config;
+  const made = madeSetups(applied);
+  expect(Object.keys(made).length).toBeGreaterThan(50);
+  const drafts = Object.entries(made).map(([what, doc]) => ({ what, doc }));
+  const answers: { errors?: { reason: string }[]; inputs: Config["inputs"]; routes: Config["routes"] }[] =
+    await page.evaluate(async (all) => {
+      const check = async (body: string) =>
+        (await (await fetch("/api/check", { method: "POST", body })).json()).config;
+      const answers = [];
+      for (const body of all) answers.push(await check(body));
+      return answers;
+    }, drafts.map(({ doc }) => JSON.stringify({ from: {}, files: { "setup.toml": doc["setup.toml"] } })));
+  const wrong: string[] = [];
+  for (const [at, { what, doc }] of drafts.entries()) {
+    const answer = answers[at];
+    const left = holes(doc, applied);
+    const errors = answer?.errors?.map(({ reason }) => reason) ?? [];
+    // The page knows by itself what is missing, and nothing else is wrong.
+    if (left > 0 !== errors.length > 0) wrong.push(`${what}: ${left} left, ${errors}`);
+    if (!answer || errors.length) continue;
+    const drawn = drafted(doc, applied, new Sends());
+    expect(drawn.inputs, what).toEqual(answer.inputs);
+    expect(drawn.routes.map(({ scene }) => scene).toSorted(), what).toEqual(
+      answer.routes.map(({ scene }) => scene).toSorted(),
+    );
+    // What a patch of the system sends is known without the server.
+    const uses = routesOf(doc["setup.toml"]).flatMap((each) => each.routes.map(routes.useOf));
+    for (const [place, route] of drawn.routes.entries()) {
+      if (!["thru", "set_channel", "to_cc", "to_note"].includes(uses[place] ?? "")) continue;
+      const same = answer.routes.filter(({ scene }) => scene === route.scene);
+      const own = drawn.routes.filter(({ scene }) => scene === route.scene).indexOf(route);
+      const plain = (sent: Sent[] = []) => sent.map(({ reads: _, ...rest }) => rest);
+      expect(plain(route.sends), what).toEqual(plain(same[own]?.sends));
+    }
+  }
+  expect(wrong).toEqual([]);
+});
+
 test("a draft is written, with the real server", async ({ page }) => {
   const file = join(folder, "demo", "hardware.toml");
   const before = readFileSync(file, "utf8");
@@ -286,4 +426,48 @@ to = "out"
   await expect(page.getByRole("link", { name: /^soft/ })).toHaveCount(0);
   await applied();
   expect(existsSync(join(patches, "soft.toml"))).toBe(false);
+});
+
+test("a setup is changed and written, with the real server", async ({ page }) => {
+  const file = join(folder, "demo", "setup.toml");
+  const before = readFileSync(file, "utf8");
+  const button = (name: string | RegExp) => page.getByRole("button", { name });
+  await enter(page);
+  await page.getByRole("link", { name: "Setup" }).click();
+  await button("New scene").click();
+  await page.getByLabel("Name of the scene").fill("bridge");
+  await button("Create").click();
+  await page.locator('[data-plug="s:volume"] .grab').click();
+  await page.locator('[data-target="x:synth"]').getByRole("button").first().click();
+  await button(/^CC to_cc/).click();
+  await button("Add something to send").click();
+  await page.getByLabel("What starts it").last().selectOption("hold");
+  await button("Apply").click();
+  await expect(page.getByText(/^(Draft|Checking…|Applying…)$/)).toHaveCount(0);
+  await expect(button("Apply")).toHaveCount(0);
+  const after = readFileSync(file, "utf8");
+  // Nothing else has moved, comments included.
+  const old = before.trimEnd().split("\n");
+  expect(old.filter((line) => !after.includes(line) && !line.startsWith("scene ="))).toEqual([]);
+  expect(after).toContain('scene = { verse = "button_1", chorus = "button_2", bridge = "hold" }');
+  expect(after.slice(after.indexOf("[[scenes.bridge"))).toBe(`[[scenes.bridge.routes]]
+from = "volume"
+use = "to_cc"
+params = { cc = 7, channel = 1 }
+to = "synth"
+
+[[scenes.bridge.send]]
+to = "synth"
+channel = 1
+program = 0
+`);
+  // It is still the scene that one looks at, after the others.
+  await expect(page.getByRole("group", { name: "Scenes" }).getByRole("button")).toHaveText([
+    "Every scene",
+    "verse",
+    "chorus",
+    "bridge",
+    "New scene",
+  ]);
+  await expect(page.getByText("Started by hold.")).toBeVisible();
 });

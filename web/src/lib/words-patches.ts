@@ -34,7 +34,7 @@ const fr = {
 
   thisPatch: "Ce patch",
   hint: "Touchez un nœud, une entrée ou un bout de ligne pour le régler.",
-  toLink: "Pour l’utiliser, reliez-le dans setup.toml.",
+  toLink: "Pour l’utiliser, ajoutez-le dans Setup.",
   usedBy: "Utilisé par",
   copy: "En faire une copie",
   drop: "Supprimer le patch",
@@ -326,7 +326,7 @@ const en: PatchWords = {
 
   thisPatch: "This patch",
   hint: "Tap a node, an input or the end of a line to set it.",
-  toLink: "To use it, link it in setup.toml.",
+  toLink: "To use it, add it in Setup.",
   usedBy: "Used by",
   copy: "Make a copy",
   drop: "Delete the patch",

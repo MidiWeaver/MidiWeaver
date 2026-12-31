@@ -1,5 +1,6 @@
 <script lang="ts">
   import { MediaQuery } from "svelte/reactivity";
+  import DraftNotes from "../DraftNotes.svelte";
   import Icon from "../Icon.svelte";
   import FileText from "../devices/FileText.svelte";
   import { type Bench, hashOf } from "../lib/bench.svelte";
@@ -57,16 +58,7 @@
 <main class={{ open: isOpen, wide: name === null && !isNew }}>
   {#if !narrow.current || !isOpen}
     <div class="body">
-      {#if draft.outdated}
-        <section class="note" role="alert">
-          <b>{w.devices.outdated}</b>
-          <p>{w.devices.outdatedHelp}</p>
-          <button class="plain" onclick={() => draft.restart()}>{w.devices.restart}</button>
-        </section>
-      {/if}
-      {#if draft.failed}
-        <section class="note" role="alert"><b>{w.devices.failed}</b><p>{draft.failed}</p></section>
-      {/if}
+      <DraftNotes {draft} quiet />
       {#if name === null}
         <List {bench} oncreate={() => (isNew = true)} />
       {:else}
@@ -134,17 +126,6 @@
 
   .body > :global(.try) {
     margin-top: auto;
-  }
-
-  .note {
-    margin: 14px 28px 0;
-    padding: 14px 18px;
-    border-radius: 8px;
-    background: var(--tint);
-  }
-
-  .note p {
-    margin: 2px 0 10px;
   }
 
   .back {

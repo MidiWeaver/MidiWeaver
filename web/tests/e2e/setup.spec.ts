@@ -15,7 +15,7 @@ test("cables join the plugs, whatever the size of the window", async ({ page }) 
         const box = document.querySelector(`[data-plug="${name}"]`)?.getBoundingClientRect();
         return box ? [box.x + box.width / 2, box.y + box.height / 2] : [];
       };
-      const cables = [...document.querySelectorAll<SVGPathElement>(".cables path")];
+      const cables = [...document.querySelectorAll<SVGPathElement>(".cables .cable")];
       const cable = cables.find((path) => path.getAttribute("stroke") === "var(--unipolar)");
       const from = document.querySelector(".cables")?.getBoundingClientRect();
       if (!cable || !from) return null;
@@ -30,14 +30,14 @@ test("cables join the plugs, whatever the size of the window", async ({ page }) 
   await expect.poll(ends).toEqual([0, 0, 0, 0]);
   await page.setViewportSize({ width: 1100, height: 700 });
   await expect.poll(ends).toEqual([0, 0, 0, 0]);
-  const cables = page.locator(".cables path");
+  const cables = page.locator(".cables .cable");
   await expect(cables).toHaveCount(10);
 });
 
 test("pointing at something shows only what it is linked to", async ({ page }) => {
   await new Studio(page).open();
   const synth = button(page, /^synth/);
-  const shown = page.locator(".cables path:not(.dim)");
+  const shown = page.locator(".cables .cable:not(.dim)");
   await expect(shown).toHaveCount(10);
   await button(page, /^kick_button picks 2 taken/).hover();
   await expect(shown).toHaveCount(2);
@@ -137,7 +137,7 @@ test.describe("on a phone", () => {
   test("a list replaces the cables", async ({ page }) => {
     await new Studio(page).open();
     await expect(page.locator(".cables")).toHaveCount(0);
-    await expect(button(page, /^CC to_cc/)).toContainText("← pedal");
+    await expect(page.locator(".route", { hasText: "to_cc" })).toContainText("← pedal");
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(wide).toBe(390);
     await button(page, /^kick_button picks 2 taken/).tap();

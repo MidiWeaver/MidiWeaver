@@ -1,61 +1,85 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { MediaQuery } from "svelte/reactivity";
   import Devices from "./Devices.svelte";
+  import DraftNotes from "./DraftNotes.svelte";
   import Icon from "./Icon.svelte";
   import Outputs from "./Outputs.svelte";
   import Problems from "./Problems.svelte";
   import Routes from "./Routes.svelte";
-  import { hashOf } from "./lib/bench.svelte";
-  import { Choice } from "./lib/choice.svelte";
+  import FileText from "./devices/FileText.svelte";
+  import type { Board } from "./lib/board.svelte";
   import type { Config } from "./lib/config";
-  import type { Link } from "./lib/link.svelte";
+  import type { Side } from "./lib/doc";
   import { preferences } from "./lib/prefs.svelte";
-  import { type Cable, sceneText, studio } from "./lib/studio";
+  import { type Cable, type Studio, sceneText } from "./lib/studio";
+  import NewScene from "./setup/NewScene.svelte";
+  import ScenePanel from "./setup/ScenePanel.svelte";
 
-  const { link, config }: { link: Link; config: Config } = $props();
+  /** `config` and `drawn` are those of the draft. */
+  interface Props {
+    board: Board;
+    config: Config;
+    drawn: Studio;
+  }
+  const { board, config, drawn }: Props = $props();
   const w = $derived(preferences.words);
-  /** Too narrow for the cables: a list instead. The styles use it too. */
-  const narrow = new MediaQuery("max-width: 1079px");
-
-  const setup = $derived(config.files["setup.toml"]);
-  const scenes = $derived(Object.keys(setup.scenes ?? {}));
-  const playing = $derived(link.live?.scene ?? null);
-  /** `undefined` until someone chooses: then, the one that plays. */
-  let looked = $state<string | null | undefined>(undefined);
-  const view = $derived.by(() => {
-    if (looked === null || (looked !== undefined && scenes.includes(looked))) return looked;
-    const first = playing ?? setup.start;
-    return first !== undefined && scenes.includes(first) ? first : null;
-  });
-
-  const drawn = $derived(studio(config, view, w));
-  const choice = new Choice(
-    () => drawn,
-    () => narrow.current,
+  const b = $derived(w.board);
+  const { choice, scenes, view, playing, source } = $derived(board);
+  const { link, draft } = $derived(board.desk);
+  /** The engine only knows the scenes that have been applied. */
+  const isApplied = $derived(
+    view !== null && link.config?.files["setup.toml"].scenes?.[view] !== undefined,
   );
-  /** The patch of the route that is chosen, if there is a file to change. */
-  const patch = $derived.by(() => {
-    const route = drawn.routes.find(({ id }) => id === choice.chosen);
-    return route && config.patches[route.name]?.system === false ? route.name : null;
-  });
   const about = $derived(sceneText(config, view, w).join(" "));
+  let isNaming = $state(false);
+
+  /** What the chosen control or device is, to set it up in its own page. */
+  const item = $derived.by(() => {
+    const id = choice.chosen ?? "";
+    const name = id.slice(2);
+    const side: Side | null = id.startsWith("s:") ? "inputs" : id.startsWith("x:") ? "outputs" : null;
+    return side && board.desk.hardware[side]?.[name] ? { side, name } : null;
+  });
+  /** What can be linked from the chosen one. */
+  const start = $derived.by(() => {
+    const id = choice.chosen ?? "";
+    return id.startsWith("s:") && config.inputs[id.slice(2)] ? board.control({ id }) : null;
+  });
+  function setUp() {
+    if (item) board.desk.choose(item);
+    location.hash = "#devices";
+  }
 
   function look(scene: string | null) {
-    // Whoever looks at the scene that plays follows it.
-    looked = scene === playing && scene !== null ? undefined : scene;
-    choice.clear();
+    board.look(scene);
+    isNaming = false;
   }
 
   $effect(() => {
-    void view;
-    void config;
+    void link.config;
+    // Once applied, the scenes may be in another order.
+    untrack(() => board.rest());
+  });
+  $effect(() => {
     // What was chosen may not be there any more.
-    untrack(() => choice.clear());
+    const id = choice.chosen;
+    if (id === null || drawn.boxes.has(id)) return;
+    const [kind, name = ""] = [id.slice(0, 2), id.slice(2)];
+    const isThere =
+      kind === "s:"
+        ? name in config.inputs
+        : kind === "m:"
+          ? drawn.routes.some((route) => route.id === id)
+          : kind === "x:"
+            ? drawn.outputs.some((output) => output.id === id)
+            : drawn.next.has(id) || drawn.previous.has(id);
+    if (!isThere) untrack(() => choice.clear());
   });
 
-  let desk: HTMLElement | undefined = $state();
-  let plugs = $state.raw(new Map<string, [number, number]>());
+  type Point = [number, number];
+
+  let desk = $state<HTMLElement>();
+  let plugs = $state.raw(new Map<string, Point>());
 
   function measure() {
     if (!desk) return;
@@ -63,7 +87,7 @@
     const found = [...desk.querySelectorAll<HTMLElement>("[data-plug]")].map((plug) => {
       const box = plug.getBoundingClientRect();
       const [x, y] = [box.left + box.width / 2 - left, box.top + box.height / 2 - top];
-      return [plug.dataset.plug ?? "", [x, y]] as [string, [number, number]];
+      return [plug.dataset.plug ?? "", [x, y]] as [string, Point];
     });
     plugs = new Map(found);
   }
@@ -71,23 +95,55 @@
   $effect(() => {
     // After the boxes have changed, and each time that they take another size.
     void drawn;
-    if (!desk || narrow.current) return;
+    void board.source;
+    void board.choosing;
+    if (!desk || board.narrow) return;
     measure();
     const watch = new ResizeObserver(measure);
     for (const column of desk.querySelectorAll(".column")) watch.observe(column);
     return () => watch.disconnect();
   });
 
-  function path(cable: Cable): string {
-    const [from, to] = [plugs.get(cable.from), plugs.get(cable.to)];
+  const path = (cable: Cable) => curve(plugs.get(cable.from), plugs.get(cable.to));
+  function curve(from: Point | undefined, to: Point | undefined): string {
     if (!from || !to) return "";
     const middle = (from[0] + to[0]) / 2;
     return `M${from[0]} ${from[1]}C${middle} ${from[1]} ${middle} ${to[1]} ${to[0]} ${to[1]}`;
   }
+  /** The end that follows the finger. */
+  const loose = $derived.by(() => {
+    if (!source || !board.loose || !desk) return "";
+    const { left, top } = desk.getBoundingClientRect();
+    const [x, y] = board.loose;
+    const [from, to]: (Point | undefined)[] = [plugs.get(source.id), [x - left, y - top]];
+    return source.what === "in" ? curve(to, from) : curve(from, to);
+  });
+  const middle = $derived.by(() => {
+    const [from, to] = [plugs.get(board.cable?.from ?? ""), plugs.get(board.cable?.to ?? "")];
+    return from && to ? { x: (from[0] + to[0]) / 2, y: (from[1] + to[1]) / 2 } : null;
+  });
+  /** The two ends of the link that has been clicked, in words. */
+  const ends = $derived.by((): [string, string] => {
+    const { from = "", to = "" } = board.cable ?? {};
+    const route = (id: string) => {
+      const [number, plug] = id.slice(2).split("|");
+      const name = drawn.routes.find((route) => route.id === `m:${number}`)?.name ?? "";
+      return `${name} ${plug}`;
+    };
+    return from.startsWith("s:")
+      ? [from.slice(2), route(to)]
+      : [route(from), to.slice(2).split("|")[0] ?? ""];
+  });
   const kinds = ["midi", "note", "unipolar", "bipolar", "on_off", "selector"] as const;
 </script>
 
+<svelte:window
+  onkeydown={(event) => {
+    if (event.key === "Escape" && (board.isBusy || board.cable)) board.stop();
+  }}
+/>
 <main id="setup">
+  <DraftNotes {draft} quiet={board.desk.holes > 0} />
   <div class="top">
     <div class="tabs" role="group" aria-label={w.scenes}>
       {#if scenes.length}
@@ -103,42 +159,101 @@
           {scene}
         </button>
       {/each}
+      <button class="new" aria-expanded={isNaming} onclick={() => (isNaming = !isNaming)}>
+        {b.newScene}
+      </button>
     </div>
-    {#if scenes.length}<p>{about}</p>{/if}
+    {#if scenes.length}
+      <p>
+        {about}
+        {#if view !== null}
+          <button
+            class="quiet"
+            aria-expanded={board.isOpen}
+            onclick={() => (board.isOpen = !board.isOpen)}
+          >
+            {board.isOpen ? w.close : b.sceneSettings(view)}
+          </button>
+        {/if}
+      </p>
+    {/if}
     <div class="actions">
-      {#if patch !== null}<a class="plain" href={hashOf(patch)}>{w.patch.edit}</a>{/if}
-      {#if choice.chosen !== null}
-        <button class="plain" onclick={() => choice.clear()}>{w.showAll}</button>
+      {#if source}
+        <span role="status">
+          {source.what === "in" ? b.whatInto(source.name) : b.whereTo(source.name)}
+        </span>
+        <button class="plain" onclick={() => board.stop()}>{b.stop}</button>
+      {:else}
+        {#if start}
+          <button class="plain" onclick={() => board.link(start)}>{b.linkOf(start.name)}</button>
+        {/if}
+        {#if item}
+          <button class="plain" onclick={setUp}>{b.setUp(item.name)}</button>
+        {/if}
+        {#if choice.chosen !== null}
+          <button class="plain" onclick={() => board.rest()}>{w.showAll}</button>
+        {/if}
       {/if}
-      {#if link.live && view !== null && view !== playing}
+      {#if link.live && view !== null && view !== playing && isApplied}
         <button class="plain strong" onclick={() => link.changeScene(view)}>
           {w.switchTo(view)}
         </button>
       {/if}
     </div>
   </div>
-  {#if narrow.current && choice.chosen === null}<p class="tap">{w.tap}</p>{/if}
+  {#if isNaming}
+    <NewScene {board} onclose={() => (isNaming = false)} />
+  {:else if board.isOpen && view !== null}
+    {#key view}<ScenePanel {board} scene={view} />{/key}
+  {/if}
+  {#if board.narrow && choice.chosen === null && !board.isBusy}<p class="tap">{w.tap}</p>{/if}
 
   <div class="desk" bind:this={desk}>
-    {#if !narrow.current}
+    {#if !board.narrow}
       <svg class="cables" aria-hidden="true">
         {#each drawn.cables as cable (`${cable.start} ${cable.end}`)}
-          <path class={{ dim: !(choice.shows(cable.start) && choice.shows(cable.end)) }}
+          <path
+            class={{
+              cable: true,
+              dim: !(choice.shows(cable.start) && choice.shows(cable.end)),
+              picked: board.cable?.start === cable.start && board.cable.end === cable.end,
+            }}
             d={path(cable)}
             stroke="var(--{cable.kind})"
           />
+          {#if !board.isBusy}
+            <!-- The links of a route can also be removed with the keyboard, once it is chosen. -->
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+            <path
+              class="wide"
+              data-cable="{cable.start} {cable.end}"
+              d={path(cable)}
+              onclick={() => {
+                board.rest();
+                board.cable = cable;
+              }}
+            />
+          {/if}
         {/each}
+        {#if loose}<path class="loose" d={loose} />{/if}
       </svg>
     {/if}
     <section class="column" aria-label={w.inputs}>
-      <Devices {config} studio={drawn} {choice} {link} />
+      <Devices {board} {config} studio={drawn} />
     </section>
-    <section class="column" aria-label={w.patches}><Routes studio={drawn} {choice} /></section>
-    <section class="column" aria-label={w.outputs}><Outputs studio={drawn} {choice} {link} /></section>
+    <section class="column" aria-label={w.patches}><Routes {board} /></section>
+    <section class="column" aria-label={w.outputs}><Outputs {board} studio={drawn} /></section>
+    {#if middle && board.cable}
+      <div class="cut" role="group" style:left="{middle.x}px" style:top="{middle.y}px">
+        <span>{b.cable(...ends)}</span>
+        <button class="danger" onclick={() => board.cut()}>{b.unlink}</button>
+        <button class="plain" onclick={() => (board.cable = null)}>{w.close}</button>
+      </div>
+    {/if}
   </div>
 
   <ul class="legend">
-    {#if !narrow.current}
+    {#if !board.narrow}
       {#each kinds as kind (kind)}
         <li><span class="line" style:background="var(--{kind})"></span>{w.types[kind]}</li>
       {/each}
@@ -147,6 +262,7 @@
     <li><Icon name="funnel" size={18} />{w.filteredLegend}</li>
     <li><Icon name="nofunnel" size={18} color="var(--tech)" />{w.sharedLegend}</li>
   </ul>
+  <FileText {draft} file="setup.toml" />
 </main>
 {#if config.warnings.length}<Problems title={w.warnings} problems={config.warnings} />{/if}
 
@@ -162,6 +278,12 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+  }
+
+  .tabs .new {
+    border: 1px dashed var(--ink);
+    background: transparent;
+    font-weight: 400;
   }
 
   .tabs button {
@@ -182,8 +304,15 @@
   }
 
   .top p {
+    flex: 1 1 260px;
     margin: 0;
     padding: 0 12px;
+    line-height: 1.3;
+  }
+
+  .top p .quiet {
+    min-height: 0;
+    padding: 4px 0;
   }
 
   .actions {
@@ -192,11 +321,8 @@
     min-height: 44px;
   }
 
-  .actions a {
-    display: flex;
-    align-items: center;
-    color: inherit;
-    text-decoration: none;
+  .actions span {
+    font-weight: 600;
   }
 
   .strong {
@@ -234,6 +360,45 @@
 
   .cables path {
     transition: opacity 0.12s;
+  }
+
+  .cables .wide {
+    stroke: transparent;
+    stroke-width: 18;
+    pointer-events: stroke;
+    cursor: pointer;
+  }
+
+  .cables .picked {
+    stroke-width: 7;
+  }
+
+  .cables .loose {
+    stroke: var(--ink);
+    stroke-dasharray: 10 7;
+  }
+
+  .cut {
+    position: absolute;
+    z-index: 3;
+    width: max-content;
+    max-width: 300px;
+    padding: 10px 14px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow:
+      0 0 0 2px var(--ink),
+      0 6px 18px rgb(0 0 0 / 30%);
+    transform: translate(-50%, -50%);
+  }
+
+  .cut span {
+    width: 100%;
+    font-weight: 600;
+    overflow-wrap: anywhere;
   }
 
   .cables .dim {
@@ -347,6 +512,23 @@
       font-size: 15px;
       color: var(--ink-2);
       text-align: right;
+    }
+
+    /* Where the link can go. */
+    .aim {
+      border: 0;
+      background: var(--tint);
+      box-shadow: inset 0 0 0 2px var(--ink);
+    }
+
+    .bar.aim {
+      background: var(--tint);
+      color: var(--ink);
+
+      span {
+        font-weight: 600;
+        color: inherit;
+      }
     }
 
     .row button > b {

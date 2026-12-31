@@ -54,6 +54,9 @@ export interface Group {
 export interface Route {
   id: string;
   name: string;
+  /** Where it is in the files. */
+  place: { scene: string | null; at: number };
+  use: string;
   /** The name in the files, if `name` is another one. */
   file: string;
   /** Its name shows what it makes. */
@@ -143,15 +146,15 @@ const push = <T>(map: Map<string, T[]>, key: string, item: T) => {
   else map.set(key, [item]);
 };
 
-/** The file of each route, in the same order as `config.routes`. */
-function routeFiles(config: Config): RouteFile[] {
+/** The place and the file of each route, in the same order as `config.routes`. */
+function routeFiles(config: Config): { at: number; file: RouteFile }[] {
   const setup = config.files["setup.toml"];
   const seen = new Map<string | null, number>();
   return config.routes.map(({ scene }) => {
     const all = scene === null ? setup.routes : setup.scenes?.[scene]?.routes;
     const place = seen.get(scene) ?? 0;
     seen.set(scene, place + 1);
-    return all?.[place] ?? {};
+    return { at: place, file: all?.[place] ?? {} };
   });
 }
 
@@ -194,7 +197,7 @@ export function positionNames(config: Config, control: string): string[] {
   const setup = config.files["setup.toml"];
   const scene = setup.controls?.scene;
   if (scene && Array.isArray(scene.scenes) && scene.from === control) return scene.scenes;
-  for (const file of routeFiles(config)) {
+  for (const { file } of routeFiles(config)) {
     for (const socket of sockets(config, file)) {
       if (!socket.from.includes(control)) continue;
       const part = socket.parameter ? "params" : "inputs";
@@ -257,7 +260,7 @@ export function sentBy(input: Input, w: Words): string {
   }
 }
 
-const icon = (input: { icon?: string }, plain: IconName): IconName =>
+export const icon = (input: { icon?: string }, plain: IconName): IconName =>
   isIcon(input.icon) ? input.icon : plain;
 
 /** What a scene shows, or, without one, what is active in all of them. */
@@ -320,12 +323,12 @@ export function studio(config: Config, view: string | null, w: Words): Studio {
   }
 
   const shown = config.routes
-    .map((route, place) => ({ ...route, place, file: files[place] ?? {} }))
+    .map((route, place) => ({ ...route, place, at: files[place]?.at ?? 0, file: files[place]?.file ?? {} }))
     .filter(({ scene }) => scene === null || scene === view)
     // Those of the scene first: they are what one comes to see.
     .sort((a, b) => Number(a.scene === null) - Number(b.scene === null) || a.place - b.place);
 
-  const routes = shown.map(({ scene, sends, place, file }): Route => {
+  const routes = shown.map(({ scene, sends, place, at, file }): Route => {
     const use = file.use ?? "thru";
     const patch = config.patches[use];
     const id = `m:${place}`;
@@ -410,6 +413,8 @@ export function studio(config: Config, view: string | null, w: Words): Studio {
     return {
       id,
       name: plain,
+      place: { scene, at },
+      use,
       file: plain === use ? "" : use,
       makes: use.startsWith("to_"),
       always: scene === null && view !== null,
@@ -580,7 +585,7 @@ export function sceneText(config: Config, scene: string | null, w: Words): strin
   let starts = "";
   if (by && Array.isArray(by.scenes)) {
     const places = by.scenes.flatMap((name, place) => (name === scene ? [`${place}`] : []));
-    if (places.length) starts = w.startedAt(w.and(places), String(by.from), places.length > 1);
+    if (places.length && by.from) starts = w.startedAt(w.and(places), String(by.from), places.length > 1);
   } else if (by) {
     const button = (by as Record<string, string>)[scene];
     if (button) starts = w.startedBy(button);

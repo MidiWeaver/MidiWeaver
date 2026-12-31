@@ -13,6 +13,7 @@
     if (desk.brokenLinks) return w.brokenLinks(desk.brokenLinks);
     if (desk.brokenStep) return w.brokenStep;
     if (desk.unfinished) return preferences.words.patch.toFinish(desk.unfinished);
+    if (desk.holes) return preferences.words.board.toFinish(desk.holes);
     return draft.errors.length ? w.wrongs(draft.errors.length) : "";
   });
   const says = $derived.by(() => {

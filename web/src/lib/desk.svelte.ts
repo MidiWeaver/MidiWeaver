@@ -2,9 +2,10 @@
 import type { Config, Heard, Input, PatchPath, Port } from "./config";
 import { type Doc, type Side, brokenUses, hasBrokenStep, isDevice } from "./doc";
 import { Draft } from "./draft.svelte";
+import { Sends, drafted, holes } from "./drafted";
 import type { Link } from "./link.svelte";
 import { unfinished } from "./patch";
-import { fresh, isFrom, stateOf } from "./ports";
+import { fresh, isFrom, isOf, stateOf } from "./ports";
 
 export type Chosen = { side: Side; name: string } | "pi";
 export type Adding = { what: "wired" } | { what: "usb"; port: Port | null };
@@ -53,6 +54,23 @@ export class Desk {
     return patches.reduce((sum, file) => sum + (doc[file] ? unfinished(doc[file]) : 0), 0);
   });
 
+  #sends = new Sends();
+  /** The configuration that the draft would make, or the applied one. */
+  drawn = $derived.by((): Config | null => {
+    const { config } = this.link;
+    if (!config) return null;
+    const { doc, checked, changed } = this.draft;
+    const isRight = changed.length > 0 && checked !== null && !("errors" in checked.config);
+    const now = isRight ? (checked.config as Config) : config;
+    this.#sends.learn(config);
+    if (now !== config) this.#sends.learn(now);
+    return drafted(doc, now, this.#sends);
+  });
+  /** What the setup still needs. */
+  holes = $derived.by(() =>
+    this.drawn && this.draft.changed.length ? holes(this.draft.doc, this.drawn) : 0,
+  );
+
   constructor(link: Link) {
     this.link = link;
     this.draft = new Draft(link);
@@ -92,6 +110,13 @@ export class Desk {
       const item = doc["hardware.toml"][side]?.[name];
       if (item) make(item);
     });
+  }
+
+  /** Whether someone presses this button. */
+  isPress(heard: Heard, button: string): boolean {
+    const input = this.hardware.inputs?.[button];
+    const isDown = Number(heard.value ?? 1) > 0;
+    return isDown && !!input && isOf(heard, input) && this.isFrom(heard, input.source ?? button);
   }
 
   isFrom(heard: Heard, device: string): boolean {

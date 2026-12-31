@@ -1,19 +1,21 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import Plug from "./Plug.svelte";
-  import type { Choice } from "./lib/choice.svelte";
+  import type { Board } from "./lib/board.svelte";
   import type { Config } from "./lib/config";
-  import type { Link } from "./lib/link.svelte";
   import { preferences } from "./lib/prefs.svelte";
+  import { buttonsOf } from "./lib/routes";
   import { type Row, type Studio, positionNames, valueText } from "./lib/studio";
+  import GroupEditor from "./setup/GroupEditor.svelte";
 
   interface Props {
+    board: Board;
     config: Config;
     studio: Studio;
-    choice: Choice;
-    link: Link;
   }
-  const { config, studio, choice, link }: Props = $props();
+  const { board, config, studio }: Props = $props();
+  const { choice, targets } = $derived(board);
+  const { link } = $derived(board.desk);
   const w = $derived(preferences.words);
   const locked = $derived(config.files["hardware.toml"].locked ?? false);
   const names = $derived(
@@ -50,14 +52,21 @@
       <span>{away ? w.away : device.port}</span>
     </button>
     {#each device.rows as row (row.id)}
+      {const target = $derived(targets.get(row.id))}
       {const now = $derived(shown(row))}
       {const level = $derived(bar(row))}
       <div class={["row", { dim: !choice.shows(row.id) }]}>
-        <button class={{ pointed: choice.pointed === row.id }} {...choice.of(row.id)}>
+        <button
+          class={{ pointed: choice.pointed === row.id || board.source?.id === row.id, aim: target }}
+          data-target={target ? row.id : undefined}
+          {...choice.of(row.id)}
+        >
           <Icon name={row.icon} color="var(--{row.kind})" />
           <b>{row.name}</b>
           <span class="text">
-            {#if now}
+            {#if target}
+              <b class="now">{target.how}</b>
+            {:else if now}
               <b class="now">{now}</b>
             {:else}
               {#if row.code}<code>{row.code}</code>{/if}
@@ -85,6 +94,7 @@
           kind={row.kind}
           right
           on={value(control(row)) === true || link.heard.names[control(row)] === true}
+          ondrag={(event) => board.drag(board.control(row), event)}
         />
       </div>
     {/each}
@@ -92,33 +102,63 @@
 {/each}
 
 {#each studio.groups as group (group.id)}
+  {const target = $derived(targets.get(group.id))}
+  {const isChosen = $derived(choice.chosen === group.id && !board.isBusy)}
   <section class={["card", { dim: !choice.shows(group.id), chosen: choice.lit }]}>
     <div class="row head">
-      <button class={{ pointed: choice.pointed === group.id }} {...choice.of(group.id)}>
+      <button
+        class={{
+          pointed: choice.pointed === group.id || board.source?.id === group.id,
+          aim: target,
+        }}
+        data-target={target ? group.id : undefined}
+        {...choice.of(group.id)}
+      >
         <Icon name="selector" color="var(--selector)" />
         <b>{group.name}</b>
         <span class="text">
-          {#if shown({ id: group.id, kind: "selector" })}
+          {#if target}
+            <b class="now">{target.how}</b>
+          {:else if shown({ id: group.id, kind: "selector" })}
             <b class="now">{shown({ id: group.id, kind: "selector" })}</b>
           {:else}
             {w.buttons(group.rows.length)}
           {/if}
         </span>
       </button>
-      <Plug id={group.id} kind="selector" right />
+      <Plug
+        id={group.id}
+        kind="selector"
+        right
+        ondrag={(event) => board.drag(board.control(group), event)}
+      />
     </div>
-    {#each group.rows as row (row.id)}
-      <div class={["row small", { dim: !choice.shows(row.id) }]}>
-        <button class={{ pointed: choice.pointed === row.id }} {...choice.of(row.id)}>
-          <span class="name">{row.name}</span>
-          <span class="text">{w.picks(row.position)}</span>
-        </button>
-      </div>
-    {/each}
+    {#if isChosen}
+      <GroupEditor {board} name={group.name} />
+    {:else}
+      {#each group.rows as row (row.id)}
+        <div class={["row small", { dim: !choice.shows(row.id) }]}>
+          <button class={{ pointed: choice.pointed === row.id }} {...choice.of(row.id)}>
+            <span class="name">{row.name}</span>
+            <span class="text">{w.picks(row.position)}</span>
+          </button>
+        </div>
+      {/each}
+    {/if}
   </section>
 {/each}
+{#if !board.source && buttonsOf(board.desk.draft.doc).length}
+  <button class="group" onclick={() => board.group()}>{w.board.group}</button>
+{/if}
 
 <style>
+  .group {
+    min-height: 48px;
+    border: 1px dashed var(--ink);
+    border-radius: 8px;
+    background: transparent;
+  }
+
   .head {
     border-bottom: 1px solid var(--card-track);
   }

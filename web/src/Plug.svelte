@@ -9,8 +9,10 @@
     square?: boolean;
     /** Something goes through it now. */
     on?: boolean;
+    /** Begins a link from here. */
+    ondrag?: (event: PointerEvent) => void;
   }
-  const { id, kind, right = false, square = false, on = false }: Props = $props();
+  const { id, kind, right = false, square = false, on = false, ondrag }: Props = $props();
 </script>
 
 <span
@@ -18,9 +20,21 @@
   data-plug={id}
   aria-hidden="true"
   style:--color="var(--{kind})"
-></span>
+>
+  {#if ondrag}<span class="grab" role="presentation" onpointerdown={ondrag}></span>{/if}
+</span>
 
 <style>
+  /* Larger than what one sees. */
+  .grab {
+    position: absolute;
+    inset: -13px;
+    border-radius: 50%;
+    cursor: crosshair;
+    pointer-events: auto;
+    touch-action: none;
+  }
+
   .plug {
     position: absolute;
     left: -7px;
@@ -31,6 +45,7 @@
     border-radius: 7px;
     background: var(--card);
     pointer-events: none;
+    z-index: 2;
   }
 
   .right {
