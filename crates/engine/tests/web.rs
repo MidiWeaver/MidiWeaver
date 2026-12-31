@@ -3,8 +3,12 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -295,6 +299,72 @@ fn a_page_tries_a_patch() {
     }
     page.call(&json!({ "call": "other" }));
     page.wait("failed", |reason| reason == "unknown call");
+}
+
+#[test]
+fn nothing_can_be_changed_on_stage() {
+    let site = site("stage");
+    let key = site.enter();
+    let mut page = site.open(&key);
+    let mut other = site.open(&key);
+    let config = page.wait("config", |_| true);
+    let from = json!({ "setup.toml": config["files"]["setup.toml"] });
+    let mut files = from.clone();
+    files["setup.toml"]["start"] = json!("chorus");
+    let request = json!({ "from": from, "files": files }).to_string();
+    let apply = || {
+        let (status, answer) = site.ask("POST /api/apply", &format!("{key}{OURS}"), &request);
+        (status, answer.contains("nothing can be changed on stage"))
+    };
+    let attempt = json!({ "call": "try", "id": 1, "patch": { "inputs": {} }, "tempo": "" });
+    let nothing = json!({ "call": "try", "id": 2, "patch": null });
+    page.call(&attempt);
+    page.wait("trial", |_| true);
+
+    page.call(&json!({ "call": "stage", "on": true }));
+    for page in [&mut page, &mut other] {
+        let stage = page.wait("stage", |stage| stage["on"] == true);
+        assert_eq!(stage, json!({ "on": true, "switch": null }));
+    }
+    assert_eq!(apply(), (400, true));
+    page.call(&nothing);
+    page.call(&attempt);
+    page.wait("failed", |why| why == "nothing can be changed on stage");
+    // A page that comes later is locked too, and any of them can unlock.
+    let mut late = site.open(&key);
+    late.wait("stage", |stage| stage["on"] == true);
+    late.call(&json!({ "call": "stage", "on": false }));
+    page.wait("stage", |stage| stage["on"] == false);
+
+    // The switch, even if no page follows it.
+    drop((page, other, late));
+    let sockets = site.folder.join("system/midiweaver");
+    fs::create_dir_all(&sockets).unwrap();
+    let engine = UnixListener::bind(sockets.join("1.sock")).unwrap();
+    let folder = site.folder.join("config");
+    let on = Arc::new(AtomicBool::new(true));
+    let is_on = Arc::clone(&on);
+    thread::spawn(move || {
+        for client in engine.incoming() {
+            let mut client = BufReader::new(client.unwrap());
+            let mut line = String::new();
+            while client.read_line(&mut line).is_ok_and(|length| length > 0) {
+                let call: Value = serde_json::from_str(&line).unwrap();
+                let stage = is_on.load(Ordering::Relaxed).then_some("stage_switch");
+                let answer = match call["call"].as_str().unwrap() {
+                    "state" => json!({ "folder": folder, "problem": null }),
+                    "live" => json!({ "stage": stage }),
+                    _ => json!({ "warnings": [] }),
+                };
+                let answer = json!({ "ok": answer });
+                writeln!(client.get_mut(), "{answer}").unwrap();
+                line.clear();
+            }
+        }
+    });
+    assert_eq!(apply(), (400, true));
+    on.store(false, Ordering::Relaxed);
+    assert_eq!(apply(), (200, false));
 }
 
 #[test]
