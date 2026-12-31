@@ -131,7 +131,7 @@ Other programs can use the same socket, `<process number>.sock` in `/run/midiwea
 | `{"call": "scene", "name": "chorus"}` | `null`, once the scene has changed |
 | `{"call": "panic"}` | `null` |
 | `{"call": "reload"}` | `warnings`, a list, once it is done |
-| `{"call": "live"}` | `scene`; `values`, where the controls that have moved are; `messages`, how many each MIDI device has sent; `outputs`, how many each one has received, and for a DIN socket how `late` the next message would be and how long the cable has been `busy`, in seconds |
+| `{"call": "live"}` | `scene`; `tempo`, in beats per minute, or `null` without a clock; `stage`, the switch of [`live`](hardware-toml.md#live) while it is on, or `null`; `values`, where the controls that have moved are; `messages`, how many each MIDI device has sent; `outputs`, how many each one has received, and for a DIN socket how `late` the next message would be and how long the cable has been `busy`, in seconds |
 | `{"call": "listen"}` | what has come since the last call from what other programs cannot listen to: the DIN sockets and what is wired to the Pi. A list, such as `{"input": "keyboard", "type": "cc", "channel": 1, "cc": 7, "value": 100}`, of 256 at most |
 
 ## web and web-code

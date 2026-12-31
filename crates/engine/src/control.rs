@@ -93,6 +93,8 @@ pub struct View {
     selectors: Vec<String>,
     /// With whether each one is a DIN socket.
     outputs: Vec<(String, bool)>,
+    /// The switch that locks the web interface.
+    live: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +127,7 @@ impl View {
         self.outputs = outputs
             .map(|(name, output)| (name.clone(), matches!(output, Output::Din { .. })))
             .collect();
+        self.live.clone_from(&config.hardware.live);
     }
 }
 
@@ -230,6 +233,8 @@ impl Control {
             values: vec![None; view.inputs.len() + view.selectors.len()],
             heard: vec![0; view.inputs.len()],
             outputs: vec![Traffic::default(); view.outputs.len()],
+            tempo: None,
+            on_stage: false,
             done,
         })))?;
         let look = filled
@@ -251,6 +256,8 @@ impl Control {
         });
         Ok(json!({
             "scene": look.scene.and_then(|scene| view.scenes.get(scene)),
+            "tempo": look.tempo.map(|tempo| (tempo * 10.0).round() / 10.0),
+            "stage": view.live.as_ref().filter(|_| look.on_stage),
             "values": values.collect::<Map<_, _>>(),
             "messages": heard.map(|((name, _), count)| (name.clone(), json!(count))).collect::<Map<_, _>>(),
             "outputs": outputs.collect::<Map<_, _>>(),
@@ -670,15 +677,25 @@ pub mod tests {
 
     /// Runs an example without devices. The socket is to be kept.
     pub fn run(folder: &Path, example: &str) -> (Socket, Links, thread::JoinHandle<usize>) {
-        let config = config(example);
-        let router = Router::new(&config);
+        let (socket, links, engine, _) = run_config(folder, example, &config(example));
+        (socket, links, engine)
+    }
+
+    /// The same with its own configuration, and a way to play with it.
+    pub fn run_config(
+        folder: &Path,
+        example: &str,
+        config: &Config,
+    ) -> (Socket, Links, thread::JoinHandle<usize>, Sender<Event>) {
+        let router = Router::new(config);
         let (events, received) = mpsc::channel();
+        let play = events.clone();
         let active = SharedScene::default();
         let links = Links::default();
-        links.reset(&config);
+        links.reset(config);
         let (orders, ordered) = mpsc::channel();
         let mut view = View::default();
-        view.show(&config);
+        view.show(config);
         let control = Control {
             folder: PathBuf::from("/x").join(example),
             view: Arc::new(Mutex::new(view)),
@@ -708,7 +725,7 @@ pub mod tests {
             }
             panics
         });
-        (listen(folder, control).unwrap(), links, engine)
+        (listen(folder, control).unwrap(), links, engine, play)
     }
 
     #[test]
@@ -828,11 +845,37 @@ pub mod tests {
             engine.ask(&json!({ "call": "live" })).unwrap(),
             json!({
                 "scene": null,
+                "tempo": null,
+                "stage": null,
                 "values": {},
                 "messages": { "controller": 0, "keyboard": 0 },
                 "outputs": { "synth": { "messages": 0 } },
             })
         );
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// An example with a clock, and the switch `push` that locks the page.
+    pub fn on_stage() -> Config {
+        let mut stage = config("14-wired-encoder");
+        stage.hardware.live = Some("push".into());
+        stage.setup.clock = config("19-clock").setup.clock;
+        stage
+    }
+
+    #[test]
+    fn the_switch_of_the_stage_and_the_tempo_are_told() {
+        let folder = folder("stage");
+        let config = on_stage();
+        let (socket, _, _, play) = run_config(&folder, "stage", &config);
+        let mut engine = Engine::connect(&socket.0).unwrap();
+        let push = Router::new(&config).input("push").unwrap();
+        for (closed, stage) in [(true, json!("push")), (false, Value::Null)] {
+            play.send(Event::Initial(push, closed)).unwrap();
+            let live = engine.ask(&json!({ "call": "live" })).unwrap();
+            assert_eq!(live["stage"], stage);
+            assert!(live["tempo"].as_f64().unwrap() > 20.0);
+        }
         fs::remove_dir_all(folder).unwrap();
     }
 
