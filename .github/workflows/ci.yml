@@ -44,6 +44,18 @@ jobs:
       - run: cargo install cargo-deny --version 0.22.3 --locked
       - run: cargo deny --locked check
 
+  hardware:
+    name: Schematics
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # In the official image of KiCad, pinned in kicad.sh.
+      - run: hardware/kicad.sh python3 hardware/check.py
+      - run: hardware/kicad.sh python3 hardware/test_check.py
+
   arm64:
     name: ARM64 build
     # 22.04 has an older glibc than Raspberry Pi OS Bookworm, so binaries stay compatible.
