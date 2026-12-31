@@ -245,6 +245,8 @@ export interface Load {
 
 /** What a trial shows, or why there is none. */
 export interface Trial {
+  /** Of the request that began it. */
+  id?: number;
   /** For each flow: what comes in, then what comes out of each node. */
   flows?: (Shown | null)[][];
   outputs?: Record<string, Messages>;

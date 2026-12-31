@@ -29,6 +29,7 @@
   --bipolar: #7c5700;
   --on_off: #8a1c6e;
   --selector: #5b3fb5;
+  --duration: #0b6b57;
 }
 
 :root[data-look="dark"] {
@@ -55,6 +56,7 @@
   --bipolar: #dcb63f;
   --on_off: #ee93d4;
   --selector: #b3a5ff;
+  --duration: #58cdae;
 }
 
 * {

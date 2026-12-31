@@ -41,6 +41,7 @@ export class Draft {
   #link: Link;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #turn = 0;
+  #gesture = "";
 
   /** With the patches that are new, and those that are gone. */
   changed = $derived(
@@ -89,12 +90,15 @@ export class Draft {
     this.#check();
   }
 
-  /** `make` changes the copy that it is given. */
-  change(make: (doc: Doc) => void) {
+  /** `make` changes the copy that it is given. All that belongs to one `gesture`,
+   * such as moving a slider, is undone at once. */
+  change(make: (doc: Doc) => void, gesture = "") {
+    const goesOn = gesture !== "" && gesture === this.#gesture;
+    this.#gesture = gesture;
     const doc = structuredClone(this.doc);
     make(doc);
     if (text(doc) === text(this.doc)) return;
-    this.past = [...this.past.slice(1 - STEPS), this.doc];
+    if (!goesOn) this.past = [...this.past.slice(1 - STEPS), this.doc];
     this.#set(doc);
   }
 
@@ -106,6 +110,7 @@ export class Draft {
 
   undo() {
     const last = this.past.at(-1);
+    this.#gesture = "";
     if (!last) return;
     this.past = this.past.slice(0, -1);
     this.#set(last);

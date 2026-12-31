@@ -6,18 +6,27 @@
   import Problems from "./Problems.svelte";
   import Setup from "./Setup.svelte";
   import DevicesPage from "./devices/Page.svelte";
+  import { Bench } from "./lib/bench.svelte";
   import { Desk } from "./lib/desk.svelte";
   import { Link } from "./lib/link.svelte";
   import { preferences } from "./lib/prefs.svelte";
+  import PatchesPage from "./patches/Page.svelte";
 
   const link = new Link();
   link.start();
   const desk = new Desk(link);
+  const bench = new Bench(desk);
   const w = $derived(preferences.words);
   const engine = $derived(link.engine);
 
-  const pageNow = () => (location.hash === "#devices" ? "devices" : "setup");
-  let page = $state<"setup" | "devices">(pageNow());
+  /** `#patches/bass` opens a patch. */
+  function pageNow() {
+    const [page, patch] = location.hash.slice(1).split("/");
+    if (page !== "patches") return page === "devices" ? "devices" : "setup";
+    bench.open(patch ? decodeURIComponent(patch) : null);
+    return "patches";
+  }
+  let page = $state<"setup" | "patches" | "devices">(pageNow());
   const changed = $derived(desk.draft.changed.length > 0);
 
   $effect(() => {
@@ -36,6 +45,7 @@
     page = pageNow();
     scrollTo(0, 0);
   }}
+  onpopstate={() => (page = pageNow())}
   onbeforeunload={(event) => changed && event.preventDefault()}
 />
 <Header {desk} {page} />
@@ -59,6 +69,8 @@
 {:else if link.config}
   {#if page === "devices"}
     <DevicesPage {desk} />
+  {:else if page === "patches"}
+    <PatchesPage {bench} />
   {:else}
     <Setup {link} config={link.config} />
   {/if}

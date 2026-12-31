@@ -287,10 +287,20 @@ function choicesFor(setting: Setting, value: unknown): unknown[] {
       return near(-12, 0, 12);
     case "note":
       return near(0, 12, 24);
+    case "bank": {
+      const number = Array.isArray(value) ? value[0] * 128 + value[1] : Number(value);
+      return [0, 1, 2].map((step) => bankPair(Math.min(number, max - 2) + step));
+    }
     default:
       return near(0, 1, 2);
   }
 }
+
+/** A bank as most manuals give it: MSB, then LSB. */
+export const bankPair = (bank: unknown): [number, number] => {
+  if (Array.isArray(bank)) return [Number(bank[0]), Number(bank[1])];
+  return [Math.floor(Number(bank) / 128), Number(bank) % 128];
+};
 
 const LIVE: Partial<Record<Setting["amount"], ParamKind>> = {
   share: "unipolar",
@@ -298,7 +308,7 @@ const LIVE: Partial<Record<Setting["amount"], ParamKind>> = {
 };
 
 /** The type of the control for a setting, and its value at rest. */
-function liveParam(setting: Setting, value: unknown): ParamFile {
+export function liveParam(setting: Setting, value: unknown): ParamFile {
   const kind = LIVE[setting.amount];
   if (kind) return { type: kind, default: value };
   if (setting.amount === "number") {
@@ -307,7 +317,8 @@ function liveParam(setting: Setting, value: unknown): ParamFile {
     if (number >= -1 && number < 0) return { type: "bipolar", default: number };
   }
   const options = choicesFor(setting, value);
-  const at = options.findIndex((option) => JSON.stringify(option) === JSON.stringify(value));
+  const isValue = (option: unknown) => JSON.stringify(option) === JSON.stringify(value);
+  const at = options.findIndex(isValue);
   return { type: "selector", options, default: Math.max(0, at) };
 }
 

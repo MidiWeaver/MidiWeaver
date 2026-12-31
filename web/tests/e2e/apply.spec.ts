@@ -5,9 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Page, expect, test } from "@playwright/test";
 import { PROGRAM } from "../../playwright.config";
-import type { Config, Input, Kind } from "../../src/lib/config";
+import type { Config, FlowFile, Input, Kind, PatchFile } from "../../src/lib/config";
 import { makeEndless, reverse } from "../../src/lib/control";
 import { type Doc, add, kindOf, readAs, readings, tidy } from "../../src/lib/doc";
+import { linesOf, offers } from "../../src/lib/patch";
+import { type Way, addInput, bind, liveParam, settle, waysOf } from "../../src/lib/patch-edit";
+import { hasRhythm, placesOf, read, settingsOf } from "../../src/lib/settings";
 import { CALCULATIONS, STEPS, fresh, retyped, split, takes } from "../../src/lib/nodes";
 import { adcBus, expander } from "../../src/lib/wiring";
 import demo from "../demo.json" with { type: "json" };
@@ -97,6 +100,99 @@ test("the server accepts all that the page makes", async ({ page }) => {
   expect(Object.keys(kinds).length).toBeGreaterThan(80);
   // The page and the server agree on what each one gives.
   expect(config.inputs).toMatchObject(kinds);
+});
+
+/** All the patches with one line that the page can make in two nodes at most,
+ * then each setting of theirs in the hands of something else. */
+function madePatches(): PatchFile[] {
+  const kinds: (Kind | null)[] = ["midi", "unipolar", "bipolar", "on_off", "selector", null];
+  const made: PatchFile[] = [];
+  const grow = (file: PatchFile, depth: number) => {
+    const [line] = linesOf(file);
+    if (!line) return;
+    if (line.state === "whole") {
+      const whole = structuredClone(file);
+      settle(whole);
+      made.push(whole);
+    }
+    const place = line.flow.through?.length ?? 0;
+    if (!depth) return;
+    for (const { node } of offers(file, line.flow, place, true)) {
+      const next = structuredClone(file);
+      next.flows?.[0]?.through?.push(structuredClone(node));
+      grow(next, depth - 1);
+    }
+  };
+  for (const kind of kinds) {
+    // The other input is for the calculations.
+    for (const other of ["unipolar", "bipolar"] as const) {
+      const file: PatchFile = { inputs: { other }, outputs: { out: "midi" } };
+      const from = kind && addInput(file, kind, false);
+      const flow: FlowFile = { ...(from ? { from } : {}), through: [], to: "out" };
+      grow({ ...file, flows: [flow] }, 2);
+      // Then the same through a signal.
+      if (other === "bipolar") continue;
+      for (const to of ["unipolar", "bipolar", "on_off", "selector"] as const) {
+        const reads = { selector: "to_program" }[to as string] ?? "to_pitchbend";
+        const signals = { signal: to === "selector" ? { type: to, positions: 8 } : to };
+        const second = { from: "signal", through: [{ node: reads, channel: 1 }], to: "out" };
+        grow({ ...file, signals, flows: [{ ...flow, to: "signal" }, second] }, 1);
+      }
+    }
+  }
+  const seen = new Set<string>();
+  for (const file of [...made]) {
+    for (const [place, node] of (file.flows?.[0]?.through ?? []).entries()) {
+      const rhythms = node.node === "arpeggiator" && !hasRhythm(node) ? [{ hits: 3, steps: 8 }] : [];
+      const banks = node.node === "to_program" ? [{ bank: [1, 2] }] : [];
+      for (const more of [{}, ...rhythms, ...banks]) {
+        for (const setting of placesOf({ ...node, ...more })) {
+          const now = { ...node, ...more };
+          // Those that the page shows.
+          const isShown = settingsOf(now).some(({ key }) => key === setting.key);
+          if (!isShown && node.in === undefined) continue;
+          if (read(now, setting) === undefined) continue;
+          for (const way of waysOf(setting) as Way[]) {
+            const key = JSON.stringify([node.node, more, setting, way]);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const next = structuredClone(file);
+            const bound = next.flows?.[0]?.through?.[place];
+            if (!bound) continue;
+            Object.assign(bound, more);
+            expect(liveParam(setting, read(bound, setting)).default).toBeDefined();
+            bind(next, bound, setting, way, false);
+            settle(next);
+            made.push(next);
+          }
+        }
+      }
+    }
+  }
+  return made;
+}
+
+test("the server accepts all the patches that the page makes", async ({ page }) => {
+  await enter(page);
+  const made = madePatches();
+  expect(made.length).toBeGreaterThan(300);
+  const wrong: string[] = [];
+  for (let first = 0; first < made.length; first += 100) {
+    const some = made.slice(first, first + 100);
+    const name = (at: number) => `patches/made-${first + at}.toml`;
+    const files = Object.fromEntries(some.map((file, at) => [name(at), file]));
+    const { config } = await page.evaluate(
+      async (body) => (await fetch("/api/check", { method: "POST", body })).json(),
+      JSON.stringify({ from: {}, files }),
+    );
+    const problems: { file: string; reason: string }[] = config.errors ?? config.warnings;
+    for (const { file, reason } of problems) {
+      const at = some.findIndex((_, at) => file.endsWith(name(at)));
+      // An input for the calculations that do not come is not a mistake.
+      if (at >= 0 && !/`other`/.test(reason)) wrong.push(`${reason} ${JSON.stringify(some[at])}`);
+    }
+  }
+  expect(wrong).toEqual([]);
 });
 
 test("a draft is written, with the real server", async ({ page }) => {

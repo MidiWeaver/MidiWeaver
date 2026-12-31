@@ -1,8 +1,13 @@
 <script lang="ts">
+  import type { Doc } from "../lib/doc";
   import type { Draft } from "../lib/draft.svelte";
   import { preferences } from "../lib/prefs.svelte";
 
-  const { draft }: { draft: Draft } = $props();
+  interface Props {
+    draft: Draft;
+    file?: keyof Doc;
+  }
+  const { draft, file = "hardware.toml" }: Props = $props();
   const w = $derived(preferences.words.devices);
   let open = $state(false);
   let text = $state("");
@@ -11,7 +16,7 @@
     void draft.doc;
     if (!open) return;
     let isLast = true;
-    void draft.written("hardware.toml").then((written) => {
+    void draft.written(file).then((written) => {
       if (isLast) text = written;
     });
     return () => (isLast = false);
@@ -23,7 +28,7 @@
     {open ? w.hideFile : w.showFile}
   </button>
   {#if open}
-    <p class="small">hardware.toml</p>
+    <p class="small">{file}</p>
     <pre>{text}</pre>
   {/if}
 </div>

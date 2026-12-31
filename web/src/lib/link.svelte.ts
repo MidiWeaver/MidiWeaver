@@ -1,5 +1,15 @@
 /** What the page receives from `midiweaver web`, and asks of it. */
-import type { Config, Engine, Heard, Live, Load, Ports, Problem } from "./config";
+import type {
+  Config,
+  Engine,
+  Heard,
+  Live,
+  Load,
+  PatchFile,
+  Ports,
+  Problem,
+  Trial,
+} from "./config";
 
 /** How long a value stays shown after a move, and a plug after a message. */
 const MOVED = 2000;
@@ -13,6 +23,7 @@ type News = {
   load?: Load;
   ports?: Ports;
   heard?: Heard[];
+  trial?: Trial;
   failed?: string;
 };
 
@@ -51,6 +62,8 @@ export class Link {
   live = $state.raw<Live | null>(null);
   load = $state.raw<Load | null>(null);
   ports = $state.raw<Ports | null>(null);
+  /** Of the patch that this page tries. */
+  trial = $state.raw<Trial | null>(null);
   /** Why the last request was refused. */
   failed = $state("");
   /** The controls that move, and the devices that send. */
@@ -58,6 +71,7 @@ export class Link {
   heard = new Recent(HEARD);
   /** Who wants to hear what comes from the devices. */
   #listeners = new Set<Listener>();
+  #tried = 0;
   #socket: WebSocket | null = null;
   #again: ReturnType<typeof setTimeout> | undefined;
 
@@ -89,6 +103,23 @@ export class Link {
 
   panic() {
     this.#ask({ call: "panic" });
+  }
+
+  /** Tries a patch alone, or nothing any more. Returns what the answers have. */
+  try(patch: PatchFile | null, tempo = ""): number {
+    this.trial = null;
+    this.#send({ call: "try", patch, tempo, id: ++this.#tried });
+    return this.#tried;
+  }
+
+  /** Without `velocity`, releases the key. */
+  play(input: string, note: number, velocity?: number) {
+    this.#send({ call: "play", input, note, velocity });
+  }
+
+  /** Moves an input or a parameter (`$name`) of the trial. */
+  turn(name: string, value: number) {
+    this.#send({ call: "turn", name, value });
   }
 
   /** Gives everything that comes from the devices, and with `pins` the free pins
@@ -174,6 +205,7 @@ export class Link {
     for (const heard of news.heard ?? []) {
       for (const { hear } of [...this.#listeners]) hear(heard);
     }
+    if (news.trial?.id === this.#tried) this.trial = news.trial;
     if (news.failed) this.failed = news.failed;
     if (news.live !== undefined) {
       const [last, now] = [this.live, news.live];

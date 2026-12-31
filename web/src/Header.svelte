@@ -5,7 +5,7 @@
   import type { Desk } from "./lib/desk.svelte";
   import { preferences } from "./lib/prefs.svelte";
 
-  const { desk, page }: { desk: Desk; page: "setup" | "devices" } = $props();
+  const { desk, page }: { desk: Desk; page: "setup" | "patches" | "devices" } = $props();
   const { link } = $derived(desk);
   const w = $derived(preferences.words);
 </script>
@@ -15,6 +15,7 @@
   {#if link.known}
     <nav aria-label={w.sections}>
       <a href="#setup" aria-current={page === "setup" ? "page" : undefined}>{w.setup}</a>
+      <a href="#patches" aria-current={page === "patches" ? "page" : undefined}>{w.patches}</a>
       <a href="#devices" aria-current={page === "devices" ? "page" : undefined}>
         {w.devices.title}
         {#if desk.away}
@@ -41,7 +42,7 @@
   >
     <Icon name={preferences.look === "dark" ? "sun" : "moon"} />
   </button>
-  {#if link.known && (page === "devices" || desk.draft.changed.length)}
+  {#if link.known && (page !== "setup" || desk.draft.changed.length)}
     <div class="draft"><DraftBar {desk} /></div>
   {/if}
   {#if link.known}
