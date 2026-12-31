@@ -1140,6 +1140,74 @@ fn names_of_flows() {
 }
 
 #[test]
+fn names_of_positions() {
+    let setup = "[[routes]]\nuse = \"test\"\ninputs = { in = \"keys\" }\nto = \"synth\"\n";
+    let check = |name: &str, input: &str, param: &str| {
+        let patch = format!(
+            "[inputs]\nin = \"midi\"\n\
+             sound = {{ type = \"selector\", positions = 2, optional = true{input} }}\n\
+             [outputs]\nout = \"midi\"\n\
+             [params]\nstep = {{ type = \"selector\", options = [0, 7, 12], default = 1{param} }}\n\
+             [[flows]]\nfrom = \"in\"\nthrough = [{{ node = \"transpose\", semitones = \"$step\" }}]\nto = \"out\"\n\
+             [[flows]]\nfrom = \"sound\"\nthrough = [{{ node = \"to_program\", channel = 1 }}]\nto = \"out\"\n"
+        );
+        let found = errors(&format!("names_{name}"), HARDWARE, setup, &patch);
+        found.join("\n").replace("patches/test.toml:", "")
+    };
+    let (sounds, steps) = (
+        ", names = [\"piano\", \"orgue à tuyaux\"]",
+        ", names = [\"0\", \"quinte\", \"octave\"]",
+    );
+    assert_eq!(check("valid", sounds, steps), "");
+    assert_eq!(
+        check("few", ", names = [\"piano\"]", ""),
+        "3: input `sound`: `names` must have as many elements as `positions` says, 2, not 1"
+    );
+    assert_eq!(
+        check("many", "", ", names = [\"a\", \"b\", \"c\", \"d\"]"),
+        "7: parameter `step`: `names` must have as many elements as `options`, 3, not 4"
+    );
+    assert_eq!(
+        check("list", ", names = \"piano\"", ""),
+        "3: input `sound`: `names` must be a list of texts"
+    );
+    assert_eq!(
+        check("text", "", ", names = [\"a\", \"\", \"c\"]"),
+        "7: parameter `step`: each of the `names` must be a text of one line"
+    );
+}
+
+#[test]
+fn only_selectors_have_names() {
+    for (name, section, line) in [
+        (
+            "input",
+            "[inputs]\nin = { type = \"midi\", names = [\"a\"] }\n",
+            "input `in`",
+        ),
+        (
+            "signal",
+            "[inputs]\nin = \"midi\"\n[signals]\nplace = { type = \"selector\", positions = 2, names = [\"a\", \"b\"] }\n",
+            "signal `place`",
+        ),
+        (
+            "param",
+            "[inputs]\nin = \"midi\"\n[params]\nstep = { type = \"semitones\", names = [\"a\"] }\n",
+            "parameter `step`",
+        ),
+    ] {
+        let patch =
+            format!("{section}[outputs]\nout = \"midi\"\n[[flows]]\nfrom = \"in\"\nto = \"out\"\n");
+        let setup = ROUTE.replace("from", "use = \"test\"\nfrom");
+        let found = errors(&format!("no_names_{name}"), HARDWARE, &setup, &patch).join("\n");
+        assert!(
+            found.ends_with(&format!("{line}: unknown key `names`")),
+            "{found}"
+        );
+    }
+}
+
+#[test]
 fn usb_keys() {
     let keys =
         "device = \"KeyStep\"\nusb_id = \"1C75:0288\"\nusb_serial = \"A 1\"\nusb_path = \"1-1.3\"";
