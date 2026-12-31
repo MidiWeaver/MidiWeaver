@@ -1,0 +1,95 @@
+/** What someone is doing in the page of the devices. */
+import type { Config, Heard, Input, Port } from "./config";
+import { type Doc, type Side, brokenUses, hasBrokenStep, isDevice } from "./doc";
+import { Draft } from "./draft.svelte";
+import type { Link } from "./link.svelte";
+import { fresh, isFrom, stateOf } from "./ports";
+
+export type Chosen = { side: Side; name: string } | "pi";
+export type Adding = { what: "wired" } | { what: "usb"; port: Port | null };
+
+export class Desk {
+  link: Link;
+  draft: Draft;
+  #chosen = $state.raw<Chosen | null>(null);
+  adding = $state.raw<Adding | null>(null);
+
+  hardware = $derived.by(() => this.draft.doc["hardware.toml"]);
+  locked = $derived.by(() => this.hardware.locked ?? false);
+  devices = $derived.by(() => {
+    const inputs = Object.entries(this.hardware.inputs ?? {}).filter(([, input]) => isDevice(input));
+    const outputs = Object.entries(this.hardware.outputs ?? {});
+    const all = [
+      ...inputs.map(([name, device]) => ({ side: "inputs" as const, name, device })),
+      ...outputs.map(([name, device]) => ({ side: "outputs" as const, name, device })),
+    ];
+    return all.map((each) => ({
+      ...each,
+      state: stateOf(this.link.ports, each.device, each.side === "outputs"),
+    }));
+  });
+  /** How many devices are not there. */
+  away = $derived.by(() => this.devices.filter(({ state }) => state === "away").length);
+  fresh = $derived.by(() => fresh(this.link.ports, this.hardware));
+
+  /** The links that no longer fit, by control. */
+  broken = $derived.by(() => {
+    const { config } = this.link;
+    const count: Record<string, number> = {};
+    for (const name of Object.keys(this.hardware.inputs ?? {})) {
+      const uses = config ? brokenUses(this.draft.doc, name, config).length : 0;
+      if (uses) count[name] = uses;
+    }
+    return count;
+  });
+  brokenLinks = $derived.by(() => Object.values(this.broken).reduce((sum, count) => sum + count, 0));
+  brokenStep = $derived.by(() => Object.values(this.hardware.inputs ?? {}).some(hasBrokenStep));
+
+  constructor(link: Link) {
+    this.link = link;
+    this.draft = new Draft(link);
+  }
+
+  /** `null` once it is no longer in the draft. */
+  get chosen(): Chosen | null {
+    const chosen = this.#chosen;
+    if (chosen === null || chosen === "pi") return chosen;
+    return Object.hasOwn(this.hardware[chosen.side] ?? {}, chosen.name) ? chosen : null;
+  }
+
+  isChosen(side: Side, name: string): boolean {
+    const { chosen } = this;
+    return !this.adding && typeof chosen === "object" && chosen?.side === side && chosen.name === name;
+  }
+
+  choose(chosen: Chosen | null) {
+    this.adding = null;
+    this.#chosen = chosen;
+  }
+
+  add(adding: Adding) {
+    this.#chosen = null;
+    this.adding = adding;
+  }
+
+  /** Changes something with what the server has said of the patches. */
+  change(make: (doc: Doc, config: Config) => void) {
+    const { config } = this.link;
+    if (config) this.draft.change((doc) => make(doc, config));
+  }
+
+  /** Changes the chosen device or control alone. */
+  edit(side: Side, name: string, make: (item: Input) => void) {
+    this.change((doc) => {
+      const item = doc["hardware.toml"][side]?.[name];
+      if (item) make(item);
+    });
+  }
+
+  isFrom(heard: Heard, device: string): boolean {
+    const applied = this.link.config?.files["hardware.toml"];
+    return (
+      applied !== undefined && isFrom(heard, device, this.draft.doc, applied, this.link.ports)
+    );
+  }
+}

@@ -5,6 +5,7 @@
   color-scheme: light;
   --page: #e3e3df;
   --card: #ffffff;
+  --side: #f6f6f3;
   --bar: #1d1d1b;
   --on-bar: #ffffff;
   --bar-2: #d2d2cc;
@@ -34,6 +35,7 @@
   color-scheme: dark;
   --page: #1c1c1a;
   --card: #333331;
+  --side: #232320;
   --bar: #0d0d0c;
   --on-bar: #f1f1ec;
   --bar-2: #b9b9b1;
@@ -67,7 +69,8 @@ body {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
 }
@@ -102,6 +105,120 @@ code {
   border: 1px solid var(--ink);
   border-radius: 6px;
   background: var(--card);
+}
+
+.main {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+}
+
+.danger {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--bad);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--bad);
+}
+
+/* A button in the middle of a text. */
+.quiet {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.field {
+  display: block;
+  font-weight: 500;
+}
+
+.field :is(input, select),
+.entry {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+}
+
+.field :is(input, select) {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.entry {
+  width: 84px;
+  padding: 0 8px;
+  font-weight: 600;
+}
+
+/* A setting, with its explanation under it. */
+.setting {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  line-height: 1.25;
+}
+
+.setting input[type="checkbox"] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.setting > :is(.entry, .plain) {
+  flex: none;
+  margin-left: auto;
+}
+
+.small {
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--ink-2);
+}
+
+.setting .small {
+  display: block;
+}
+
+/* One choice among a few. */
+.segments {
+  display: flex;
+  gap: 6px;
+}
+
+.segments button {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  background: var(--card);
+  font-weight: 500;
+}
+
+.segments button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
 }
 
 /* For those who listen to the page. */

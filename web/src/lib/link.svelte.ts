@@ -1,5 +1,5 @@
 /** What the page receives from `midiweaver web`, and asks of it. */
-import type { Config, Engine, Live, Load, Problem } from "./config";
+import type { Config, Engine, Heard, Live, Load, Ports, Problem } from "./config";
 
 /** How long a value stays shown after a move, and a plug after a message. */
 const MOVED = 2000;
@@ -11,6 +11,8 @@ type News = {
   engine?: Engine;
   live?: Live | null;
   load?: Load;
+  ports?: Ports;
+  heard?: Heard[];
   failed?: string;
 };
 
@@ -34,6 +36,11 @@ class Recent {
   }
 }
 
+interface Listener {
+  pins: boolean;
+  hear: (heard: Heard) => void;
+}
+
 export class Link {
   /** Whether this browser has given the code. `null` until it is known. */
   known = $state<boolean | null>(null);
@@ -43,11 +50,14 @@ export class Link {
   engine = $state.raw<Engine | null>(null);
   live = $state.raw<Live | null>(null);
   load = $state.raw<Load | null>(null);
+  ports = $state.raw<Ports | null>(null);
   /** Why the last request was refused. */
   failed = $state("");
   /** The controls that move, and the devices that send. */
   moved = new Recent(MOVED);
   heard = new Recent(HEARD);
+  /** Who wants to hear what comes from the devices. */
+  #listeners = new Set<Listener>();
   #socket: WebSocket | null = null;
   #again: ReturnType<typeof setTimeout> | undefined;
 
@@ -81,8 +91,29 @@ export class Link {
     this.#ask({ call: "panic" });
   }
 
+  /** Gives everything that comes from the devices, and with `pins` the free pins
+   * of the Pi whose contact closes. Returns what ends it. */
+  listen(hear: (heard: Heard) => void, pins = false): () => void {
+    const listener = { hear, pins };
+    this.#listeners.add(listener);
+    this.#listen();
+    return () => {
+      this.#listeners.delete(listener);
+      this.#listen();
+    };
+  }
+
+  #listen() {
+    const all = [...this.#listeners];
+    this.#send({ call: "listen", controls: all.length > 0, pins: all.some(({ pins }) => pins) });
+  }
+
   #ask(request: object) {
     this.failed = "";
+    this.#send(request);
+  }
+
+  #send(request: object) {
     if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(request));
   }
 
@@ -117,8 +148,9 @@ export class Link {
     this.#socket = socket;
     socket.onopen = () => {
       this.online = true;
+      if (this.#listeners.size) this.#listen();
     };
-    socket.onmessage = ({ data }) => this.#receive(JSON.parse(data));
+    socket.onmessage = ({ data }) => this.receive(JSON.parse(data));
     socket.onclose = () => {
       if (this.#socket === socket) this.#retry();
     };
@@ -130,7 +162,7 @@ export class Link {
     this.#again = setTimeout(() => void this.#open(), AGAIN);
   }
 
-  #receive(news: News) {
+  receive(news: News) {
     if (news.config) {
       // Nothing of a wrong configuration is shown: it would be the last one.
       this.errors = "errors" in news.config ? news.config.errors : [];
@@ -138,6 +170,10 @@ export class Link {
     }
     if (news.engine) this.engine = news.engine;
     if (news.load) this.load = news.load;
+    if (news.ports) this.ports = news.ports;
+    for (const heard of news.heard ?? []) {
+      for (const { hear } of [...this.#listeners]) hear(heard);
+    }
     if (news.failed) this.failed = news.failed;
     if (news.live !== undefined) {
       const [last, now] = [this.live, news.live];
