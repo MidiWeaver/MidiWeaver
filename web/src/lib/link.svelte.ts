@@ -1,0 +1,155 @@
+/** What the page receives from `midiweaver web`, and asks of it. */
+import type { Config, Engine, Live, Load, Problem } from "./config";
+
+/** How long a value stays shown after a move, and a plug after a message. */
+const MOVED = 2000;
+const HEARD = 250;
+const AGAIN = 2000;
+
+type News = {
+  config?: Config | { errors: Problem[] };
+  engine?: Engine;
+  live?: Live | null;
+  load?: Load;
+  failed?: string;
+};
+
+/** Names that are forgotten after a while. */
+class Recent {
+  names = $state<Record<string, true>>({});
+  #timers = new Map<string, ReturnType<typeof setTimeout>>();
+  #time: number;
+
+  constructor(time: number) {
+    this.#time = time;
+  }
+
+  add(name: string) {
+    clearTimeout(this.#timers.get(name));
+    if (!this.names[name]) this.names[name] = true;
+    this.#timers.set(
+      name,
+      setTimeout(() => delete this.names[name], this.#time),
+    );
+  }
+}
+
+export class Link {
+  /** Whether this browser has given the code. `null` until it is known. */
+  known = $state<boolean | null>(null);
+  online = $state(false);
+  config = $state.raw<Config | null>(null);
+  errors = $state.raw<Problem[]>([]);
+  engine = $state.raw<Engine | null>(null);
+  live = $state.raw<Live | null>(null);
+  load = $state.raw<Load | null>(null);
+  /** Why the last request was refused. */
+  failed = $state("");
+  /** The controls that move, and the devices that send. */
+  moved = new Recent(MOVED);
+  heard = new Recent(HEARD);
+  #socket: WebSocket | null = null;
+  #again: ReturnType<typeof setTimeout> | undefined;
+
+  /** Goes on until the page is closed. While nobody sees it, the Pi rests. */
+  start() {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) this.#stop();
+      else void this.#open();
+    });
+    void this.#open();
+  }
+
+  /** Gives the code. Returns whether it is right, or `null` without an answer. */
+  async enter(code: string): Promise<boolean | null> {
+    try {
+      const { status } = await fetch("/api/session", { method: "POST", body: code });
+      if (status === 401) return false;
+      if (status !== 204) return null;
+    } catch {
+      return null;
+    }
+    void this.#open();
+    return true;
+  }
+
+  changeScene(name: string) {
+    this.#ask({ call: "scene", name });
+  }
+
+  panic() {
+    this.#ask({ call: "panic" });
+  }
+
+  #ask(request: object) {
+    this.failed = "";
+    if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(request));
+  }
+
+  #stop() {
+    clearTimeout(this.#again);
+    const socket = this.#socket;
+    this.#socket = null;
+    socket?.close();
+    this.live = null;
+  }
+
+  async #open() {
+    this.#stop();
+    let status = 0;
+    try {
+      ({ status } = await fetch("/api/session"));
+    } catch {
+      // Not there.
+    }
+    if (document.hidden) return;
+    if (status === 401) {
+      this.known = false;
+      this.online = true;
+      return;
+    }
+    if (status !== 204) {
+      this.#retry();
+      return;
+    }
+    this.known = true;
+    const socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/live`);
+    this.#socket = socket;
+    socket.onopen = () => {
+      this.online = true;
+    };
+    socket.onmessage = ({ data }) => this.#receive(JSON.parse(data));
+    socket.onclose = () => {
+      if (this.#socket === socket) this.#retry();
+    };
+  }
+
+  #retry() {
+    this.#stop();
+    this.online = false;
+    this.#again = setTimeout(() => void this.#open(), AGAIN);
+  }
+
+  #receive(news: News) {
+    if (news.config) {
+      // Nothing of a wrong configuration is shown: it would be the last one.
+      this.errors = "errors" in news.config ? news.config.errors : [];
+      this.config = "errors" in news.config ? null : news.config;
+    }
+    if (news.engine) this.engine = news.engine;
+    if (news.load) this.load = news.load;
+    if (news.failed) this.failed = news.failed;
+    if (news.live !== undefined) {
+      const [last, now] = [this.live, news.live];
+      if (last && now) {
+        for (const [name, value] of Object.entries(now.values)) {
+          if (value !== last.values[name]) this.moved.add(name);
+        }
+        for (const [name, count] of Object.entries(now.messages)) {
+          if (count !== last.messages[name]) this.heard.add(name);
+        }
+      }
+      this.live = now;
+    }
+  }
+}
