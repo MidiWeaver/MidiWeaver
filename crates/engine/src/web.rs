@@ -1,8 +1,9 @@
 //! `midiweaver web`: a page that shows a configuration and what the engine does
 //! with it, for the browsers of the local network. It is another process than
-//! the engine: if it fails, the music goes on.
+//! the engine: if it fails, the music goes on. It can also change the files.
 
 mod access;
+mod draft;
 mod http;
 mod load;
 mod watch;
@@ -38,6 +39,10 @@ const PATIENCE: Duration = Duration::from_secs(5);
 const PAUSE: Duration = Duration::from_secs(1);
 /// How often a page that is open must show that it is still there.
 const PING: Duration = Duration::from_secs(15);
+/// The longest body of a request, in bytes: a code, or a draft from someone who
+/// has given it.
+const CODE: usize = 256;
+const DRAFT: usize = 1024 * 1024;
 const COOKIE: &str = "midiweaver";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -180,7 +185,14 @@ impl Server {
         stream.set_read_timeout(Some(PATIENCE))?;
         stream.set_write_timeout(Some(PATIENCE))?;
         stream.set_nodelay(true)?;
-        let request = match Request::read(&mut stream) {
+        let request = match Request::read(&mut stream, |request| {
+            let has_draft = matches!(&*request.path, "/api/check" | "/api/apply");
+            if has_draft && self.is_known(request) {
+                DRAFT
+            } else {
+                CODE
+            }
+        }) {
             Ok(request) => request,
             Err(Failure::Gone) => return Ok(()),
             Err(Failure::Wrong(status)) => return respond(&mut stream, status, "", b""),
@@ -192,6 +204,13 @@ impl Server {
             }
             ("POST", "/api/session") => self.open(&request, &mut stream),
             ("GET", "/api/live") => self.follow(&request, stream),
+            ("POST", "/api/check") => self.answer(&request, &mut stream, |content| {
+                draft::check(&self.dir, content)
+            }),
+            ("POST", "/api/apply") => self.answer(&request, &mut stream, |content| {
+                let reload = || Ok(control::reload_folder(&self.dir)?.is_some());
+                draft::apply(&self.dir, content, reload)
+            }),
             ("GET", path) => self.send_file(path, &mut stream),
             _ => respond(&mut stream, 405, "", b""),
         }
@@ -245,6 +264,29 @@ impl Server {
             access.key()
         );
         respond(stream, 204, &cookie, b"")
+    }
+
+    /// Answers a request in JSON of someone who has given the code.
+    fn answer(
+        &self,
+        request: &Request,
+        stream: &mut TcpStream,
+        answer: impl FnOnce(Value) -> Result<Value, String>,
+    ) -> io::Result<()> {
+        if !request.is_from_here() {
+            return respond(stream, 403, "", b"");
+        }
+        if !self.is_known(request) {
+            return respond(stream, 401, "", b"");
+        }
+        let content = serde_json::from_slice(&request.body);
+        let content = content.map_err(|_| "this is not JSON".to_owned());
+        let (status, answer) = match content.and_then(answer) {
+            Ok(answer) => (200, answer),
+            Err(problem) => (400, json!({ "failed": problem })),
+        };
+        let headers = "Content-Type: application/json\r\nCache-Control: no-store\r\n";
+        respond(stream, status, headers, answer.to_string().as_bytes())
     }
 
     /// Keeps a page up to date until it is closed.
@@ -322,7 +364,7 @@ impl Server {
         }
     }
 
-    /// What a page asks of the engine: nothing that changes a file.
+    /// What a page asks of the engine.
     fn call(&self, text: &str) -> Result<(), String> {
         let request: Value = serde_json::from_str(text).map_err(|_| "this is not JSON")?;
         let request = match request["call"].as_str() {

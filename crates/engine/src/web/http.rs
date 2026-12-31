@@ -5,8 +5,6 @@ use std::time::{Duration, Instant};
 
 /// The longest request without its body, in bytes.
 const HEAD: usize = 8 * 1024;
-/// The longest body: a code.
-const BODY: usize = 256;
 /// How long a browser may take to send its request.
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -42,12 +40,16 @@ impl From<io::Error> for Failure {
 }
 
 impl Request {
-    /// Reading from `stream` must not wait for ever.
-    pub fn read(stream: &mut impl Read) -> Result<Self, Failure> {
+    /// Reading from `stream` must not wait for ever. `longest` gives the length
+    /// that its body may have, in bytes, before it is read.
+    pub fn read(
+        stream: &mut impl Read,
+        longest: impl FnOnce(&Self) -> usize,
+    ) -> Result<Self, Failure> {
         let start = Instant::now();
         let mut bytes = Vec::new();
         let mut more = |bytes: &mut Vec<u8>| {
-            let mut buffer = [0; 1024];
+            let mut buffer = [0; 4096];
             let count = stream.read(&mut buffer)?;
             if count == 0 || start.elapsed() > PATIENCE {
                 return Err(Failure::Gone);
@@ -71,7 +73,7 @@ impl Request {
             }
             None => 0,
         };
-        if wanted > BODY {
+        if wanted > longest(&request) {
             return Err(Failure::Wrong(413));
         }
         while bytes.len() < length + wanted {
@@ -176,7 +178,7 @@ mod tests {
     }
 
     fn read(text: &str) -> Result<Request, Failure> {
-        Request::read(&mut Slow(text.as_bytes()))
+        Request::read(&mut Slow(text.as_bytes()), |_| 256)
     }
 
     #[test]

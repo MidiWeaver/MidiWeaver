@@ -2,7 +2,6 @@
 //! worked out from them.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 
 use serde::Serialize;
@@ -78,11 +77,15 @@ pub struct Route {
 /// # Errors
 /// Like [`super::load`].
 pub fn overview(dir: &Path) -> Result<Overview, Vec<ConfigError>> {
-    let changes = Changes::new();
-    let files = Files {
-        dir,
-        changes: &changes,
-    };
+    overview_changed(dir, &Changes::new())
+}
+
+/// The same, as the configuration would be after these changes.
+///
+/// # Errors
+/// Like [`super::load`].
+pub fn overview_changed(dir: &Path, changes: &Changes) -> Result<Overview, Vec<ConfigError>> {
+    let files = Files { dir, changes };
     let (config, patches) = load_all(files);
     let config = config?;
     let mut drafts = BTreeMap::new();
@@ -95,7 +98,9 @@ pub fn overview(dir: &Path) -> Result<Overview, Vec<ConfigError>> {
         .chain(own.map(|name| format!("patches/{name}.toml")))
     {
         let path = files.path(&file);
-        let text = fs::read_to_string(&path).map_err(|error| vec![unreadable(&path, &error)])?;
+        let text = files
+            .read(&file)
+            .map_err(|error| vec![unreadable(&path, &error)])?;
         let draft = Draft::read(&text).map_err(|reason| {
             vec![ConfigError {
                 file: path,

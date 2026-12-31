@@ -42,6 +42,26 @@ struct Old {
     is_removed: bool,
 }
 
+/// A file that the engine reads.
+pub fn is_configuration(file: &str) -> bool {
+    let patch = |file: &str| {
+        let name = file.strip_prefix("patches/")?.strip_suffix(".toml")?;
+        let allowed = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        (!name.is_empty() && name.chars().all(allowed)).then_some(())
+    };
+    matches!(file, "hardware.toml" | "setup.toml") || patch(file).is_some()
+}
+
+/// Nothing else is ever written.
+pub fn check_name(file: &str) -> Result<(), String> {
+    if is_configuration(file) {
+        return Ok(());
+    }
+    Err(format!(
+        "`{file}` cannot be written: only hardware.toml, setup.toml and patches/<name>.toml"
+    ))
+}
+
 /// Completes a change that a power cut has interrupted.
 pub fn recover(dir: &Path) -> Result<(), String> {
     if dir.join("history/pending").exists() {

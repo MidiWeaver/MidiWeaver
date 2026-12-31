@@ -208,6 +208,46 @@ fn a_page_follows_the_files() {
 }
 
 #[test]
+fn a_page_changes_the_files() {
+    let site = site("draft");
+    let key = site.enter();
+    let config = site.open(&key).wait("config", |_| true);
+    let from = json!({ "setup.toml": config["files"]["setup.toml"] });
+    let mut files = from.clone();
+    files["setup.toml"]["start"] = json!("chorus");
+    let request = json!({ "from": from, "files": files }).to_string();
+    let ask = |call: &str, headers: &str, body: &str| {
+        let (status, answer) = site.ask(&format!("POST /api/{call}"), headers, body);
+        let (_, body) = answer.split_once("\r\n\r\n").unwrap();
+        (status, serde_json::from_str(body).unwrap_or(Value::Null))
+    };
+    // Neither another site nor someone without the code.
+    let ours = format!("{key}{OURS}");
+    for call in ["check", "apply"] {
+        assert_eq!(ask(call, &key, &request).0, 403);
+        assert_eq!(ask(call, OURS, "{}").0, 401);
+        assert_eq!(ask(call, OURS, &" ".repeat(300)).0, 413);
+        assert_eq!(ask(call, &ours, "x").0, 400);
+    }
+    let start = || {
+        let text = fs::read_to_string(site.folder.join("config/setup.toml")).unwrap();
+        text.contains("start = \"chorus\"")
+    };
+    let (status, answer) = ask("check", &ours, &request);
+    assert_eq!((status, &answer["outdated"]), (200, &json!([])));
+    assert_eq!(answer["config"]["files"]["setup.toml"]["start"], "chorus");
+    assert!(!start());
+    let (status, answer) = ask("apply", &ours, &request);
+    assert_eq!((status, &answer["runs"]), (200, &json!(false)), "{answer}");
+    assert!(start());
+    // Someone else does the same from what it was.
+    files["setup.toml"]["start"] = json!("verse");
+    let late = json!({ "from": from, "files": files }).to_string();
+    let answer = ask("apply", &ours, &late).1;
+    assert_eq!(answer, json!({ "outdated": ["setup.toml"] }));
+}
+
+#[test]
 fn a_missing_page_is_explained() {
     let folder = std::env::temp_dir();
     let args = ["web", ".", "--port", "0", "--page", "/no/such/folder"];
