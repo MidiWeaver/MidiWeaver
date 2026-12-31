@@ -209,3 +209,19 @@ fn errors_are_those_of_the_check() {
     fs::write(dir.join("setup.toml"), "").unwrap();
     assert_eq!(overview(&dir).unwrap_err(), config::load(&dir).unwrap_err());
 }
+
+/// The tests of the page rely on this file: it is what they receive.
+/// `UPDATE=1` writes it again.
+#[test]
+fn the_page_is_tested_with_what_it_receives() {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/tests");
+    let overview = overview(&tests.join("demo")).unwrap();
+    // As text, since the page shows everything in the order of the files.
+    let shown = serde_json::to_string_pretty(&overview).unwrap() + "\n";
+    let file = tests.join("demo.json");
+    if std::env::var_os("UPDATE").is_some() {
+        fs::write(&file, &shown).unwrap();
+    }
+    let written = fs::read_to_string(file).unwrap();
+    assert!(written == shown, "run it again with UPDATE=1");
+}

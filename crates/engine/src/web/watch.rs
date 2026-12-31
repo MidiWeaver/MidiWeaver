@@ -8,7 +8,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use midiweaver_core::config::{self, ConfigError};
+use midiweaver_core::config::{self, Notice};
 use serde_json::{Value, json};
 use tungstenite::Utf8Bytes;
 
@@ -196,23 +196,14 @@ impl<'a> Follower<'a> {
         self.marks = Some(marks);
         let content = match config::overview(self.dir) {
             Ok(overview) => serde_json::to_string(&overview),
-            Err(errors) => serde_json::to_string(&json!({ "errors": self.explain(&errors) })),
+            Err(errors) => {
+                let errors = errors.iter().map(|error| Notice::new(self.dir, error));
+                serde_json::to_string(&json!({ "errors": errors.collect::<Vec<_>>() }))
+            }
         };
         if let Ok(content) = content {
             self.watch.tell(Topic::Config, "config", &content);
         }
-    }
-
-    fn explain(&self, errors: &[ConfigError]) -> Vec<Value> {
-        let errors = errors.iter().map(|error| {
-            let file = error.file.strip_prefix(self.dir).unwrap_or(&error.file);
-            json!({
-                "file": file.to_string_lossy(),
-                "line": error.line,
-                "reason": error.reason,
-            })
-        });
-        errors.collect()
     }
 
     fn read_state(&mut self) {

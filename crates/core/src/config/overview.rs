@@ -21,7 +21,28 @@ pub struct Overview {
     /// By name, with the system patches.
     pub patches: BTreeMap<String, Ports>,
     pub routes: Vec<Route>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Notice>,
+}
+
+/// An error or a warning, and where it is.
+#[derive(Debug, Serialize)]
+pub struct Notice {
+    /// In the folder of the configuration, such as `patches/bass.toml`.
+    pub file: String,
+    pub line: Option<usize>,
+    pub reason: String,
+}
+
+impl Notice {
+    #[must_use]
+    pub fn new(dir: &Path, error: &ConfigError) -> Self {
+        let file = error.file.strip_prefix(dir).unwrap_or(&error.file);
+        Self {
+            file: file.to_string_lossy().into_owned(),
+            line: error.line,
+            reason: error.reason.clone(),
+        }
+    }
 }
 
 /// What a route connects to a patch.
@@ -100,7 +121,11 @@ pub fn overview(dir: &Path) -> Result<Overview, Vec<ConfigError>> {
         inputs: kinds(&config),
         patches: patches.collect(),
         routes: routes.collect(),
-        warnings: config.warnings.iter().map(ToString::to_string).collect(),
+        warnings: config
+            .warnings
+            .iter()
+            .map(|warning| Notice::new(dir, warning))
+            .collect(),
     })
 }
 
@@ -143,7 +168,10 @@ fn kinds(config: &Config) -> BTreeMap<String, &'static str> {
 fn sentence(text: &str) -> Option<String> {
     let lines = text.lines().map_while(|line| line.strip_prefix('#'));
     let words: Vec<&str> = lines.flat_map(str::split_whitespace).collect();
-    let end = words.iter().position(|word| word.ends_with('.'));
+    // A `.` between spaces shows a rest.
+    let end = words
+        .iter()
+        .position(|word| word.len() > 1 && word.ends_with('.'));
     let words = &words[..end.map_or(words.len(), |end| end + 1)];
     let sentence = words.join(" ");
     let sentence = sentence.trim_end_matches('.');
@@ -159,6 +187,10 @@ mod tests {
         for (text, expected) in [
             ("# Two\n# lines. More.\nkey = 1", Some("Two lines")),
             ("# CC 7.5 is not a number\n", Some("CC 7.5 is not a number")),
+            (
+                "# x is a note, . a rest. More",
+                Some("x is a note, . a rest"),
+            ),
             ("\n# Not at the top.", None),
             ("#\nkey = 1", None),
             ("", None),

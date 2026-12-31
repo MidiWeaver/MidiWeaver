@@ -1,0 +1,636 @@
+{
+  "files": {
+    "hardware.toml": {
+      "inputs": {
+        "controller": {
+          "type": "midi",
+          "device": "nanoKONTROL",
+          "icon": "controller"
+        },
+        "filter_knob": {
+          "type": "cc",
+          "source": "controller",
+          "channel": 1,
+          "cc": 16,
+          "exclusive": true
+        },
+        "chord_knob": {
+          "type": "cc",
+          "source": "controller",
+          "channel": 1,
+          "cc": 17,
+          "as": "selector",
+          "exclusive": true
+        },
+        "kick_button": {
+          "type": "cc",
+          "source": "controller",
+          "channel": 1,
+          "cc": 34,
+          "as": "on_off",
+          "exclusive": true
+        },
+        "button_1": {
+          "type": "cc",
+          "source": "controller",
+          "channel": 1,
+          "cc": 35,
+          "as": "on_off",
+          "exclusive": true
+        },
+        "button_2": {
+          "type": "cc",
+          "source": "controller",
+          "channel": 1,
+          "cc": 36,
+          "as": "on_off",
+          "exclusive": true
+        },
+        "keyboard": {
+          "type": "midi",
+          "device": "KeyStep",
+          "icon": "keyboard"
+        },
+        "pedal": {
+          "type": "cc",
+          "source": "keyboard",
+          "channel": 1,
+          "cc": 11,
+          "icon": "pedal"
+        },
+        "volume": {
+          "type": "adc",
+          "chip": "mcp3008",
+          "bus": "spi0.0",
+          "channel": 0
+        },
+        "hold": {
+          "type": "switch",
+          "pin": "GPIO17",
+          "icon": "switch"
+        }
+      },
+      "outputs": {
+        "synth": {
+          "type": "midi_din",
+          "icon": "synth"
+        },
+        "drums": {
+          "type": "midi",
+          "device": "BeatStep",
+          "icon": "drums"
+        }
+      }
+    },
+    "patches/chord-bass.toml": {
+      "inputs": {
+        "keys": "midi",
+        "knob": "unipolar"
+      },
+      "outputs": {
+        "high": "midi",
+        "low": "midi"
+      },
+      "params": {
+        "chord": {
+          "type": "selector",
+          "options": [
+            [
+              0,
+              4,
+              7
+            ],
+            [
+              0,
+              3,
+              7
+            ],
+            [
+              0,
+              4,
+              7,
+              10
+            ]
+          ],
+          "default": 0,
+          "names": [
+            "major",
+            "minor",
+            "seventh"
+          ]
+        }
+      },
+      "flows": [
+        {
+          "from": "keys",
+          "through": [
+            {
+              "node": "filter",
+              "type": "note"
+            },
+            {
+              "node": "chord",
+              "intervals": "$chord"
+            },
+            {
+              "node": "set_channel",
+              "channel": 1
+            }
+          ],
+          "to": "high"
+        },
+        {
+          "from": "keys",
+          "through": [
+            {
+              "node": "filter",
+              "type": "note"
+            },
+            {
+              "node": "transpose",
+              "semitones": -12
+            },
+            {
+              "node": "set_channel",
+              "channel": 3
+            }
+          ],
+          "to": "low"
+        },
+        {
+          "from": "knob",
+          "through": [
+            {
+              "node": "to_cc",
+              "cc": 74,
+              "channel": 1
+            }
+          ],
+          "to": "high"
+        }
+      ]
+    },
+    "patches/moving-filter.toml": {
+      "inputs": {
+        "keys": "midi",
+        "cutoff": "unipolar"
+      },
+      "outputs": {
+        "out": "midi"
+      },
+      "signals": {
+        "sweep": "unipolar",
+        "wave": "unipolar"
+      },
+      "flows": [
+        {
+          "from": "keys",
+          "to": "out"
+        },
+        {
+          "from": "keys",
+          "through": [
+            {
+              "node": "envelope",
+              "decay": "300ms",
+              "sustain": 0
+            },
+            {
+              "node": "range",
+              "out": [
+                0,
+                0.4
+              ]
+            }
+          ],
+          "to": "sweep"
+        },
+        {
+          "through": [
+            {
+              "node": "lfo",
+              "period": "1s"
+            },
+            {
+              "node": "range",
+              "out": [
+                -0.1,
+                0.1
+              ]
+            }
+          ],
+          "to": "wave"
+        },
+        {
+          "from": "cutoff",
+          "through": [
+            {
+              "node": "sum",
+              "with": [
+                "sweep",
+                "wave"
+              ]
+            },
+            {
+              "node": "to_cc",
+              "cc": 74,
+              "channel": 1
+            }
+          ],
+          "to": "out"
+        }
+      ]
+    },
+    "setup.toml": {
+      "start": "verse",
+      "controls": {
+        "scene": {
+          "verse": "button_1",
+          "chorus": "button_2"
+        }
+      },
+      "selectors": {
+        "chord_choice": {
+          "hold": 0,
+          "kick_button": 2
+        }
+      },
+      "clock": {
+        "tempo": "100bpm",
+        "to": [
+          "drums"
+        ]
+      },
+      "send": [
+        {
+          "to": "synth",
+          "channel": 3,
+          "cc": {
+            "7": 0.8,
+            "64": false
+          }
+        }
+      ],
+      "routes": [
+        {
+          "from": "kick_button",
+          "use": "to_note",
+          "params": {
+            "note": 36,
+            "channel": 10
+          },
+          "to": "drums"
+        }
+      ],
+      "scenes": {
+        "verse": {
+          "send": [
+            {
+              "to": "synth",
+              "channel": 1,
+              "program": 12
+            }
+          ],
+          "routes": [
+            {
+              "use": "moving-filter",
+              "inputs": {
+                "keys": "keyboard",
+                "cutoff": "filter_knob"
+              },
+              "to": "synth"
+            },
+            {
+              "from": "pedal",
+              "use": "to_cc",
+              "params": {
+                "cc": 74,
+                "channel": 1
+              },
+              "to": "synth"
+            }
+          ]
+        },
+        "chorus": {
+          "send": [
+            {
+              "to": "synth",
+              "channel": 1,
+              "bank": [
+                63,
+                2
+              ],
+              "program": 48
+            }
+          ],
+          "routes": [
+            {
+              "use": "chord-bass",
+              "inputs": {
+                "keys": "keyboard",
+                "knob": "volume"
+              },
+              "params": {
+                "chord": "chord_knob"
+              },
+              "outputs": {
+                "high": "synth",
+                "low": "drums"
+              }
+            },
+            {
+              "from": "controller",
+              "to": "synth"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "inputs": {
+    "button_1": "on_off",
+    "button_2": "on_off",
+    "chord_choice": "selector",
+    "chord_knob": "selector",
+    "controller": "midi",
+    "filter_knob": "unipolar",
+    "hold": "on_off",
+    "keyboard": "midi",
+    "kick_button": "on_off",
+    "pedal": "unipolar",
+    "volume": "unipolar"
+  },
+  "patches": {
+    "chord-bass": {
+      "system": false,
+      "about": "Chords, and a bass one octave lower",
+      "inputs": {
+        "keys": {
+          "type": "midi",
+          "optional": false,
+          "positions": null
+        },
+        "knob": {
+          "type": "unipolar",
+          "optional": false,
+          "positions": null
+        }
+      },
+      "outputs": {
+        "high": {
+          "type": "midi",
+          "optional": false,
+          "positions": null
+        },
+        "low": {
+          "type": "midi",
+          "optional": false,
+          "positions": null
+        }
+      },
+      "params": {
+        "chord": "selector"
+      }
+    },
+    "moving-filter": {
+      "system": false,
+      "about": "Three movements for one filter: a knob, a jump at each key, and a slow wave",
+      "inputs": {
+        "cutoff": {
+          "type": "unipolar",
+          "optional": false,
+          "positions": null
+        },
+        "keys": {
+          "type": "midi",
+          "optional": false,
+          "positions": null
+        }
+      },
+      "outputs": {
+        "out": {
+          "type": "midi",
+          "optional": false,
+          "positions": null
+        }
+      },
+      "params": {}
+    },
+    "set_channel": {
+      "system": true,
+      "about": null,
+      "inputs": {
+        "in": {
+          "type": "midi",
+          "optional": false,
+          "positions": null
+        }
+      },
+      "outputs": {
+        "out": {
+          "type": "midi",
+          "optional": false,
+          "positions": null
+        }
+      },
+      "params": {
+        "channel": null
+      }
+    },
+    "thru": {
+      "system": true,
+      "about": null,
+      "inputs": {
+        "in": {
+          "type": "midi",
+          "optional": false,
+          "positions": null
+        }
+      },
+      "outputs": {
+        "out": {
+          "type": "midi",
+          "optional": false,
+          "positions": null
+        }
+      },
+      "params": {}
+    },
+    "to_cc": {
+      "system": true,
+      "about": null,
+      "inputs": {
+        "in": {
+          "type": "unipolar",
+          "optional": false,
+          "positions": null
+        }
+      },
+      "outputs": {
+        "out": {
+          "type": "midi",
+          "optional": false,
+          "positions": null
+        }
+      },
+      "params": {
+        "cc": null,
+        "channel": null
+      }
+    },
+    "to_note": {
+      "system": true,
+      "about": null,
+      "inputs": {
+        "in": {
+          "type": "on_off",
+          "optional": false,
+          "positions": null
+        }
+      },
+      "outputs": {
+        "out": {
+          "type": "midi",
+          "optional": false,
+          "positions": null
+        }
+      },
+      "params": {
+        "channel": null,
+        "note": null,
+        "velocity": "unipolar"
+      }
+    }
+  },
+  "routes": [
+    {
+      "scene": null,
+      "sends": [
+        {
+          "port": "out",
+          "channel": 10,
+          "type": "note",
+          "number": 36,
+          "reads": [
+            "channel",
+            "in",
+            "note",
+            "velocity"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "verse",
+      "sends": [
+        {
+          "port": "out",
+          "channel": null,
+          "type": "note",
+          "number": null,
+          "reads": [
+            "keys"
+          ]
+        },
+        {
+          "port": "out",
+          "channel": null,
+          "type": "other",
+          "number": null,
+          "reads": [
+            "keys"
+          ]
+        },
+        {
+          "port": "out",
+          "channel": 1,
+          "type": "cc",
+          "number": 74,
+          "reads": [
+            "cutoff",
+            "keys"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "verse",
+      "sends": [
+        {
+          "port": "out",
+          "channel": 1,
+          "type": "cc",
+          "number": 74,
+          "reads": [
+            "cc",
+            "channel",
+            "in"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "chorus",
+      "sends": [
+        {
+          "port": "high",
+          "channel": 1,
+          "type": "note",
+          "number": null,
+          "reads": [
+            "chord",
+            "keys"
+          ]
+        },
+        {
+          "port": "low",
+          "channel": 3,
+          "type": "note",
+          "number": null,
+          "reads": [
+            "keys"
+          ]
+        },
+        {
+          "port": "high",
+          "channel": 1,
+          "type": "cc",
+          "number": 74,
+          "reads": [
+            "knob"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "chorus",
+      "sends": [
+        {
+          "port": "out",
+          "channel": null,
+          "type": "note",
+          "number": null,
+          "reads": [
+            "in"
+          ]
+        },
+        {
+          "port": "out",
+          "channel": null,
+          "type": "other",
+          "number": null,
+          "reads": [
+            "in"
+          ]
+        }
+      ]
+    }
+  ],
+  "warnings": [
+    {
+      "file": "setup.toml",
+      "line": 7,
+      "reason": "selector `chord_choice` is never used"
+    }
+  ]
+}
