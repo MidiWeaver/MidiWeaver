@@ -248,6 +248,48 @@ fn a_page_changes_the_files() {
 }
 
 #[test]
+fn a_page_tries_a_patch() {
+    let site = site("trial");
+    let mut page = site.open(&site.enter());
+    let patch = |node: &str| {
+        json!({
+            "inputs": { "keys": "midi", "knob": "unipolar" },
+            "outputs": { "out": "midi" },
+            "flows": [
+                { "from": "keys", "through": [{ "node": node, "semitones": 12 }], "to": "out" },
+                { "from": "knob", "through": [{ "node": "to_cc", "cc": 7, "channel": 1 }], "to": "out" },
+            ],
+        })
+    };
+    let begin = |node: &str| json!({ "call": "try", "patch": patch(node), "tempo": "120bpm" });
+    page.call(&begin("transposed"));
+    let wrong = page.wait("trial", |_| true);
+    assert!(wrong["errors"][0].as_str().unwrap().contains("transposed"));
+    page.call(&begin("transpose"));
+    let rest = page.wait("trial", |_| true);
+    assert_eq!(rest["flows"], json!([[null, null], [null, null]]));
+    page.call(&json!({ "call": "turn", "name": "knob", "value": 1 }));
+    page.call(&json!({ "call": "play", "input": "keys", "note": 60, "velocity": 100 }));
+    let view = page.wait("trial", |trial| {
+        trial["flows"][0][1]["midi"]["notes"] == json!([72])
+    });
+    assert_eq!(view["outputs"]["out"]["notes"], json!([72]));
+    assert_eq!(view["flows"][1][0], json!({ "unipolar": 1.0 }));
+    let cc = json!([{ "type": "cc", "channel": 1, "number": 7, "value": 127 }]);
+    assert_eq!(view["outputs"]["out"]["last"], cc);
+    page.call(&json!({ "call": "play", "input": "keys", "note": 60 }));
+    page.wait("trial", |trial| {
+        trial["outputs"]["out"]["notes"] == json!([])
+    });
+    // Neither the page nor the server stops for what makes no sense.
+    for call in ["try", "play", "turn"] {
+        page.call(&json!({ "call": call, "patch": null }));
+    }
+    page.call(&json!({ "call": "other" }));
+    page.wait("failed", |reason| reason == "unknown call");
+}
+
+#[test]
 fn a_missing_page_is_explained() {
     let folder = std::env::temp_dir();
     let args = ["web", ".", "--port", "0", "--page", "/no/such/folder"];
