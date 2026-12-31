@@ -1,4 +1,4 @@
-//! `hardware.toml`: inputs, outputs and the panic switch.
+//! `hardware.toml`: inputs, outputs, and the switches of panic and of the stage.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -21,6 +21,8 @@ pub struct Hardware {
     pub outputs: BTreeMap<String, Output>,
     /// Name of the switch that triggers panic.
     pub panic: Option<String>,
+    /// Name of the switch that locks the web interface, on stage.
+    pub live: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -326,6 +328,7 @@ pub enum Bank {
 #[serde(deny_unknown_fields)]
 struct RawHardware {
     panic: Option<Spanned<String>>,
+    live: Option<Spanned<String>>,
     /// For the web interface: the engine only checks its type.
     #[serde(default, rename = "locked")]
     _locked: bool,
@@ -342,6 +345,7 @@ pub(super) struct Names {
     pub through: BTreeMap<String, Vec<Node>>,
     pub outputs: BTreeMap<String, Option<Output>>,
     panic: Option<String>,
+    live: Option<String>,
     /// The inputs with `pickup`, and the line of each.
     pub pickups: Vec<(String, usize)>,
 }
@@ -354,6 +358,7 @@ impl Names {
             through: self.through,
             outputs: all_valid(self.outputs)?,
             panic: self.panic,
+            live: self.live,
         })
     }
 }
@@ -430,7 +435,8 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
     }
     wires.check(problems);
 
-    if let Some(name) = &raw.panic {
+    for (key, name) in [("panic", &raw.panic), ("live", &raw.live)] {
+        let Some(name) = name else { continue };
         match inputs.get(name.get_ref()) {
             Some(Some(Input::Switch { .. })) => {
                 let reads = Some(Reads::OnOff);
@@ -439,7 +445,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
                 });
                 if result != reads {
                     let reason = format!(
-                        "panic: input `{}` must be on_off once it has gone through its nodes",
+                        "{key}: input `{}` must be on_off once it has gone through its nodes",
                         name.get_ref()
                     );
                     problems.add(name.span(), reason);
@@ -448,11 +454,11 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
             Some(None) => {}
             Some(Some(_)) => problems.add(
                 name.span(),
-                format!("panic: input `{}` is not a switch", name.get_ref()),
+                format!("{key}: input `{}` is not a switch", name.get_ref()),
             ),
             None => problems.add(
                 name.span(),
-                format!("panic: unknown input `{}`", name.get_ref()),
+                format!("{key}: unknown input `{}`", name.get_ref()),
             ),
         }
     }
@@ -462,6 +468,7 @@ pub(super) fn parse(text: &str, problems: &mut Problems) -> Option<Names> {
         through: chains,
         outputs,
         panic: raw.panic.map(Spanned::into_inner),
+        live: raw.live.map(Spanned::into_inner),
         pickups,
     })
 }

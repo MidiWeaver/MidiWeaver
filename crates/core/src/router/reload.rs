@@ -322,6 +322,16 @@ impl Router {
             new.flows.setters[pair.new].resume(setter, &pair.live);
         }
         self.replay(new);
+        if let Some(old) = &self.stage
+            && let Some(mut stage) = new.stage.take()
+        {
+            if identity(new, &stage.origin) == identity(self, &old.origin)
+                && let Some(Signal::OnOff(on)) = stage.origin.resume(&old.origin)
+            {
+                stage.is_on = on;
+            }
+            new.stage = Some(stage);
+        }
         new.flows.resume_variables(&self.flows, &setters);
         new.flows.silent = false;
         for pair in list {

@@ -308,6 +308,21 @@ Without `icon`, the picture follows the type. An unknown icon gives a warning, a
 ## Panic
 `panic = "<name of a switch>"`, at the top of the file, before any `[...]`. Closing this switch, or opening it if it has the node [`invert`](#change-what-a-control-gives-through), releases every note, and resets the sustain pedal, the pitch bend and the channel aftertouch.
 
+## Live
+`live = "<name of a switch>"`, at the top of the file, before any `[...]`. While this switch is on, the [web page](../guides/web.md) only shows what is needed on stage, and refuses to change anything else. The engine plays the same.
+
+```toml
+live = "stage_switch"
+
+[inputs.stage_switch]
+type = "switch"
+pin = "GPIO17"
+```
+
+- A toggle switch suits it best: it shows by its position whether the page is locked. With a button that comes back up, add [`toggle = true`](#toggle).
+- If the page is locked while the switch is open, add the node [`invert`](#change-what-a-control-gives-through).
+- Like the switch of `panic`, it must be wired to the Pi.
+
 ## Locked
 `locked = true`, at the top of the file, before any `[...]`, says that the box is finished. It is for the [web page](../guides/web.md#lock-a-finished-box), which then refuses to change what is wired to the Raspberry Pi: switches, encoders, `adc` inputs and `midi_din` sockets. USB devices, and the controls of every MIDI device, can still be added and changed there.
 

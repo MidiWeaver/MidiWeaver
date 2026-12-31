@@ -59,10 +59,28 @@ pub struct Router {
     scenes: Vec<String>,
     /// The switch that triggers panic.
     panic: Option<Origin>,
+    stage: Option<Stage>,
     flows: Flows,
     /// Where the controls are, for [`Self::replace`].
     positions: Positions,
     gauges: Vec<Gauge>,
+}
+
+/// The switch that locks the web interface.
+#[derive(Debug)]
+struct Stage {
+    origin: Origin,
+    is_on: bool,
+}
+
+impl Stage {
+    fn follow(&mut self, input: PortId, event: Event<'_>) {
+        if self.origin.device == input
+            && let Some(Signal::OnOff(on)) = self.origin.signal(event)
+        {
+            self.is_on = on;
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -705,6 +723,12 @@ impl Router {
             Some(TempoControl { origin, out: *out })
         });
         let panic = config.hardware.panic.as_deref().and_then(find_button);
+        let stage = config.hardware.live.as_deref();
+        let stage = stage.and_then(|name| find_origin(name, None));
+        let stage = stage.map(|origin| Stage {
+            origin,
+            is_on: false,
+        });
         let is_relay = |id: PortId| {
             let place = id.0.checked_sub(first_variable);
             place.is_some_and(|place| relays.contains(&place))
@@ -778,6 +802,7 @@ impl Router {
             outputs,
             scenes: config.setup.scenes.clone(),
             panic,
+            stage,
         };
         router.flows.start();
         router.flows.wake();
@@ -925,6 +950,18 @@ impl Router {
         self.flows.tempo.take_change()
     }
 
+    /// The tempo in beats per minute. `None` without a clock.
+    #[must_use]
+    pub fn tempo(&self) -> Option<f64> {
+        self.flows.tempo.now()
+    }
+
+    /// Whether the switch of `live` is on.
+    #[must_use]
+    pub fn is_on_stage(&self) -> bool {
+        self.stage.as_ref().is_some_and(|stage| stage.is_on)
+    }
+
     /// The state of a switch at startup: nothing is sent, but the settings that
     /// follow it take its state, and so do the calculations.
     pub fn init_switch(&mut self, input: PortId, closed: bool) {
@@ -933,6 +970,9 @@ impl Router {
             let state = Event::Initial(closed);
             if let Some(panic) = self.panic.as_mut().filter(|panic| panic.device == input) {
                 panic.signal(state);
+            }
+            if let Some(stage) = &mut self.stage {
+                stage.follow(input, state);
             }
             self.flows.read_selectors(input, state);
             self.flows.set_variables(0, Some((input, (0, 0), state)));
@@ -1021,6 +1061,9 @@ impl Router {
             && let Some(Signal::OnOff(true)) = panic.signal(Event::Switch(closed))
         {
             self.flows.panic(send);
+        }
+        if let Some(stage) = &mut self.stage {
+            stage.follow(input, Event::Switch(closed));
         }
         self.dispatch(input, (0, 0), Event::Switch(closed), send);
     }

@@ -717,15 +717,18 @@ fn wiring_mistakes() {
 }
 
 #[test]
-fn panic_must_be_a_switch() {
+fn panic_and_live_must_be_switches() {
     for (name, expected) in [
         ("button", ""),
         ("pot", "hardware.toml:1: panic: input `pot` is not a switch"),
         ("stop", "hardware.toml:1: panic: unknown input `stop`"),
     ] {
-        let hardware = format!("panic = \"{name}\"\n{HARDWARE}");
-        let found = errors(&format!("panic_{name}"), &hardware, ROUTE, "");
-        assert_eq!(found.join("\n"), expected);
+        // The one of the stage follows the same rules.
+        for key in ["panic", "live"] {
+            let hardware = format!("{key} = \"{name}\"\n{HARDWARE}");
+            let found = errors(&format!("{key}_{name}"), &hardware, ROUTE, "");
+            assert_eq!(found.join("\n"), expected.replace("panic", key));
+        }
     }
 }
 
