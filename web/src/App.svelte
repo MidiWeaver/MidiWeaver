@@ -5,10 +5,12 @@
   import Header from "./Header.svelte";
   import Problems from "./Problems.svelte";
   import Setup from "./Setup.svelte";
+  import FilesPage from "./files/Page.svelte";
   import DevicesPage from "./devices/Page.svelte";
   import { Bench } from "./lib/bench.svelte";
   import { Board } from "./lib/board.svelte";
   import { Desk } from "./lib/desk.svelte";
+  import type { File } from "./lib/draft.svelte";
   import { Link } from "./lib/link.svelte";
   import { preferences } from "./lib/prefs.svelte";
   import PatchesPage from "./patches/Page.svelte";
@@ -26,7 +28,11 @@
 
   /** `#patches/bass` opens a patch. */
   function pageNow() {
-    const [page, patch] = location.hash.slice(1).split("/");
+    const [page, patch, name] = location.hash.slice(1).split("/");
+    if (page === "files") {
+      desk.file = (name ? `${patch}/${name}` : patch || "setup.toml") as File;
+      return page;
+    }
     if (page !== "patches") return page === "devices" || page === "settings" ? page : "setup";
     bench.open(patch ? decodeURIComponent(patch) : null);
     return "patches";
@@ -69,8 +75,23 @@
 {/if}
 {#if link.known === false}
   <Enter {link} />
+{:else if page === "files" && link.known}
+  <FilesPage {desk} file={desk.file} />
+  {#if changed}<footer><DraftBar {desk} /></footer>{/if}
 {:else if link.errors.length}
   <Problems title={w.errors} help={w.errorsHelp} problems={link.errors} />
+{:else if link.config && desk.draft.unread.length}
+  <!-- What the other pages show would not be what is written. -->
+  {#if desk.draft.errors.length}
+    <Problems
+      title={w.devices.cannotApply}
+      help={w.devices.cannotApplyHelp}
+      problems={desk.draft.errors}
+    />
+  {:else}
+    <p class="wait">{w.waiting}</p>
+  {/if}
+  <footer><DraftBar {desk} /></footer>
 {:else if link.config}
   {#if page === "devices"}
     <DevicesPage {desk} />

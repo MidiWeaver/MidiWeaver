@@ -15,7 +15,7 @@
   let text = $state("");
 
   $effect(() => {
-    void draft.doc;
+    void [draft.doc, draft.hands];
     if (!open) return;
     let isLast = true;
     void draft.written(file).then((written) => {
@@ -32,10 +32,18 @@
   {#if open}
     <p class="small">{file}</p>
     <pre>{text}</pre>
+    <a href={`#files/${file}`}>{preferences.words.files.edit}</a>
   {/if}
 </div>
 
 <style>
+  a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: inherit;
+  }
+
   pre {
     margin: 6px 0 0;
     padding: 12px 14px;

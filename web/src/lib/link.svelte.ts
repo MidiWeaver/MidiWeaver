@@ -60,6 +60,9 @@ export class Link {
   online = $state(false);
   config = $state.raw<Config | null>(null);
   errors = $state.raw<Problem[]>([]);
+  /** The files as they were written when they were last asked for. */
+  texts = $state.raw<Record<string, string> | null>(null);
+  #reading = 0;
   engine = $state.raw<Engine | null>(null);
   live = $state.raw<Live | null>(null);
   load = $state.raw<Load | null>(null);
@@ -109,6 +112,17 @@ export class Link {
 
   panic() {
     this.#ask({ call: "panic" });
+  }
+
+  /** Asks for the files as they are written. */
+  async readTexts() {
+    const turn = ++this.#reading;
+    try {
+      const answer = await fetch("/api/texts", { method: "POST" });
+      if (answer.ok && turn === this.#reading) this.texts = (await answer.json()).texts;
+    } catch {
+      // The page says that it is no longer connected.
+    }
   }
 
   /** Tries a patch alone, or nothing any more. Returns what the answers have. */

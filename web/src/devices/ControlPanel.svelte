@@ -153,10 +153,10 @@
   const before = $derived.by(() => {
     if (!bad.length || !config) return undefined;
     const was = desk.draft.past.findLast(
-      (past) =>
+      ({ doc: past }) =>
         past["hardware.toml"].inputs?.[name] !== undefined && !brokenUses(past, name, config).length,
     );
-    return was?.["hardware.toml"].inputs?.[name];
+    return was?.doc["hardware.toml"].inputs?.[name];
   });
   const other = $derived(freeName(doc, name, "inputs"));
 
