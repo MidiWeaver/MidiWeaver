@@ -309,7 +309,7 @@ Without `icon`, the picture follows the type. An unknown icon gives a warning, a
 `panic = "<name of a switch>"`, at the top of the file, before any `[...]`. Closing this switch, or opening it if it has the node [`invert`](#change-what-a-control-gives-through), releases every note, and resets the sustain pedal, the pitch bend and the channel aftertouch.
 
 ## Live
-`live = "<name of a switch>"`, at the top of the file, before any `[...]`. While this switch is on, the [web page](../guides/web.md) only shows what is needed on stage, and refuses to change anything else. The engine plays the same.
+`live = "<name of a switch>"`, at the top of the file, before any `[...]`. While this switch is on, the [web page](../guides/web.md#live-on-stage) only shows what is needed on stage, and refuses to change anything else. The engine plays the same.
 
 ```toml
 live = "stage_switch"

@@ -113,7 +113,7 @@ Steps, each in its own pull request:
 5. Done. Devices, and MIDI learn. Finding the pins of what is wired remains to be tried on a Pi.
 6. Done. The patch editor, with a trial of the draft. The page can make it heard: it receives the messages with their time, not a sound, and plays them itself. So the Pi has almost nothing more to do, and what comes before and after the patch stays together.
 7. Done. Changing the setup, the scenes and the settings. Sending the messages of a scene without starting it, and starting the clock from the page, need new commands of the engine: later, if they are missed.
-8. The text editor, and locking the UI during live use.
+8. Done. The text editor, and locking the UI during live use. The lock is in `midiweaver web`, for every browser, and not only in the page. A page asks for it, or the switch of `live`, whose state the engine gives with the live values. It is not kept on the disk.
 
 ## Ideas for nodes
 From a comparison with Bitwig, Ableton Live, mididings and Midihub (December 2026). Nothing is decided: the names are provisional, and each node is designed before it is written. v1 needs none of them. They are in the order in which they seem most useful.

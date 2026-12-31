@@ -103,6 +103,7 @@ What comes from a DIN socket or from the pins already in use is heard through th
 - **Tempo**: MidiWeaver keeps it, or follows a knob or a [clock](tempo.md). Choose the devices that receive the clock, and a button that starts and stops them.
 - **At startup**: the first scene, and what the devices receive before anything plays.
 - **Panic**: the button that releases every note. It must be [wired to the Pi](../reference/hardware-toml.md).
+- **Live**: the switch that [locks the page](#live-on-stage).
 
 ## Files: write the text yourself
 ![The list of the files and the text of one of them, with an error and the line where it is](web-files.png)
@@ -114,9 +115,27 @@ It is the same draft as in the other pages: once nothing is wrong, they show wha
 ## Draft, then Apply
 Nothing changes until you press *Apply*: until then, everything is a draft, and *Undo* goes back step by step. A draft with errors cannot be applied: the page shows them.
 
-*Apply* writes the files, with their comments, and the engine goes on with them, as after a [`midiweaver reload`](../reference/commands.md#status-scene-panic-and-reload). The notes that are held are released, and if a device or a pin has changed, the music stops for about a second: do not do it on stage. If the engine refuses the files, the previous ones come back. The versions before each change stay in the folder `history`, beside the files.
+*Apply* writes the files, with their comments, and the engine goes on with them, as after a [`midiweaver reload`](../reference/commands.md#status-scene-panic-and-reload). The notes that are held are released, and if a device or a pin has changed, the music stops for about a second: [on stage](#live-on-stage), lock the page. If the engine refuses the files, the previous ones come back. The versions before each change stay in the folder `history`, beside the files.
 
 If someone changes the same file during a draft, in an editor or from another browser, the page says so and overwrites nothing. A draft is lost when the page is closed.
+
+## Live: on stage
+![Two large buttons for the scenes, a device that is unplugged, a cable that is late, and Panic](web-live.png)
+
+*Go live*, in *Setup* or in *Settings*, leaves only what you need while you play:
+
+- **The scenes**, as large buttons, with what starts each one. They are those that the engine plays, not those of a draft.
+- **What goes wrong**: a USB device that is unplugged, or a DIN cable that receives too much.
+- **At the top**, the tempo and the load. **At the bottom**, *Panic*, which acts at once.
+
+Every page that is open, on any screen, changes at the same time, and the Pi refuses to apply a draft or to try a patch. To leave, hold *Hold to leave* for one second, on any of these screens. A draft that you had begun is still there.
+
+**With a switch wired to the Pi**, chosen in *Settings*, the page is locked while the switch is on, and nothing in the page can unlock it. It is the key [`live`](../reference/hardware-toml.md#live).
+
+- It only prevents mistakes in the page. The terminal, [an assistant](assistant.md) and a text editor can still change the files.
+- If the page was locked with *Go live*, restarting the Pi or the page unlocks it. A switch that is on locks it again.
+- If the engine stops, the switch no longer locks the page, so that you can look at what is wrong.
+- A tablet turns its screen off after a while: change that in its own settings before you play.
 
 ## Lock a finished box
 Once the box is closed, click on *Raspberry Pi*, then on *Lock the box*: what is wired can no longer be changed in the page, but devices can still be plugged in. This only [prevents mistakes](../reference/hardware-toml.md#locked): the same place unlocks it.
