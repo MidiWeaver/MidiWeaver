@@ -1,6 +1,6 @@
 /** The real server writes the files of a copy. */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Page, expect, test } from "@playwright/test";
@@ -224,4 +224,66 @@ test("a draft is written, with the real server", async ({ page }) => {
   expect(readFileSync(file, "utf8")).toBe(other);
   await page.getByRole("button", { name: "Drop the draft" }).click();
   await expect(row("other")).toBeVisible();
+});
+
+test("a patch is made, tried and written, with the real server", async ({ page }) => {
+  const patches = join(folder, "demo", "patches");
+  const button = (name: string | RegExp) => page.getByRole("button", { name });
+  const applied = async () => {
+    await button("Apply").click();
+    await expect(page.getByText(/^(Draft|Checking…|Applying…)$/)).toHaveCount(0);
+    await expect(button("Apply")).toBeDisabled();
+  };
+  await enter(page);
+  await page.getByRole("link", { name: "Patches" }).click();
+  await button("New patch").click();
+  await button(/^Knob or pedal/).click();
+  await button(/^Curve/).click();
+  // What comes out of the curve is known before the line is complete.
+  const line = page.getByRole("region", { name: "Line 1" });
+  await expect(line).toContainText("50%");
+  // The middle of a knob is 64 of 127.
+  await expect(line).toContainText("21%");
+  await button("Add a node here").last().click();
+  await button(/^CC/).click();
+  const tried = page.getByRole("region", { name: "Try it here" });
+  await expect(tried).toContainText("CC 74 = 26");
+  await tried.getByRole("slider", { name: "knob" }).fill("1");
+  await expect(tried).toContainText("CC 74 = 127");
+  await page.getByLabel("Name").fill("soft");
+  await page.getByLabel("Name").press("Enter");
+  await expect(page).toHaveURL(/#patches\/soft$/);
+  await applied();
+  expect(readFileSync(join(patches, "soft.toml"), "utf8")).toBe(`[inputs]
+knob = "unipolar"
+
+[outputs]
+out = "midi"
+
+[[flows]]
+from = "knob"
+through = [
+  { node = "curve", in = [0, 0.5, 1], out = [0, 0.2, 1] },
+  { node = "to_cc", cc = 74, channel = 1 },
+]
+to = "out"
+`);
+
+  // Another name keeps the comments, and the routes follow.
+  const before = readFileSync(join(patches, "moving-filter.toml"), "utf8");
+  await page.getByRole("link", { name: "All the patches" }).click();
+  await page.getByRole("link", { name: /^moving-filter/ }).click();
+  await page.getByLabel("Name").fill("sweeps");
+  await page.getByLabel("Name").press("Enter");
+  await applied();
+  expect(readFileSync(join(patches, "sweeps.toml"), "utf8")).toBe(before);
+  expect(existsSync(join(patches, "moving-filter.toml"))).toBe(false);
+  expect(readFileSync(join(folder, "demo", "setup.toml"), "utf8")).toContain('use = "sweeps"');
+
+  await page.getByRole("link", { name: "All the patches" }).click();
+  await page.getByRole("link", { name: /^soft/ }).click();
+  await button("Delete the patch").click();
+  await expect(page.getByRole("link", { name: /^soft/ })).toHaveCount(0);
+  await applied();
+  expect(existsSync(join(patches, "soft.toml"))).toBe(false);
 });
