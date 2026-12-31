@@ -7,9 +7,8 @@ import type { Link } from "./link.svelte";
 /** A check follows the last change after this long. */
 const PAUSE = 300;
 const STEPS = 50;
-const FILES = ["hardware.toml", "setup.toml"] as const;
 
-type File = (typeof FILES)[number];
+type File = keyof Doc;
 type Applied = Partial<Checked> & { failed?: string };
 
 /** The same text for the same content, whatever the order of the keys. */
@@ -21,10 +20,9 @@ const text = (content: unknown): string =>
   );
 export const isSame = (a: unknown, b: unknown) => text(a) === text(b);
 
-const docOf = ({ files }: Config): Doc => ({
-  "hardware.toml": files["hardware.toml"],
-  "setup.toml": files["setup.toml"],
-});
+const filesOf = (...docs: Doc[]) => [
+  ...new Set(docs.flatMap((doc) => Object.keys(doc) as File[])),
+];
 
 export class Draft {
   /** Never changed in place. */
@@ -38,11 +36,16 @@ export class Draft {
   /** The files as they were when it was begun. */
   #from = $state.raw<Doc>(this.doc);
   #outdated = $state(false);
+  /** For a new patch, the one that it was made from: it keeps its comments. */
+  #like: Record<string, string> = {};
   #link: Link;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #turn = 0;
 
-  changed = $derived(FILES.filter((file) => !isSame(this.doc[file], this.#from[file])));
+  /** With the patches that are new, and those that are gone. */
+  changed = $derived(
+    filesOf(this.doc, this.#from).filter((file) => !isSame(this.doc[file], this.#from[file])),
+  );
   /** Whether someone else has changed the same files. */
   outdated = $derived(this.#outdated || (this.checked?.outdated.length ?? 0) > 0);
   errors = $derived(
@@ -64,23 +67,24 @@ export class Draft {
 
   /** The files are now these ones. */
   follow(config: Config) {
-    const now = docOf(config);
-    const next = { doc: { ...this.doc }, from: { ...this.#from } };
-    const take = <F extends File>(file: F) => {
-      next.doc[file] = now[file];
-      next.from[file] = now[file];
-    };
+    const now: Doc = config.files;
+    const files = filesOf(now, this.doc, this.#from);
+    /** The files that stay as they are in the draft. */
+    const mine = new Set<File>();
     let isLost = false;
     // What was undone would bring back the files of before.
     const isOther = (file: File) => !isSame(this.doc[file], now[file]);
-    if (FILES.some((file) => isOther(file) && !isSame(this.#from[file], now[file]))) this.past = [];
-    for (const file of FILES) {
-      const isMine = this.changed.includes(file);
-      if (!isMine || isSame(this.doc[file], now[file])) take(file);
-      else if (!isSame(this.#from[file], now[file])) isLost = true;
+    if (files.some((file) => isOther(file) && !isSame(this.#from[file], now[file]))) this.past = [];
+    for (const file of this.changed) {
+      if (!isOther(file)) continue;
+      mine.add(file);
+      if (!isSame(this.#from[file], now[file])) isLost = true;
     }
-    this.doc = next.doc;
-    this.#from = next.from;
+    const mix = (doc: Doc) => {
+      const parts = files.map((file) => [file, (mine.has(file) ? doc : now)[file]]);
+      return Object.fromEntries(parts.filter(([, content]) => content !== undefined)) as Doc;
+    };
+    [this.doc, this.#from] = [mix(this.doc), mix(this.#from)];
     this.#outdated = isLost;
     this.#check();
   }
@@ -92,6 +96,12 @@ export class Draft {
     if (text(doc) === text(this.doc)) return;
     this.past = [...this.past.slice(1 - STEPS), this.doc];
     this.#set(doc);
+  }
+
+  /** Says which patch a new one is made from, or `null`. */
+  copied(from: File | null, to: File) {
+    if (from === null) delete this.#like[to];
+    else this.#like[to] = this.#from[from] ? from : (this.#like[from] ?? from);
   }
 
   undo() {
@@ -106,7 +116,7 @@ export class Draft {
     if (!this.#link.config) return;
     this.past = [];
     this.failed = "";
-    this.#from = this.doc = docOf(this.#link.config);
+    this.#from = this.doc = this.#link.config.files;
     this.#outdated = false;
     this.#check();
   }
@@ -149,9 +159,14 @@ export class Draft {
   }
 
   async #ask(call: "check" | "apply", files: File[] = this.changed): Promise<Applied | null> {
-    const only = (doc: Doc) => Object.fromEntries(files.map((file) => [file, doc[file]]));
+    // `null` for a file that is not there.
+    const only = (doc: Doc) => Object.fromEntries(files.map((file) => [file, doc[file] ?? null]));
+    const like = Object.fromEntries(files.flatMap((file) => {
+      const other = this.#like[file];
+      return other ? [[file, other]] : [];
+    }));
     try {
-      const body = JSON.stringify({ from: only(this.#from), files: only(this.doc) });
+      const body = JSON.stringify({ from: only(this.#from), files: only(this.doc), like });
       const answer = await fetch(`/api/${call}`, { method: "POST", body });
       return await answer.json();
     } catch {

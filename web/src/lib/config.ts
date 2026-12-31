@@ -56,8 +56,10 @@ export interface Sent {
 export interface Files {
   "hardware.toml": Hardware;
   "setup.toml": Setup;
-  [patch: `patches/${string}.toml`]: PatchFile;
+  [patch: PatchPath]: PatchFile;
 }
+
+export type PatchPath = `patches/${string}.toml`;
 
 export interface Hardware {
   inputs?: Record<string, Input>;
@@ -150,9 +152,54 @@ export interface Setup {
 }
 
 export interface PatchFile {
-  inputs?: Record<string, unknown>;
-  outputs?: Record<string, unknown>;
-  params?: Record<string, unknown>;
+  inputs?: Record<string, PlugFile>;
+  outputs?: Record<string, PlugFile>;
+  params?: Record<string, ParamFile>;
+  signals?: Record<string, PlugFile>;
+  flows?: FlowFile[];
+}
+
+export type PlugFile = Kind | PlugTable;
+
+export interface PlugTable {
+  type: Kind;
+  positions?: number;
+  names?: string[];
+  optional?: boolean;
+}
+
+export type ParamKind =
+  | "unipolar"
+  | "bipolar"
+  | "on_off"
+  | "selector"
+  | "channel"
+  | "note"
+  | "cc"
+  | "semitones"
+  | "intervals"
+  | "bank"
+  | "duration";
+
+export interface ParamFile {
+  type: ParamKind;
+  default?: unknown;
+  /** Of a `selector`. */
+  options?: unknown[];
+  names?: string[];
+}
+
+export interface FlowFile {
+  name?: string;
+  from?: string;
+  through?: PatchNode[];
+  to: string;
+}
+
+/** A node of a patch: its settings, some of which can be a parameter (`$name`). */
+export interface PatchNode {
+  node: string;
+  [setting: string]: unknown;
 }
 
 export interface Engine {
@@ -194,6 +241,30 @@ export interface Traffic {
 export interface Load {
   cpu: Cpu | null;
   outputs: Record<string, Traffic> | null;
+}
+
+/** What a trial shows, or why there is none. */
+export interface Trial {
+  /** For each flow: what comes in, then what comes out of each node. */
+  flows?: (Shown | null)[][];
+  outputs?: Record<string, Messages>;
+  errors?: string[];
+}
+
+export interface Shown {
+  unipolar?: number;
+  bipolar?: number;
+  on_off?: boolean;
+  selector?: number;
+  /** In seconds. */
+  duration?: number;
+  midi?: Messages;
+}
+
+export interface Messages {
+  notes: number[];
+  /** The last one first. */
+  last: { type: MessageKind; channel: number; number: number | null; value: number }[];
 }
 
 export const list = (names: Names | undefined): string[] =>
