@@ -310,7 +310,12 @@ fn port(
     };
     let positions = if kind == Some(&PortType::Selector) {
         let positions = fields.required("positions");
-        Some(fields.integer("positions", positions, 2..=128)?)
+        let positions = fields.integer("positions", positions, 2..=128)?;
+        // Nothing outside the patch chooses the position of a signal.
+        if what != SIGNAL {
+            fields.check_names(usize::from(positions), "`positions` says");
+        }
+        Some(positions)
     } else {
         None
     };

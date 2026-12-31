@@ -303,7 +303,10 @@ impl Param {
         let kind = if name == "selector" {
             let options = fields.required("options")?;
             match options.get_ref().as_array() {
-                Some(list) if (1..=128).contains(&list.len()) => Type::Selector(list.clone()),
+                Some(list) if (1..=128).contains(&list.len()) => {
+                    fields.check_names(list.len(), "`options`");
+                    Type::Selector(list.clone())
+                }
                 _ => {
                     fields.error(
                         options.span(),

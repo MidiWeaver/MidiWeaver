@@ -35,6 +35,7 @@ to = "out"
 | `type` | see below; outputs are always `midi` | required |
 | `optional` | `true`, `false` | `false` |
 | `positions` | 2..128, for a `selector` | required for a `selector` |
+| `names` | for a `selector`: a [name for each position](#names-of-positions) | none |
 
 | Type of input | Receives |
 |---|---|
@@ -69,6 +70,34 @@ The `options` of a `selector` are written like the setting that they replace: nu
 
 Without a `default`, the route must give the value.
 
+### Names of positions
+The positions of a `selector`, input or parameter, can have names:
+
+```toml
+[inputs]
+keys = "midi"
+sound = { type = "selector", positions = 3, names = ["piano", "organ", "strings"] }
+
+[outputs]
+out = "midi"
+
+[params]
+chord = { type = "selector", options = [[0, 4, 7], [0, 3, 7], [0, 7]], names = ["major", "minor", "power"], default = 0 }
+
+[[flows]]
+from = "keys"
+through = [{ node = "chord", intervals = "$chord" }]
+to = "out"
+
+[[flows]]
+from = "sound"
+through = [{ node = "to_program", channel = 1 }]
+to = "out"
+```
+
+- There is one name for each position, in order. A missing or extra one is an error.
+- They are only for the reader, here and in the web interface that is planned. `default` and the routes still use the number of the position.
+
 ### Durations
 A duration is a text, without a space: a number and a unit, or a note value.
 
@@ -90,7 +119,7 @@ A duration is a text, without a space: a number and a unit, or a note value.
 Write `"$name"` in place of a value. The page of each [node](../nodes/README.md) says which keys accept it.
 
 ## Signals: `[signals]`
-A signal is a named place inside the patch: flows arrive there, and others leave from it. It is declared like an input, `<name> = "<type>"` or a table, but the routes do not see it.
+A signal is a named place inside the patch: flows arrive there, and others leave from it. It is declared like an input, `<name> = "<type>"` or a table, but the routes do not see it. It has no `optional` and no `names`.
 
 ```toml
 [inputs]

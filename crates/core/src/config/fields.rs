@@ -152,6 +152,30 @@ impl<'a> Fields<'a> {
         }
     }
 
+    /// The optional key `names` of a selector: one for each of its positions,
+    /// which the key `counted` gives. They are only shown.
+    pub fn check_names(&mut self, count: usize, counted: &str) {
+        let Some(names) = self.optional("names") else {
+            return;
+        };
+        let Some(list) = names.get_ref().as_array() else {
+            self.error(names.span(), "`names` must be a list of texts");
+            return;
+        };
+        if !list.iter().all(|name| name.as_str().is_some_and(is_title)) {
+            self.error(
+                names.span(),
+                "each of the `names` must be a text of one line",
+            );
+        } else if list.len() != count {
+            let reason = format!(
+                "`names` must have as many elements as {counted}, {count}, not {}",
+                list.len()
+            );
+            self.error(names.span(), reason);
+        }
+    }
+
     pub fn integer<T: TryFrom<i64>>(
         &mut self,
         key: &str,
