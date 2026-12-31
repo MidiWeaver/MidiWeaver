@@ -33,6 +33,12 @@ pub(super) fn table(
     }
 }
 
+/// Removes a key from the table and returns its value.
+pub(super) fn take(table: &mut RawTable, key: &str) -> Option<Spanned<Value>> {
+    let found = table.keys().find(|k| k.get_ref() == key)?.clone();
+    table.remove(&found)
+}
+
 /// A problem and the byte range it comes from.
 #[derive(Debug)]
 pub(super) struct Problem {
@@ -105,8 +111,7 @@ impl<'a> Fields<'a> {
     }
 
     pub fn optional(&mut self, key: &str) -> Option<Spanned<Value>> {
-        let found = self.table.keys().find(|k| k.get_ref() == key)?.clone();
-        self.table.remove(&found)
+        take(&mut self.table, key)
     }
 
     pub fn span_of(&self, key: &str) -> Option<Range<usize>> {
