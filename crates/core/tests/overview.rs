@@ -114,6 +114,46 @@ fn an_overview_can_show_a_draft() {
 }
 
 #[test]
+fn the_patches_that_nothing_uses_are_shown_too() {
+    let dir = examples().join("03-chord");
+    let chord = fs::read_to_string(dir.join("patches/chord.toml")).unwrap();
+    let mut changes = Changes::new();
+    let mut add = |name: &str, text: &str| {
+        changes.insert(format!("patches/{name}.toml"), Some(text.into()));
+    };
+    add("other", &chord);
+    add(
+        "hollow",
+        &chord.replace("node = \"chord\"", "node = \"cord\""),
+    );
+    // On the disk, nothing has checked them.
+    let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("overview-unused");
+    let _ = fs::remove_dir_all(&copy);
+    fs::create_dir_all(copy.join("patches")).unwrap();
+    for file in ["hardware.toml", "setup.toml", "patches/chord.toml"] {
+        fs::copy(dir.join(file), copy.join(file)).unwrap();
+    }
+    for (file, text) in &changes {
+        fs::write(copy.join(file), text.as_ref().unwrap()).unwrap();
+    }
+    fs::write(copy.join("patches/torn.toml"), "[inputs").unwrap();
+    fs::write(copy.join("patches/note.txt"), "").unwrap();
+    fs::write(copy.join("patches/a b.toml"), &chord).unwrap();
+
+    let shown = show(&copy);
+    assert_eq!(shown["patches"]["other"], shown["patches"]["chord"]);
+    let files: Vec<&String> = shown["files"].as_object().unwrap().keys().collect();
+    let expected = ["chord", "hollow", "other"].map(|name| format!("patches/{name}.toml"));
+    assert_eq!(files[1..4], expected.each_ref());
+    // A wrong one can be opened, but not used.
+    assert!(shown["patches"].get("hollow").is_none());
+    assert!(shown["patches"].get("a b").is_none());
+    let warnings = shown["warnings"].as_array().unwrap();
+    let wrong: Vec<&Value> = warnings.iter().map(|warning| &warning["file"]).collect();
+    assert_eq!(wrong, ["patches/hollow.toml", "patches/torn.toml"]);
+}
+
+#[test]
 fn an_overview_gives_the_ports_of_the_patches() {
     let shown = show(&examples().join("04-controls"));
     assert_eq!(shown["inputs"]["sound"], "selector");
