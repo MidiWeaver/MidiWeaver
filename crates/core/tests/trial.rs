@@ -4,7 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use midiweaver_core::trial::{Midi, Said, Shown, Trial, View};
+use midiweaver_core::midi::Message;
+use midiweaver_core::trial::{Midi, Played, Said, Shown, Trial, View};
 
 fn examples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples")
@@ -197,6 +198,53 @@ fn a_control_of_each_type_reaches_the_patch() {
     assert!(view.outputs["out"].notes.is_empty());
     trial.advance(ms(11));
     assert_eq!(trial.view().outputs["out"].notes, [42]);
+}
+
+#[test]
+fn what_is_recorded_has_its_exact_time() {
+    let patch = r#"
+[inputs]
+keys = "midi"
+[outputs]
+dry = "midi"
+wet = "midi"
+[[flows]]
+from = "keys"
+to = "dry"
+[[flows]]
+from = "keys"
+through = [{ node = "delay", time = "30ms" }]
+to = "wet"
+"#;
+    let on = |at: u64, output: Option<usize>, velocity: u8| {
+        let message = Message::NoteOn {
+            channel: 1,
+            note: 60,
+            velocity,
+        };
+        Played {
+            at: ms(at),
+            output,
+            message,
+        }
+    };
+    let mut trial = Trial::new(patch, "120bpm").unwrap();
+    trial.play("keys", 60, Some(100));
+    trial.advance(ms(10));
+    assert!(trial.take_played().is_empty());
+    trial.record();
+    trial.play("keys", 60, Some(100));
+    assert_eq!(trial.output_name(0), "dry");
+    assert_eq!(trial.output_name(1), "wet");
+    // Looked at much later than it is played.
+    trial.advance(ms(500));
+    let played = trial.take_played();
+    assert_eq!(played[..2], [on(10, None, 100), on(10, Some(0), 100)]);
+    let mut echoes: Vec<_> = played[2..].iter().map(|played| played.at).collect();
+    assert!(played[2..].iter().all(|played| played.output == Some(1)));
+    echoes.dedup();
+    assert_eq!(echoes, [ms(30), ms(40)]);
+    assert!(trial.take_played().is_empty());
 }
 
 #[test]

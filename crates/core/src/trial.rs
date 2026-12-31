@@ -55,6 +55,20 @@ pub struct View {
     pub outputs: BTreeMap<String, Midi>,
 }
 
+/// A message to be heard.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Played {
+    /// Counted as for [`Trial::advance`].
+    pub at: Duration,
+    /// The one of the patch that gives it. `None` for a key that is played.
+    pub output: Option<usize>,
+    pub message: Message,
+}
+
+/// After a longer silence, such as that of a computer that slept, what is late
+/// is left out.
+const LATE: Duration = Duration::from_secs(1);
+
 pub struct Trial {
     router: Router,
     handles: BTreeMap<String, Handle>,
@@ -64,6 +78,9 @@ pub struct Trial {
     outputs: Vec<(String, PortId, Traffic)>,
     taps: Vec<Vec<Tap>>,
     beat: Duration,
+    now: Duration,
+    /// Only if it is to be heard.
+    played: Option<Vec<Played>>,
 }
 
 impl Trial {
@@ -99,15 +116,53 @@ impl Trial {
             beat: clock.map_or(Duration::from_millis(500), |clock| clock.beat),
             router,
             taps,
+            now: Duration::ZERO,
+            played: None,
         })
     }
 
     /// Plays what has to happen until `now`, counted from any fixed instant.
     pub fn advance(&mut self, now: Duration) {
-        let Self {
-            router, outputs, ..
-        } = self;
-        router.poll(now, |port, message| keep(outputs, port, message));
+        // One by one, to know when each message leaves.
+        if self.played.is_some() && now.saturating_sub(self.now) < LATE {
+            while let Some(next) = self.next().filter(|next| *next < now) {
+                self.poll(next);
+            }
+        }
+        self.poll(now);
+    }
+
+    fn poll(&mut self, now: Duration) {
+        self.now = self.now.max(now);
+        let mut kept = Kept {
+            outputs: &mut self.outputs,
+            played: &mut self.played,
+            now: self.now,
+        };
+        self.router
+            .poll(now, |port, message| kept.keep(port, message));
+    }
+
+    /// When something happens next by itself.
+    #[must_use]
+    pub fn next(&self) -> Option<Duration> {
+        self.router.next_deadline()
+    }
+
+    /// From now on, [`Self::take_played`] gives the messages.
+    pub fn record(&mut self) {
+        self.played.get_or_insert_default();
+    }
+
+    /// The keys played and the messages of the outputs since the last call.
+    pub fn take_played(&mut self) -> Vec<Played> {
+        self.played.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// The name of [`Played::output`].
+    #[must_use]
+    pub fn output_name(&self, output: usize) -> &str {
+        &self.outputs[output].0
     }
 
     /// Presses or releases a key of an input. Without `velocity`, releases it.
@@ -128,7 +183,15 @@ impl Trial {
                 velocity: 0,
             },
         };
-        self.handle(self.devices[*device], &message);
+        let device = self.devices[*device];
+        if let Some(played) = &mut self.played {
+            played.push(Played {
+                at: self.now,
+                output: None,
+                message: message.clone(),
+            });
+        }
+        self.handle(device, &message);
     }
 
     /// Moves an input that is a control, or a parameter named with a `$`: from 0
@@ -159,10 +222,13 @@ impl Trial {
     }
 
     fn handle(&mut self, input: PortId, message: &Message) {
-        let Self {
-            router, outputs, ..
-        } = self;
-        router.handle(input, message, |port, message| keep(outputs, port, message));
+        let mut kept = Kept {
+            outputs: &mut self.outputs,
+            played: &mut self.played,
+            now: self.now,
+        };
+        self.router
+            .handle(input, message, |port, message| kept.keep(port, message));
     }
 
     /// What goes through now. The notes that were too short to be seen are only
@@ -191,10 +257,31 @@ impl Trial {
     }
 }
 
-fn keep(outputs: &mut [(String, PortId, Traffic)], port: PortId, message: &Message) {
-    let found = outputs.iter_mut().find(|(_, output, _)| *output == port);
-    if let Some((_, _, traffic)) = found {
+/// Where the messages of the outputs go.
+struct Kept<'a> {
+    outputs: &'a mut [(String, PortId, Traffic)],
+    played: &'a mut Option<Vec<Played>>,
+    now: Duration,
+}
+
+impl Kept<'_> {
+    fn keep(&mut self, port: PortId, message: &Message) {
+        let mut outputs = self.outputs.iter_mut().enumerate();
+        let Some((place, (_, _, traffic))) = outputs.find(|(_, (_, output, _))| *output == port)
+        else {
+            return;
+        };
         traffic.add(message);
+        // The clock makes no sound.
+        if let Some(played) = self.played
+            && message.channel().is_some()
+        {
+            played.push(Played {
+                at: self.now,
+                output: Some(place),
+                message: message.clone(),
+            });
+        }
     }
 }
 
