@@ -12,8 +12,8 @@ use std::time::Duration;
 use crate::agenda::{Agenda, Entry, Held, Place};
 use crate::arpeggiator::{Arpeggiator, NOTES, Note};
 use crate::config::{
-    self, Config, Control, ControlMessage, Input, MessageType, Node, Operation, Reads, Recall,
-    Relative, Setting, Slot,
+    self, Config, Control, ControlMessage, Hardware, Input, MessageType, Node, Operation, Reads,
+    Recall, Relative, Setting, Slot, last_position,
 };
 use crate::midi::{Message, RealTime};
 use crate::motion::Motion;
@@ -21,7 +21,7 @@ use crate::node::{self, Signal};
 use crate::notes::{SUSTAIN, Source, Spring, Tracker};
 use crate::switch::Switch;
 use crate::tempo::Tempo;
-use crate::value::Value;
+use crate::value::{TypeSet, Value, ValueType};
 
 /// Position of an input or output name in alphabetical order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +48,7 @@ pub struct Router {
     inputs: Vec<(String, Kind)>,
     outputs: Vec<String>,
     /// The switch that triggers panic.
-    panic: Option<PortId>,
+    panic: Option<Origin>,
     flows: Flows,
 }
 
@@ -344,6 +344,12 @@ struct Origin {
     /// Last reading of a potentiometer that is combined with other inputs.
     raw: Option<u16>,
     encoder: Option<Encoder>,
+    /// The nodes of the control, between what it reads and what it gives.
+    chain: Vec<Node>,
+    /// Whether they give the position of a selector.
+    chooses: bool,
+    /// Last on/off state or position that they gave.
+    given: Option<u8>,
     /// For a control that changes its state at each press: this state. Like the
     /// position of an encoder, it belongs to what the control changes.
     toggle: Option<bool>,
@@ -449,19 +455,18 @@ impl Router {
         let find_origin = |name: &str, positions| {
             if let Some(group) = groups.iter().position(|group| group.name == name) {
                 return Some(Origin {
-                    device: PortId(inputs.len() + group),
-                    control: None,
                     positions,
-                    state: None,
-                    raw: None,
-                    encoder: None,
-                    toggle: None,
-                    left_out: Vec::new(),
+                    ..Origin::new(PortId(inputs.len() + group))
                 });
             }
             let mut encoder = None;
+            let (chain, positions, chooses) = chain(&config.hardware, name, positions);
             let toggle = match config.hardware.inputs.get(name) {
-                Some(Input::Control { toggle, .. } | Input::Switch { toggle, .. }) => *toggle,
+                Some(
+                    Input::Control { toggle, .. }
+                    | Input::Switch { toggle, .. }
+                    | Input::Adc { toggle, .. },
+                ) => *toggle,
                 _ => false,
             };
             let toggle = toggle.then_some(false);
@@ -499,14 +504,14 @@ impl Router {
                 Vec::new()
             };
             Some(Origin {
-                device: input_id(device)?,
                 control,
                 positions,
-                state: None,
-                raw: None,
                 encoder,
+                chain,
+                chooses,
                 toggle,
                 left_out,
+                ..Origin::new(input_id(device)?)
             })
         };
 
@@ -671,7 +676,7 @@ impl Router {
             }
             Some(TempoControl { origin, out: *out })
         });
-        let panic = config.hardware.panic.as_deref().and_then(input_id);
+        let panic = config.hardware.panic.as_deref().and_then(find_button);
         let mut router = Self {
             flows: Flows {
                 selectors,
@@ -834,6 +839,9 @@ impl Router {
         if let Some((_, Kind::Switch(switch))) = self.inputs.get_mut(input.0) {
             switch.reset(closed);
             let state = Event::Initial(closed);
+            if let Some(panic) = self.panic.as_mut().filter(|panic| panic.device == input) {
+                panic.signal(state);
+            }
             self.flows.read_selectors(input, state);
             self.flows.set_variables(0, Some((input, (0, 0), state)));
             self.flows.changed.push((input, state));
@@ -914,7 +922,10 @@ impl Router {
     }
 
     fn switched(&mut self, input: PortId, closed: bool, send: &mut dyn FnMut(PortId, &Message)) {
-        if closed && self.panic == Some(input) {
+        if let Some(panic) = &mut self.panic
+            && panic.device == input
+            && let Some(Signal::OnOff(true)) = panic.signal(Event::Switch(closed))
+        {
             self.flows.panic(send);
         }
         self.flows
@@ -958,7 +969,10 @@ impl Selector {
     fn read(&mut self, input: PortId, event: Event<'_>) {
         self.pressed = None;
         for (origin, position) in &mut self.buttons {
-            if origin.device == input && matches!(origin.signal(event), Some(Signal::OnOff(true))) {
+            if origin.device == input
+                && matches!(origin.signal(event), Some(Signal::OnOff(true)))
+                && !event.is_first()
+            {
                 self.pressed = Some(*position);
             }
         }
@@ -983,13 +997,20 @@ impl Trigger {
             let place = self.scenes.iter().position(|scene| Some(*scene) == current);
             if let Some(place) = place.and_then(|place| u8::try_from(place).ok())
                 && self.origin.state.and_then(scene) != current
+                && self.origin.chain.is_empty()
             {
                 self.origin.state = Some(place);
+            }
+            if !self.origin.chain.is_empty() {
+                self.origin.seek(|signal| match signal {
+                    Signal::Position(position) => (scene(position) == current).then_some(0.0),
+                    _ => None,
+                });
             }
         }
         match self.origin.signal(event)? {
             Signal::Position(position) => self.scenes.get(usize::from(position)).copied(),
-            Signal::OnOff(true) => self.scenes.first().copied(),
+            Signal::OnOff(true) if !event.is_first() => self.scenes.first().copied(),
             _ => None,
         }
     }
@@ -1072,6 +1093,12 @@ impl Flow {
             } else {
                 Change::Settings
             });
+            // Only a calculation takes what goes beyond the usual values.
+            let signal = match signal {
+                Signal::Number(value) if !operand => Signal::Number(value.clamp(0.0, 1.0)),
+                Signal::Bipolar(value) if !operand => Signal::Bipolar(value.clamp(-1.0, 1.0)),
+                signal => signal,
+            };
             self.changed = self.changed.max(live.node);
             let node = &mut self.through[live.node];
             if let (Signal::Position(position), Some(options)) = (&signal, &live.options) {
@@ -1190,7 +1217,7 @@ impl Flow {
     ) -> (&'a [Node], Exit<'a>) {
         // What positions give is always sent: they only move when they change,
         // and a bank has no effect without its program.
-        let unique = self.origin.positions.is_none();
+        let unique = !self.origin.gives_positions();
         let encoder = self.origin.encoder.is_some() && self.combined.is_none();
         let combined = self.combined.as_mut().filter(|_| unique);
         let exit = Exit {
@@ -1209,7 +1236,12 @@ impl Flow {
             pedal_up: false,
             at_rest: None,
             motion: None,
-            remakes: self.through.iter().any(Node::remakes_presses),
+            remakes: self
+                .origin
+                .chain
+                .iter()
+                .chain(&self.through)
+                .any(Node::remakes_presses),
             shared,
         };
         (&self.through, exit)
@@ -1267,7 +1299,7 @@ impl Flow {
     fn align(&mut self, tracker: &Tracker) {
         let (to, through) = (self.to, &self.through);
         let probe = Probe::new(through);
-        self.origin.seek(|signal| {
+        let moved = self.origin.seek(|signal| {
             let mut found = None;
             run(through, signal, &mut |message| {
                 let (value, target) = match *message {
@@ -1286,6 +1318,9 @@ impl Flow {
             found
         });
         drop(probe);
+        if moved {
+            self.settle();
+        }
     }
 
     /// Makes an encoder start from the value of the variable that it sets, as
@@ -1297,7 +1332,7 @@ impl Flow {
         }
         let through = &self.through;
         let probe = Probe::new(through);
-        self.origin.seek(|signal| {
+        let moved = self.origin.seek(|signal| {
             let mut found = None;
             pass(through, signal, &mut |signal| {
                 found = distance(variable.read(&signal), variable.value, beat);
@@ -1305,6 +1340,17 @@ impl Flow {
             found
         });
         drop(probe);
+        if moved {
+            self.settle();
+        }
+    }
+
+    /// Makes the nodes remember the place where an encoder has just been put.
+    fn settle(&mut self) {
+        self.forget();
+        if let Some(signal) = self.origin.settle() {
+            pass(&self.through, signal, &mut |_| {});
+        }
     }
 
     /// Makes a toggle start from the state that gives the value of the variable.
@@ -1327,10 +1373,8 @@ impl Flow {
 
     /// The pitch bend or aftertouch that an encoder moved was reset.
     fn rest(&mut self) {
-        if let Some(encoder) = &mut self.origin.encoder
-            && self.last.take().is_some()
-        {
-            encoder.value = 0.0;
+        if self.origin.encoder.is_some() && self.last.take().is_some() {
+            self.origin.start(0.0);
         }
     }
 
@@ -1343,8 +1387,10 @@ impl Flow {
         let _probe = Probe::new(&self.through);
         self.ends = [0.0, 1.0].map(|position| {
             let mut value = None;
-            run(&self.through, Signal::Number(position), &mut |message| {
-                value = control_value(message);
+            self.origin.result(Signal::Number(position), &mut |signal| {
+                run(&self.through, signal, &mut |message| {
+                    value = control_value(message);
+                });
             });
             value
         });
@@ -1360,11 +1406,13 @@ impl Flow {
             } else {
                 Signal::Number(node::from_midi(position))
             };
-            run(&self.through, signal, &mut |message| {
-                if let Message::ControlChange { value, .. } = *message {
-                    let [lowest, highest] = limits.unwrap_or([value; 2]);
-                    limits = Some([value.min(lowest), value.max(highest)]);
-                }
+            self.origin.result(signal, &mut |signal| {
+                run(&self.through, signal, &mut |message| {
+                    if let Message::ControlChange { value, .. } = *message {
+                        let [lowest, highest] = limits.unwrap_or([value; 2]);
+                        limits = Some([value.min(lowest), value.max(highest)]);
+                    }
+                });
             });
         }
         pickup.limits = limits.unwrap_or([0, 127]);
@@ -1440,6 +1488,9 @@ impl Origin {
             state: None,
             raw: None,
             encoder: None,
+            chain: Vec::new(),
+            chooses: false,
+            given: None,
             toggle: None,
             left_out: Vec::new(),
         }
@@ -1475,6 +1526,17 @@ impl Origin {
         if let Some(on) = &mut self.toggle {
             *on = value >= 0.5;
         }
+        if !self.chain.is_empty() {
+            self.seek(|signal| {
+                let given = match signal {
+                    Signal::Bipolar(given) => given,
+                    Signal::Position(position) => position.into(),
+                    signal => signal.number()?,
+                };
+                Some((given - value).abs())
+            });
+            return;
+        }
         if let Some(encoder) = &mut self.encoder {
             encoder.value = value;
             if self.positions.is_some() {
@@ -1486,27 +1548,32 @@ impl Origin {
     /// Moves an encoder to the position whose result is the nearest to what is
     /// wanted, or leaves it where it is if there is none better. `distance` says
     /// how far that of a position is, if it can tell. Several positions may be as
-    /// good: the encoder takes the nearest one.
-    fn seek(&mut self, distance: impl Fn(Signal<'static>) -> Option<f64>) {
+    /// good: the encoder takes the nearest one. Returns whether it has moved.
+    fn seek(&mut self, distance: impl Fn(Signal<'static>) -> Option<f64>) -> bool {
         let Some(encoder) = &mut self.encoder else {
-            return;
+            return false;
         };
+        let probe = Probe::new(&self.chain);
         let start = match self.positions {
             Some(_) => self.state.unwrap_or(0).into(),
             None => encoder.value,
         };
         let bipolar = encoder.bipolar;
         let result = |position: f64| {
-            distance(if self.positions.is_some() {
+            let signal = if self.positions.is_some() {
                 Signal::Position(position as u8)
             } else {
                 Signal::numeric(position, bipolar)
-            })
+            };
+            let mut found = None;
+            pass(&self.chain, signal, &mut |signal| found = distance(signal));
+            found
         };
         let mut nearest = (result(start).unwrap_or(f64::INFINITY), 0.0);
         if nearest.0 < SAME {
-            return;
+            return false;
         }
+        let mut moved = false;
         for place in 0..self.positions.unwrap_or(128) {
             let position = match self.positions {
                 Some(_) => place.into(),
@@ -1519,12 +1586,54 @@ impl Origin {
             let candidate = (distance, (position - start).abs());
             if candidate < nearest {
                 nearest = candidate;
+                moved = true;
                 match self.positions {
                     Some(_) => self.state = Some(place),
                     None => encoder.value = position,
                 }
             }
         }
+        drop(probe);
+        if moved {
+            self.forget();
+        }
+        moved
+    }
+
+    /// What its nodes give for this value.
+    fn result(&self, signal: Signal<'_>, give: &mut dyn FnMut(Signal<'_>)) {
+        let _probe = Probe::new(&self.chain);
+        pass(&self.chain, signal, &mut |signal| give(signal));
+    }
+
+    const fn gives_positions(&self) -> bool {
+        if self.chain.is_empty() {
+            self.positions.is_some()
+        } else {
+            self.chooses
+        }
+    }
+
+    /// Forgets the last values, so that the next ones are new.
+    fn forget(&mut self) {
+        self.given = None;
+        for memory in self.chain.iter().filter_map(Node::memory) {
+            memory.set_last(None);
+        }
+    }
+
+    /// What an encoder gives where it is. Its nodes take it as their last value,
+    /// so that only a movement gives something new.
+    fn settle(&mut self) -> Option<Signal<'static>> {
+        let encoder = self.encoder.as_ref()?;
+        let signal = match self.positions {
+            Some(_) => Signal::Position(self.state.unwrap_or(0)),
+            None => Signal::numeric(encoder.value, encoder.bipolar),
+        };
+        let mut result = None;
+        pass(&self.chain, signal, &mut |signal| result = Some(signal));
+        self.given = result.as_ref().and_then(state).or(self.given);
+        result
     }
 
     /// An encoder only moves what is active, since it can move the rest later
@@ -1549,8 +1658,14 @@ impl Origin {
         Some(Signal::numeric(encoder.value, encoder.bipolar))
     }
 
-    /// Leaves out the noise of a potentiometer, whose ends stay reachable.
+    /// Leaves out the noise of a potentiometer. With nodes, [`Self::signal`]
+    /// does it.
     fn has_moved(&mut self, event: Event<'_>) -> bool {
+        !self.chain.is_empty() || self.is_beyond_noise(event)
+    }
+
+    /// The ends of a potentiometer stay reachable.
+    fn is_beyond_noise(&mut self, event: Event<'_>) -> bool {
         let Event::Raw { raw, deadband, .. } = event else {
             return true;
         };
@@ -1580,6 +1695,37 @@ impl Origin {
 
     /// What an event of the device gives, if anything.
     fn signal<'a>(&mut self, event: Event<'a>) -> Option<Signal<'a>> {
+        let signal = if self.chain.is_empty() {
+            self.reading(event)?
+        } else {
+            if !self.is_beyond_noise(event) {
+                return None;
+            }
+            self.settle();
+            let signal = self.reading(event)?;
+            let mut result = None;
+            pass(&self.chain, signal, &mut |signal| result = Some(signal));
+            let result = result?;
+            if let Some(state) = state(&result)
+                && self.given.replace(state) == Some(state)
+            {
+                return None;
+            }
+            result
+        };
+        match (&mut self.toggle, signal) {
+            (Some(on), Signal::OnOff(down)) => {
+                // What is already down at startup has not been pressed.
+                let pressed = down && !matches!(event, Event::Initial(_)) && !event.is_first();
+                *on ^= pressed;
+                pressed.then_some(Signal::OnOff(*on))
+            }
+            (_, signal) => Some(signal),
+        }
+    }
+
+    /// What an event of the device gives before the nodes of the control.
+    fn reading<'a>(&mut self, event: Event<'a>) -> Option<Signal<'a>> {
         match (event, self.control) {
             (Event::Midi(message), None) => {
                 (!self.leaves_out(message)).then_some(Signal::Midi(Cow::Borrowed(message)))
@@ -1636,8 +1782,7 @@ impl Origin {
                     self.changed(position).then_some(Signal::Position(position))
                 }
             },
-            (Event::Switch(closed), _) => self.flip(closed),
-            (Event::Initial(closed), _) => self.toggle.is_none().then_some(Signal::OnOff(closed)),
+            (Event::Switch(closed) | Event::Initial(closed), _) => Some(Signal::OnOff(closed)),
             (Event::Turn(clicks), _) => self.turn(clicks),
             (Event::Set(value), _) => match value {
                 Value::Position(position) => (position < self.positions? && self.changed(position))
@@ -1677,24 +1822,44 @@ impl Origin {
 
     /// A button goes down or up, if it was not there already.
     fn press(&mut self, down: bool) -> Option<Signal<'static>> {
-        self.changed(down.into()).then(|| self.flip(down))?
-    }
-
-    /// The state that a button gives when it goes down or up.
-    const fn flip(&mut self, down: bool) -> Option<Signal<'static>> {
-        match &mut self.toggle {
-            None => Some(Signal::OnOff(down)),
-            Some(on) if down => {
-                *on = !*on;
-                Some(Signal::OnOff(*on))
-            }
-            Some(_) => None,
-        }
+        self.changed(down.into()).then_some(Signal::OnOff(down))
     }
 
     /// Records a state, and says if it differs from the last one.
     fn changed(&mut self, state: u8) -> bool {
         self.state.replace(state) != Some(state)
+    }
+}
+
+/// The nodes of a control, how many positions it is read with, and whether they
+/// give the position of a selector. `positions` is the number that is expected
+/// from it.
+fn chain(hardware: &Hardware, name: &str, positions: Option<u8>) -> (Vec<Node>, Option<u8>, bool) {
+    let Some(mut chain) = hardware.through.get(name).cloned() else {
+        return (Vec::new(), positions, false);
+    };
+    let input = hardware.inputs.get(name);
+    let is_selector =
+        input.is_some_and(|input| input.produces() == TypeSet::of(&[ValueType::Selector]));
+    // A `map` says how many it has.
+    let own = chain.iter().find_map(|node| match node {
+        Node::Map { from, .. } => last_position(from).map(|last| last + 1),
+        _ => None,
+    });
+    let read = own.or(positions).filter(|_| is_selector);
+    let mut given = read;
+    for node in &mut chain {
+        given = node.take_positions(given);
+    }
+    (chain, read, given.is_some())
+}
+
+/// The state or the position in a value that has one.
+const fn state(signal: &Signal<'_>) -> Option<u8> {
+    match signal {
+        Signal::OnOff(on) => Some(*on as u8),
+        Signal::Position(position) => Some(*position),
+        _ => None,
     }
 }
 
@@ -2013,6 +2178,7 @@ impl Flows {
             // An encoder has no state of its own.
             if origin.device == input && origin.encoder.is_none() {
                 origin.state = None;
+                origin.forget();
             }
         }
         self.unplug_signals(input, send);
@@ -2068,11 +2234,12 @@ impl Flows {
             && control.origin.has_moved(event)
             && let Some(position) = control.origin.signal(event).and_then(|s| s.number())
         {
-            self.tempo.set(control.beat(position));
+            self.tempo.set(control.beat(position.clamp(0.0, 1.0)));
         }
         if let Some(play) = &mut self.play
             && play.device == input
             && let Some(Signal::OnOff(true)) = play.signal(event)
+            && !event.is_first()
         {
             let message = self.tempo.play();
             self.send_clock(&Message::RealTime(message), send);
@@ -2321,7 +2488,14 @@ impl Flows {
                 // It has just changed, and may give several messages.
                 _ if matches!(signal, Signal::Position(_) | Signal::OnOff(_)) => None,
                 // These nodes only give what has changed.
-                _ if flow.through.iter().any(|node| node.memory().is_some()) => None,
+                _ if flow
+                    .through
+                    .iter()
+                    .chain(&flow.origin.chain)
+                    .any(|node| node.memory().is_some()) =>
+                {
+                    None
+                }
                 Event::Raw { raw, deadband, .. } => Some((raw, deadband)),
                 Event::Midi(Message::PitchBend { .. }) if flow.origin.control.is_some() => {
                     Some((0, 0))

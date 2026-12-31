@@ -131,6 +131,7 @@ fn reads_values_and_defaults() {
             deadband: 4,
             selector: false,
             pickup: false,
+            toggle: false,
         }
     );
     let Input::Switch {

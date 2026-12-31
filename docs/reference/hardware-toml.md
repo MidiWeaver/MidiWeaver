@@ -180,8 +180,49 @@ type = "encoder"
 pins = ["GPIO5", "GPIO6"]
 ```
 
+### Change what a control gives: through
+`through` is a list of [nodes](../nodes/README.md), as in a patch. The control goes through them before anything else reads it: this is the place for what is always true of it, such as a pedal wired the other way, or the point where a continuous pedal counts as down.
+
+```toml
+[inputs.sustain]
+type = "cc"
+source = "controller"
+channel = 1
+cc = 4
+through = [{ node = "zones", at = [0.4], out = [false, true] }]
+
+[inputs.volume]
+type = "adc"
+chip = "mcp3008"
+bus = "spi0.0"
+channel = 0
+through = [
+  { node = "invert" },
+  { node = "range", out = [0.2, 1] },
+]
+```
+
+| Need | Nodes |
+|---|---|
+| the other way round | [`invert`](../nodes/invert.md) |
+| another travel or another feel | [`range`](../nodes/range.md), [`curve`](../nodes/curve.md) |
+| the distance from the centre | [`abs`](../nodes/abs.md) |
+| a threshold, or unequal zones | [`zones`](../nodes/zones.md) |
+| the positions of a selector in another order | [`map`](../nodes/map.md) |
+| a calculation with fixed numbers | [`sum`](../nodes/sum.md), [`diff`](../nodes/diff.md), [`avg`](../nodes/avg.md), [`mul`](../nodes/mul.md), [`min`](../nodes/min.md), [`max`](../nodes/max.md) |
+
+- It is for every input except the devices, `midi` and `midi_din`: to change their messages, use a patch.
+- The settings of the nodes are fixed values: neither a parameter, `"$name"`, nor the name of an input. To combine two controls, [use a patch](../guides/combine-controls.md).
+- `as` says how the message is read. What comes out of the last node is the type of the control: `sustain` above is an `on_off`, and is connected as one.
+- Every use of the control gets the result: patches, parameters, scenes, groups of buttons, tempo, `play` and `panic`. The message itself does not change for the routes that read the whole device, nor in `midiweaver monitor`.
+- `deadband` and `debounce_ms` come before the nodes, `toggle` and `pickup` after them. `toggle` therefore suits any control whose result is an `on_off`, such as a pedal with a threshold, except an encoder.
+- A result can go beyond the usual limits, for the next nodes in a patch to bring it back. A parameter that follows the control directly takes the nearest value that it can have.
+- A selector read with a `map` has as many positions as its `in` needs: with `in = [0, 2]`, the travel has three, and the one in the middle does nothing.
+- A `note` read as `unipolar` gives its velocity. After a threshold, its release only turns it off with `release = "zero"`.
+- An encoder starts from the place that gives the value in use, as without nodes.
+
 ### Toggle
-A button is usually on while it is down. With `toggle = true`, a `cc`, a `note` or a `switch` read as `on_off` changes at each press instead: one press turns it on, the next one off. Its release does nothing.
+A button is usually on while it is down. With `toggle = true`, a `cc`, a `note`, a `switch` or any other control that gives an `on_off`, by itself or [through its nodes](#change-what-a-control-gives-through), changes at each press instead: one press turns it on, the next one off. Its release does nothing.
 
 ```toml
 [inputs.hold_button]
@@ -265,7 +306,7 @@ icon = "controller"
 Without `icon`, the picture follows the type. An unknown icon gives a warning, and the configuration still runs.
 
 ## Panic
-`panic = "<name of a switch>"`, at the top of the file, before any `[...]`. Closing this switch releases every note, and resets the sustain pedal, the pitch bend and the channel aftertouch.
+`panic = "<name of a switch>"`, at the top of the file, before any `[...]`. Closing this switch, or opening it if it has the node [`invert`](#change-what-a-control-gives-through), releases every note, and resets the sustain pedal, the pitch bend and the channel aftertouch.
 
 ## Locked
 `locked = true`, at the top of the file, before any `[...]`, says that the box is finished. It is for the web interface to come, which will then refuse to change what is wired to the Raspberry Pi: switches, encoders, `adc` inputs and `midi_din` sockets. USB devices, and the controls of every MIDI device, can still be added and changed there.

@@ -9,7 +9,7 @@ use toml::{Spanned, Value};
 
 use super::Library;
 use super::fields::{Fields, Problem, Problems, RawTable, table};
-use super::hardware::{ENCODER, Input, Names, Reads};
+use super::hardware::{ENCODER, Input, Names, Reads, result};
 use super::node::{Adsr, Arpeggio, Node, Oscillation, Setting, Slot};
 use super::params::{duration, number};
 use super::patch::{Instance, Patch, Port, PortType, Target};
@@ -968,7 +968,8 @@ enum Found {
     Control(PortType, &'static [Reads]),
     /// A potentiometer declared as a selector.
     AdcSelector,
-    /// A group of buttons, with the highest position that they select.
+    /// A group of buttons, or a control whose nodes choose the position, with the
+    /// highest one.
     Buttons(u8),
 }
 
@@ -983,6 +984,16 @@ fn find_input(sources: Sources, name: &str) -> Found {
     let Some(names) = sources.names else {
         return Found::Known(None);
     };
+    if let Some(Some(input)) = names.inputs.get(name)
+        && let Some(nodes) = names.through.get(name)
+    {
+        match result(nodes, input.produces()) {
+            (_, Some(last)) => return Found::Buttons(last),
+            // It has as many positions as what it is connected to.
+            (types, None) if PortType::of(types) == Some(PortType::Selector) => {}
+            (types, None) => return Found::Known(PortType::of(types)),
+        }
+    }
     match names.inputs.get(name) {
         None => Found::Unknown,
         Some(Some(Input::Adc { selector: true, .. })) => Found::AdcSelector,

@@ -1,6 +1,6 @@
 # Nodes
 
-A node is a single operation in a flow of a [patch](../reference/patch-toml.md). It handles some types of value and passes the others unchanged, except `envelope` and `lfo`, which stop them.
+A node is a single operation in a flow of a [patch](../reference/patch-toml.md). It handles some types of value and passes the others unchanged, except `envelope` and `lfo`, which stop them. Those that change a value can also be put [in a control](../reference/hardware-toml.md#change-what-a-control-gives-through), for all the patches at once.
 
 | Node | Does | Handles | Gives |
 |---|---|---|---|

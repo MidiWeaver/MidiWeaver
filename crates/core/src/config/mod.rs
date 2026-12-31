@@ -22,11 +22,11 @@ pub use hardware::{
     Bank, ControlMessage, Expander, ExpanderPin, Hardware, Input, Output, Pins, Reads, Relative,
     SpiBus, UsbKeys,
 };
-pub(crate) use node::Recall;
 pub use node::{
     Adsr, Arpeggio, BankChoice, CurveType, Degrees, Memory, MessageType, Node, Operand, Operation,
     Order, Oscillation, Outside, Selection, Setting, Shape, Slot,
 };
+pub(crate) use node::{Recall, last_position};
 use patch::{Patch, SYSTEM};
 pub use send::Send;
 pub use setup::{
