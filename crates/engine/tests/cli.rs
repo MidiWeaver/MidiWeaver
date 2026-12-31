@@ -1,5 +1,7 @@
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 fn midiweaver(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_midiweaver"))
@@ -51,7 +53,7 @@ fn ports_lists_or_explains() {
     }
 }
 
-/// With a status of its own, after which the system service must not start again.
+/// With a status of its own.
 #[test]
 fn run_reports_an_invalid_configuration() {
     let output = midiweaver(&["run", "examples", "--log-events"]);
@@ -60,9 +62,46 @@ fn run_reports_an_invalid_configuration() {
 
     let packaging = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
     let service = std::fs::read_to_string(packaging.join("midiweaver@.service")).unwrap();
-    assert!(service.contains("\nRestartPreventExitStatus=78\n"));
-    // Where `status`, `scene` and `panic` look for it.
+    assert!(service.contains(" run midiweaver --wait\n"));
+    // Where `status` and the others look for it.
     assert!(service.contains("\nRuntimeDirectory=midiweaver-%i\n"));
+}
+
+#[test]
+fn run_can_wait_for_a_valid_configuration() {
+    let folder = std::env::temp_dir().join(format!("midiweaver-{}-cli", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let command = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_midiweaver"));
+        command.args(args).env("XDG_RUNTIME_DIR", &folder);
+        command
+    };
+    let mut engine = command(&["run", folder.to_str().unwrap(), "--wait"])
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let expected = format!("{} has errors, waiting for", folder.display());
+    let start = Instant::now();
+    loop {
+        let output = command(&["status"]).output().unwrap();
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        if text.contains(&expected) {
+            assert!(text.contains("hardware.toml: cannot read the file"));
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "{text}");
+        thread::sleep(Duration::from_millis(20));
+    }
+    let output = command(&["reload"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!output.stderr.is_empty());
+    assert_eq!(engine.try_wait().unwrap(), None);
+    // As the system does.
+    let process = engine.id().to_string();
+    let killed = Command::new("kill").args(["-TERM", &process]).status();
+    assert!(killed.unwrap().success());
+    assert_eq!(engine.wait().unwrap().code(), Some(0));
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 /// The computer of a developer may run MidiWeaver: nothing is changed there.

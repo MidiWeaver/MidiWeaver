@@ -8,6 +8,7 @@ mod latency;
 mod mcp;
 mod monitor;
 mod pots;
+mod rig;
 mod run;
 mod send;
 mod state;
@@ -24,34 +25,42 @@ use std::time::Duration;
 use midiweaver_core::config::{self, Config, ConfigError};
 use midiweaver_io::midi::{Alsa, Backend};
 
+use crate::run::Options;
+
 const USAGE: &str = "\
 usage: midiweaver check <dir>
        midiweaver ports
        midiweaver monitor [<dir>] [--for <seconds>]
        midiweaver send <to> <message> <numbers>
-       midiweaver run <dir> [--log-events] [--for <seconds>]
+       midiweaver run <dir> [--log-events] [--for <seconds>] [--wait]
        midiweaver status
        midiweaver scene <name>
        midiweaver panic
+       midiweaver reload
        midiweaver latency <send to> <receive from>
        midiweaver mcp <dir>";
 
 fn main() -> ExitCode {
     let mut args: Vec<OsString> = env::args_os().skip(1).collect();
     let options = match args.first() {
-        Some(command) if command == "run" || command == "monitor" => Options::take(&mut args),
+        Some(command) if command == "run" || command == "monitor" => take_options(&mut args),
         _ => Some(Options::default()),
     };
-    let Some(Options { log_events, limit }) = options else {
+    let Some(options) = options else {
         return usage();
     };
+    let only_limit = options
+        == Options {
+            limit: options.limit,
+            ..Options::default()
+        };
     match args.as_slice() {
         [command, dir] if command == "check" => check(Path::new(dir)),
         [command] if command == "ports" => ports(),
-        [command, dir] if command == "run" => run::run(Path::new(dir), log_events, limit),
-        [command] if command == "monitor" && !log_events => monitor::everything(limit),
-        [command, dir] if command == "monitor" && !log_events => {
-            monitor::folder(Path::new(dir), limit)
+        [command, dir] if command == "run" => run::run(Path::new(dir), options),
+        [command] if command == "monitor" && only_limit => monitor::everything(options.limit),
+        [command, dir] if command == "monitor" && only_limit => {
+            monitor::folder(Path::new(dir), options.limit)
         }
         [command, to, message @ ..] if command == "send" => {
             let text = |word: &OsString| word.to_string_lossy().into_owned();
@@ -60,6 +69,7 @@ fn main() -> ExitCode {
         [command] if command == "status" => exit(control::status()),
         [command, name] if command == "scene" => exit(control::scene(&name.to_string_lossy())),
         [command] if command == "panic" => exit(control::panic()),
+        [command] if command == "reload" => exit(control::reload()),
         [command, to, from] if command == "latency" => {
             latency::latency(&to.to_string_lossy(), &from.to_string_lossy())
         }
@@ -73,35 +83,27 @@ fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
-/// What can follow the arguments of `run` and `monitor`.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Options {
-    log_events: bool,
-    /// When to stop without waiting for Ctrl-C.
-    limit: Option<Duration>,
-}
-
-impl Options {
-    /// Takes the options out of `args`. `None` if they are wrong.
-    fn take(args: &mut Vec<OsString>) -> Option<Self> {
-        let mut options = Self::default();
-        let mut others = Vec::new();
-        let mut words = args.drain(..);
-        while let Some(word) = words.next() {
-            match word.to_str() {
-                Some("--log-events") => options.log_events = true,
-                Some("--for") => {
-                    let seconds: u32 = words.next()?.to_str()?.parse().ok()?;
-                    options.limit = Some(Duration::from_secs(seconds.into()));
-                }
-                Some(other) if other.starts_with("--") => return None,
-                _ => others.push(word),
+/// Takes the options of `run` and `monitor` out of `args`. `None` if they are
+/// wrong.
+fn take_options(args: &mut Vec<OsString>) -> Option<Options> {
+    let mut options = Options::default();
+    let mut others = Vec::new();
+    let mut words = args.drain(..);
+    while let Some(word) = words.next() {
+        match word.to_str() {
+            Some("--log-events") => options.log_events = true,
+            Some("--wait") => options.wait = true,
+            Some("--for") => {
+                let seconds: u32 = words.next()?.to_str()?.parse().ok()?;
+                options.limit = Some(Duration::from_secs(seconds.into()));
             }
+            Some(other) if other.starts_with("--") => return None,
+            _ => others.push(word),
         }
-        drop(words);
-        *args = others;
-        Some(options)
     }
+    drop(words);
+    *args = others;
+    Some(options)
 }
 
 fn check(dir: &Path) -> ExitCode {
@@ -181,17 +183,23 @@ mod tests {
     fn options_are_taken_out_of_the_arguments() {
         let take = |text: &str| {
             let mut args = text.split(' ').map(OsString::from).collect();
-            let options = Options::take(&mut args)?;
+            let options = take_options(&mut args)?;
             Some((args.join(" ".as_ref()), options))
         };
         let options = |log_events, seconds: Option<u64>| Options {
             log_events,
             limit: seconds.map(Duration::from_secs),
+            wait: false,
         };
         assert_eq!(take("run a"), Some(("run a".into(), options(false, None))));
         for text in ["run a --log-events --for 5", "run --for 5 --log-events a"] {
             assert_eq!(take(text), Some(("run a".into(), options(true, Some(5)))));
         }
+        let waiting = Options {
+            wait: true,
+            ..Options::default()
+        };
+        assert_eq!(take("run --wait a"), Some(("run a".into(), waiting)));
         for text in [
             "run a --for",
             "run a --for x",

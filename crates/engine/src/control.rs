@@ -12,7 +12,7 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -33,6 +33,10 @@ const CHANGE: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(2);
 /// How long a client waits for an answer.
 const PATIENCE: Duration = Duration::from_secs(3);
+/// The same when devices may have to be opened again.
+const LONG_PATIENCE: Duration = Duration::from_secs(30);
+
+const WAITING: &str = "nothing runs yet: the configuration has errors";
 
 /// Whether each device is connected, and to which port. The names are those of
 /// [`Notice`], such as `input keyboard`.
@@ -40,16 +44,15 @@ const PATIENCE: Duration = Duration::from_secs(3);
 pub struct Links(Arc<Mutex<BTreeMap<String, Option<String>>>>);
 
 impl Links {
-    pub fn new(config: &Config) -> Self {
+    /// Begins again with the devices of this configuration.
+    pub fn reset(&self, config: &Config) {
         let inputs = config.hardware.inputs.iter();
         let inputs = inputs
             .filter(|(_, input)| matches!(input, Input::Midi { .. } | Input::Din { .. }))
             .map(|(name, _)| format!("input {name}"));
         let outputs = config.hardware.outputs.keys();
         let names = inputs.chain(outputs.map(|name| format!("output {name}")));
-        Self(Arc::new(Mutex::new(
-            names.map(|name| (name, None)).collect(),
-        )))
+        *self.lock() = names.map(|name| (name, None)).collect();
     }
 
     pub fn update(&self, notices: &[Notice]) {
@@ -68,15 +71,31 @@ impl Links {
     }
 }
 
+/// What the main thread has to do.
+pub enum Order {
+    /// Read the configuration again. The answer comes once it is done.
+    Reload(Sender<Result<Value, String>>),
+    Stop,
+}
+
+/// What the clients see of the configuration.
+#[derive(Debug, Default)]
+pub struct View {
+    pub scenes: Vec<String>,
+    /// Why nothing runs yet.
+    pub problem: Option<String>,
+}
+
 /// What the clients can see and do.
 pub struct Control {
     /// The configuration that runs.
     pub folder: PathBuf,
-    pub scenes: Vec<String>,
+    pub view: Arc<Mutex<View>>,
     /// Means nothing without scenes.
     pub active: SharedScene,
     pub links: Links,
     pub events: Sender<Event>,
+    pub orders: Sender<Order>,
 }
 
 impl Control {
@@ -98,29 +117,49 @@ impl Control {
                 self.scene(name)
             }
             Some("panic") => self.send(Event::Panic),
+            Some("reload") => self.reload(),
             Some(call) => Err(format!("unknown call `{call}`")),
             None => Err("`call` must be a text".into()),
         }
     }
 
+    fn view(&self) -> MutexGuard<'_, View> {
+        self.view.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn state(&self) -> Value {
+        let view = self.view();
         let active = self.active.load(Ordering::Relaxed);
         json!({
             "folder": self.folder.to_string_lossy(),
-            "scene": self.scenes.get(active),
-            "scenes": self.scenes,
+            "problem": view.problem,
+            "scene": view.scenes.get(active),
+            "scenes": view.scenes,
             "devices": *self.links.lock(),
         })
     }
 
+    fn reload(&self) -> Result<Value, String> {
+        let stopping = "MidiWeaver is stopping";
+        let (answer, answered) = mpsc::channel();
+        let sent = self.orders.send(Order::Reload(answer));
+        sent.map_err(|_| stopping.to_owned())?;
+        answered.recv().unwrap_or_else(|_| Err(stopping.into()))
+    }
+
     /// Answers once the scene has changed.
     fn scene(&self, name: &str) -> Result<Value, String> {
-        if self.scenes.is_empty() {
+        // The places of the scenes must not change in the meantime.
+        let view = self.view();
+        if view.problem.is_some() {
+            return Err(WAITING.into());
+        }
+        if view.scenes.is_empty() {
             return Err("this configuration has no scene".into());
         }
-        let scene = self.scenes.iter().position(|scene| scene == name);
+        let scene = view.scenes.iter().position(|scene| scene == name);
         let scene = scene.ok_or_else(|| {
-            let all = self.scenes.join("`, `");
+            let all = view.scenes.join("`, `");
             format!("unknown scene `{name}`: there are `{all}`")
         })?;
         self.send(Event::Scene(scene))?;
@@ -343,6 +382,15 @@ pub fn panic() -> Result<(), String> {
     panic_all(&folders())
 }
 
+/// `midiweaver reload`.
+pub fn reload() -> Result<(), String> {
+    for warning in load_again(&folders())? {
+        eprintln!("warning: {warning}");
+    }
+    println!("configuration reloaded");
+    Ok(())
+}
+
 fn describe_all(folders: &[PathBuf]) -> Result<String, String> {
     let (mut engines, problems) = running(folders);
     for problem in problems {
@@ -360,7 +408,11 @@ fn describe_all(folders: &[PathBuf]) -> Result<String, String> {
 
 fn describe(state: &Value) -> String {
     let text = |value: &Value| value.as_str().unwrap_or("?").to_owned();
-    let mut lines = vec![format!("{} is running", text(&state["folder"]))];
+    let folder = text(&state["folder"]);
+    if let Some(problem) = state["problem"].as_str() {
+        return format!("{folder} has errors, waiting for `midiweaver reload`:\n{problem}");
+    }
+    let mut lines = vec![format!("{folder} is running")];
     let scenes = state["scenes"].as_array().into_iter().flatten();
     for scene in scenes {
         let active = *scene == state["scene"];
@@ -388,13 +440,31 @@ fn some(folders: &[PathBuf]) -> Result<Vec<Engine>, String> {
     Ok(engines)
 }
 
-fn change_scene(folders: &[PathBuf], name: &str) -> Result<(), String> {
-    match some(folders)?.as_mut_slice() {
-        [engine] => engine
-            .ask(&json!({ "call": "scene", "name": name }))
-            .map(drop),
+/// The one that runs, if it is alone.
+fn only(folders: &[PathBuf]) -> Result<Engine, String> {
+    let mut engines = some(folders)?;
+    match (engines.pop(), engines.is_empty()) {
+        (Some(engine), true) => Ok(engine),
         _ => Err("several MidiWeavers are running: stop all but one".into()),
     }
+}
+
+fn change_scene(folders: &[PathBuf], name: &str) -> Result<(), String> {
+    let request = json!({ "call": "scene", "name": name });
+    only(folders)?.ask(&request).map(drop)
+}
+
+/// Returns the warnings.
+fn load_again(folders: &[PathBuf]) -> Result<Vec<String>, String> {
+    let mut engine = only(folders)?;
+    let stream = engine.stream.get_ref();
+    let patient = stream.set_read_timeout(Some(LONG_PATIENCE));
+    patient.map_err(|error| error.to_string())?;
+    let answer = engine.ask(&json!({ "call": "reload" }))?;
+    let warnings = answer["warnings"].as_array().into_iter().flatten();
+    Ok(warnings
+        .filter_map(|warning| Some(warning.as_str()?.to_owned()))
+        .collect())
 }
 
 fn panic_all(folders: &[PathBuf]) -> Result<(), String> {
@@ -433,14 +503,29 @@ mod tests {
         let router = Router::new(&config);
         let (events, received) = mpsc::channel();
         let active = SharedScene::default();
-        let links = Links::new(&config);
+        let links = Links::default();
+        links.reset(&config);
+        let (orders, ordered) = mpsc::channel();
+        let view = View {
+            scenes: config.setup.scenes.clone(),
+            problem: None,
+        };
         let control = Control {
             folder: PathBuf::from("/x").join(example),
-            scenes: config.setup.scenes.clone(),
+            view: Arc::new(Mutex::new(view)),
             active: Arc::clone(&active),
             links: links.clone(),
             events,
+            orders,
         };
+        thread::spawn(move || {
+            let answers = [Ok(json!({ "warnings": ["a", "b"] })), Err("wrong".into())];
+            for (order, answer) in ordered.iter().zip(answers) {
+                if let Order::Reload(asked) = order {
+                    asked.send(answer).unwrap();
+                }
+            }
+        });
         let engine = thread::spawn(move || {
             let mut engine = engine::Engine::new(router, 1, sync_channel(1).0, false);
             engine.share_scene(active);
@@ -483,6 +568,8 @@ mod tests {
              output synth: not connected"
         );
 
+        assert_eq!(load_again(&folders).unwrap(), ["a", "b"]);
+        assert_eq!(load_again(&folders).unwrap_err(), "wrong");
         // The answer comes once it is done.
         for (name, active) in [
             ("chorus", "scene chorus, active"),

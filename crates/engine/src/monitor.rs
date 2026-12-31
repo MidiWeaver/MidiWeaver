@@ -4,19 +4,20 @@ use std::any::Any;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use midiweaver_core::config::{Config, ControlMessage, Input};
 use midiweaver_core::midi::{Message, RealTime};
-use midiweaver_core::router::PortId;
+use midiweaver_core::router::{PortId, Router};
 use midiweaver_io::midi::{Alsa, Backend, Received};
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 
 use crate::engine::Event;
-use crate::run::{drive, wait};
+use crate::rig;
+use crate::run::SCAN;
 
 const ADC_MAX: u16 = 1023;
 /// A potentiometer is taken to be at rest this long before the end.
@@ -83,15 +84,14 @@ pub fn folder(dir: &Path, limit: Option<Duration>) -> ExitCode {
     // Nothing is sent.
     config.hardware.outputs.clear();
     let mut monitor = Monitor::new(&config);
-    let consume = move |_, switches, events| {
+    let router = Router::new(&config);
+    let (events, received) = mpsc::channel();
+    let consumer = thread::spawn(move || {
         // Printing can be slow, and the bounces must be timed.
         let (lines, printed) = mpsc::sync_channel::<String>(1024);
         let printer = thread::spawn(move || printed.iter().for_each(|line| println!("{line}")));
-        for (input, closed) in switches {
-            let _ = lines.try_send(monitor.at_startup(input, closed));
-        }
         let clock = Instant::now();
-        for event in events {
+        for event in received {
             if matches!(event, Event::Stop) {
                 break;
             }
@@ -104,8 +104,33 @@ pub fn folder(dir: &Path, limit: Option<Duration>) -> ExitCode {
         for line in monitor.summary(clock.elapsed()) {
             println!("{line}");
         }
+    });
+    let watch = || {
+        let (stop, stopped) = mpsc::channel();
+        let ask = move || {
+            let _ = stop.send(());
+        };
+        rig::on_signals(ask, || {})?;
+        let (mut rig, notices) = rig::open(&config, &router, &events)?;
+        rig::report(&notices);
+        let end = limit.map(|limit| Instant::now() + limit);
+        while wait(&stopped, end) {
+            rig::report(&rig.scan());
+        }
+        let _ = events.send(Event::Stop);
+        consumer
+            .join()
+            .map_err(|_| "the monitor thread failed".to_owned())
     };
-    crate::exit(drive(&config, limit, consume, |_| {}, |_| {}))
+    crate::exit(watch())
+}
+
+/// Waits until the next scan. Returns `false` when it is time to stop.
+fn wait(stopped: &Receiver<()>, end: Option<Instant>) -> bool {
+    let left = end.map(|end| end.saturating_duration_since(Instant::now()));
+    let pause = left.map_or(SCAN, |left| left.min(SCAN));
+    stopped.recv_timeout(pause) == Err(RecvTimeoutError::Timeout)
+        && end.is_none_or(|end| Instant::now() < end)
 }
 
 struct Monitor {
@@ -183,6 +208,7 @@ impl Monitor {
     /// The line to print, if this event is worth one.
     fn handle(&mut self, event: &Event, now: Duration) -> Option<String> {
         let (input, width) = match event {
+            Event::Initial(input, closed) => return Some(self.at_startup(*input, *closed)),
             Event::Midi(input, _)
             | Event::Adc(input, _)
             | Event::Switch(input, _)
@@ -756,5 +782,15 @@ mod tests {
         assert!(!fake.is_open("1"));
         fake.plug_input("1", "MPK mini");
         assert_eq!(listener.scan().len(), 1);
+    }
+
+    #[test]
+    fn waiting_ends_with_a_signal_or_at_the_limit() {
+        let (stop, stopped) = mpsc::channel();
+        let end = Instant::now() + Duration::from_millis(5);
+        assert!(!wait(&stopped, Some(end)));
+        assert!(Instant::now() >= end);
+        stop.send(()).unwrap();
+        assert!(!wait(&stopped, None));
     }
 }

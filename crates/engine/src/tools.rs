@@ -77,7 +77,7 @@ impl Tools {
                     "additionalProperties": false,
                 },
                 "annotations": {
-                    "readOnlyHint": !matches!(name, "send" | "write" | "try" | "scene" | "panic"),
+                    "readOnlyHint": !matches!(name, "send" | "write" | "try" | "scene" | "panic" | "reload"),
                     "destructiveHint": false,
                     "openWorldHint": false,
                 },
@@ -123,6 +123,12 @@ impl Tools {
             tool(
                 "panic",
                 "Releases every note of the MidiWeaver that is running, when one keeps sounding.",
+                json!({}),
+                &[],
+            ),
+            tool(
+                "reload",
+                "Makes the MidiWeaver that is running read its configuration folder again, without stopping. Held notes are released; the scene and the positions of the controls are kept. With errors in the files, it goes on as before and gives them.",
                 json!({}),
                 &[],
             ),
@@ -190,7 +196,7 @@ impl Tools {
                 run(command, limit, cancel)
             }
             "send" => run(self.send(arguments)?, Duration::ZERO, cancel),
-            "status" | "panic" => run(self.command(&[name]), Duration::ZERO, cancel),
+            "status" | "panic" | "reload" => run(self.command(&[name]), Duration::ZERO, cancel),
             "scene" => {
                 let command = self.command(&[name, text(arguments, "name")?]);
                 run(command, Duration::ZERO, cancel)
@@ -554,6 +560,7 @@ mod tests {
         );
         assert_eq!(call(&tools, "status", json!({})), ok("status"));
         assert_eq!(call(&tools, "panic", json!({})), ok("panic"));
+        assert_eq!(call(&tools, "reload", json!({})), ok("reload"));
         let verse = json!({ "name": "verse 1" });
         assert_eq!(call(&tools, "scene", verse), ok("scene verse 1"));
         assert_eq!(
