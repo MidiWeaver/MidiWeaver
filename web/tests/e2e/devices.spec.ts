@@ -31,6 +31,15 @@ test("the page shows what is plugged in", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^moving-filter/ })).toBeVisible();
 });
 
+test("the name of a device is not cut short by its state", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await new Studio(page).open([], "#devices");
+  const drums = page.getByRole("button", { name: /^drums/ });
+  await expect(drums).toHaveText(/plugged in/);
+  const port = drums.getByText("BeatStep");
+  expect(await port.evaluate((it) => it.scrollWidth <= it.clientWidth)).toBe(true);
+});
+
 test("a knob is learned when it moves", async ({ page }) => {
   const studio = new Studio(page);
   await studio.open([], "#devices");

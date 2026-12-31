@@ -45,7 +45,8 @@
     <span class="port">{isDin ? "DIN" : device.device}</span>
     {#if now}
       <span class="state">
-        <Icon name={now === "here" ? "plugged" : "unplugged"} size={18} />{w.states[now]}
+        <Icon name={now === "here" ? "plugged" : "unplugged"} size={18} />
+        <span class={{ word: now === "here" }}>{w.states[now]}</span>
       </span>
     {/if}
   </button>
@@ -80,6 +81,10 @@
 </section>
 
 <style>
+  section {
+    container-type: inline-size;
+  }
+
   .port {
     flex: 1;
     min-width: 0;
@@ -94,6 +99,17 @@
     gap: 6px;
     font-size: 15px;
     font-weight: 500;
+  }
+
+  /* The name of the device matters more than a state without a problem. */
+  @container (max-width: 380px) {
+    .word {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
 
   .bad .state {
