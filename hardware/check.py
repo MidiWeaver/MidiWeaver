@@ -5,11 +5,13 @@ what the guides and the examples say about them.
 It proves neither that the values are right nor that a circuit works: that
 takes the datasheets, and a test on a real Pi.
 
-Usage: hardware/kicad.sh python3 hardware/check.py [--write] [<schematic>...]
+Usage: hardware/kicad.sh python3 hardware/check.py [--write] [--summary <file>] [<schematic>...]
 
-`--write` first draws the PDFs and the breadboard layouts again.
+`--write` first draws the PDFs and the breadboard layouts again. `--summary`
+also writes the results to a file, in Markdown.
 """
 
+import argparse
 import json
 import re
 import subprocess
@@ -638,10 +640,29 @@ def pair(schematic, texts, pins):
 
 LAYOUT = {}
 
+# What the summary shows of each schematic, in this order, and then of the rest.
+OF_EACH = ("Electrical rules", "Parts", "Drawings", "Guide", "Rules")
+OF_ALL = ("Files", "Guides", "Examples")
 
-def main(arguments):
-    write = "--write" in arguments
-    names = [name for name in arguments if name != "--write"]
+
+def summary(found, names):
+    """A table in Markdown, then the problems."""
+    sign = lambda key: "❌ " + str(len(found[key])) if found.get(key) else "✅" if key in found else "–"  # noqa: E731
+    lines = [f"| Schematic | {' | '.join(OF_EACH)} |", "|---" * (len(OF_EACH) + 1) + "|"]
+    lines += [f"| {name} | {' | '.join(sign((step, name)) for step in OF_EACH)} |" for name in names]
+    lines += ["", f"| {' | '.join(OF_ALL)} |", "|---" * len(OF_ALL) + "|"]
+    lines += [f"| {' | '.join(sign((step, None)) for step in OF_ALL)} |", ""]
+    # As code, on one line: what comes from a file is shown as it is.
+    listed = dict.fromkeys(problem for some in found.values() for problem in some)
+    return "\n".join(lines + [f"- `{' '.join(problem.replace('`', chr(39)).split())}`" for problem in listed]) + "\n"
+
+
+def main():
+    options = argparse.ArgumentParser(description="Checks the hardware sources.")
+    options.add_argument("names", nargs="*", metavar="schematic", help="all of them by default")
+    options.add_argument("--write", action="store_true", help="first draw the PDFs and the layouts again")
+    options.add_argument("--summary", type=Path, metavar="FILE", help="also write the results there, in Markdown")
+    options = options.parse_args()
     version = subprocess.run(["kicad-cli", "version"], check=True, capture_output=True, text=True).stdout.strip()
     if version != KICAD:
         sys.exit(f"KiCad {KICAD} is needed, not {version}: run it with hardware/kicad.sh")
@@ -649,47 +670,50 @@ def main(arguments):
         board = layout()
         LAYOUT[board.name] = board
     every = sorted(file.stem for file in FOLDER.glob("*.kicad_sch"))
-    if unknown := set(names) - set(every):
+    if unknown := set(options.names) - set(every):
         sys.exit(f"no schematic named {', '.join(sorted(unknown))}")
 
-    problems = Problems()
+    # The problems of each step, for each schematic or for all of them (None).
+    found = {}
+    step = lambda name, schematic=None: found.setdefault((name, schematic and schematic.name), Problems())  # noqa: E731
     with ThreadPoolExecutor() as pool:
         schematics = list(pool.map(Schematic, every))
-        chosen = [schematic for schematic in schematics if schematic.name in (names or every)]
-        for step in (electrical_rules, lambda s, p: drawings(s, write, p)):
-            found = [Problems() for _ in chosen]
-            list(pool.map(step, chosen, found))
-            problems += [problem for some in found for problem in some]
+        chosen = [schematic for schematic in schematics if schematic.name in (options.names or every)]
+        list(pool.map(electrical_rules, chosen, [step("Electrical rules", schematic) for schematic in chosen]))
+        lists = [step("Drawings", schematic) for schematic in chosen]
+        list(pool.map(drawings, chosen, [options.write] * len(chosen), lists))
     for schematic in chosen:
-        parts(schematic, problems)
-        rules(schematic, problems)
+        parts(schematic, step("Parts", schematic))
+        rules(schematic, step("Rules", schematic))
 
     texts = {file.name: file.read_text(encoding="utf-8") for file in GUIDES.glob("*.md")}
-    files(problems)
     for schematic in schematics:
         for guide in GUIDED.get(schematic.name, []):
-            wiring(schematic, guide, texts[guide], problems)
+            wiring(schematic, guide, texts[guide], step("Guide", schematic))
         if schematic.name in GUIDED:
-            repeated(schematic, texts, problems)
+            repeated(schematic, texts, step("Guide", schematic))
+    files(step("Files"))
     for guide, text in texts.items():
         about = [schematic for schematic in schematics if guide in GUIDED.get(schematic.name, [])]
-        pin_names(guide, text, about or schematics, problems)
+        pin_names(guide, text, about or schematics, step("Guides"))
     # Two guides that share a schematic share its parts: they are read together.
     groups = {frozenset(guides) for guides in GUIDED.values()}
     for guides in (group for group in groups if not any(group < other for other in groups)):
         about = [schematic for schematic in schematics if guides.issuperset(GUIDED.get(schematic.name, ["none"]))]
-        parts_list(about, sorted(guides), texts, problems)
-    packages(schematics, problems)
-    colours(problems)
-    design(schematics, problems)
-    configured(schematics, texts, problems)
+        parts_list(about, sorted(guides), texts, step("Guides"))
+    packages(schematics, step("Guides"))
+    colours(step("Guides"))
+    design(schematics, step("Guides"))
+    configured(schematics, texts, step("Examples"))
 
-    for problem in dict.fromkeys(problems):
-        print(problem)
+    if options.summary:
+        options.summary.write_text(summary(found, every), encoding="utf-8")
+    problems = list(dict.fromkeys(problem for some in found.values() for problem in some))
+    print(*problems, sep="\n", end="\n" if problems else "")
     if problems:
-        sys.exit(f"{len(dict.fromkeys(problems))} problems")
+        sys.exit(f"{len(problems)} problems")
     print(f"{len(chosen)} schematics, their drawings, guides and examples: no problem found")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    main()

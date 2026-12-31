@@ -28,9 +28,16 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - run: rustup toolchain install # version from rust-toolchain.toml
+      - run: python3 .github/test_summary.py
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      # `shell: bash` makes the step fail when the command before `tee` does.
+      - run: cargo test --workspace --locked --no-fail-fast 2>&1 | tee tests.txt
+        shell: bash
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          { echo "## Tests"; python3 .github/summary.py tests tests.txt; } >> "$GITHUB_STEP_SUMMARY"
 
   deny:
     name: Dependency policy
@@ -42,7 +49,12 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: cargo install cargo-deny --version 0.22.3 --locked
-      - run: cargo deny --locked check
+      - run: cargo deny --locked check 2>&1 | tee deny.txt
+        shell: bash
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          { echo "## Dependencies"; python3 .github/summary.py deny deny.txt; } >> "$GITHUB_STEP_SUMMARY"
 
   hardware:
     name: Schematics
@@ -53,8 +65,19 @@ jobs:
         with:
           persist-credentials: false
       # In the official image of KiCad, pinned in kicad.sh.
-      - run: hardware/kicad.sh python3 hardware/check.py
-      - run: hardware/kicad.sh python3 hardware/test_check.py
+      - run: hardware/kicad.sh python3 hardware/check.py --summary schematics.md
+      - run: hardware/kicad.sh python3 hardware/test_check.py 2>&1 | tee mistakes.txt
+        shell: bash
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## Schematics"
+            cat schematics.md || echo "❌ The schematics were not checked."
+            printf '\n### Mistakes made on purpose\n```\n'
+            cat mistakes.txt || echo "Not run."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   arm64:
     name: ARM64 build
@@ -69,8 +92,20 @@ jobs:
       - run: rustup toolchain install
       - run: cargo build --workspace --release --locked
       # For information: no time makes the job fail.
-      - run: target/release/midiweaver bench
-      - run: cargo test --workspace --locked
+      - run: target/release/midiweaver bench | tee bench.txt
+        shell: bash
+      - run: cargo test --workspace --locked --no-fail-fast 2>&1 | tee tests.txt
+        shell: bash
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## Tests on ARM64"
+            python3 .github/summary.py tests tests.txt
+            printf '## Times of the engine\nOn the computer of the CI, not on a Raspberry Pi. They vary from one run to the next.\n```\n'
+            cat bench.txt || echo "Not run."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - run: cargo install cargo-deb --version 3.8.0 --locked
       # The commit date makes each version newer than the previous one.
       - name: Build the Debian package
