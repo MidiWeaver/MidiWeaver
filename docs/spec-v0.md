@@ -20,11 +20,11 @@ CI builds an ARM64 `.deb` for every pull request and every commit on `main`, kep
 
 ## Command line
 - `midiweaver check <dir>`: validate the configuration, report file, line and reason. Warnings do not make it invalid; `run` prints them too.
-- `midiweaver run <dir>`: run. `--log-events` prints events outside the real-time path. `--for <seconds>`, also for `monitor`, stops after that time.
+- `midiweaver run <dir>`: run. `--log-events` prints events outside the real-time path. `--for <seconds>`, also for `monitor`, stops after that time. `--wait` waits for a reload if the configuration is invalid.
 - `midiweaver ports`: list MIDI ports.
 - `midiweaver monitor [<dir>]`: print what every MIDI device sends, or what the inputs of `hardware.toml` receive, without routing. With a folder, it ends with the noise of the potentiometers, the bounces of the switches and the clicks of the encoders.
 - `midiweaver send <to> <message> <numbers>`: send one message; a note is released after half a second.
-- `midiweaver status`, `midiweaver scene <name>` and `midiweaver panic`: see the engine that runs, change its scene, release every note. They reach it through a Unix socket that only its user can open ([commands.md](reference/commands.md#status-scene-and-panic)).
+- `midiweaver status`, `midiweaver scene <name>`, `midiweaver panic` and `midiweaver reload`: see the engine that runs, change its scene, release every note, apply the files that have changed. They reach it through a Unix socket that only its user can open ([commands.md](reference/commands.md#status-scene-panic-and-reload)).
 - `midiweaver latency <send to> <receive from>`: send 1000 probe messages to a port and time their return on another, to measure the engine through a loopback ([pi-test.md](pi-test.md)).
 - `midiweaver mcp <dir>`: an MCP server on the standard input and output. Its tools run the commands above in separate processes, and read and write the files of `<dir>`, keeping the previous versions ([assistant.md](guides/assistant.md)).
 - SIGUSR1 triggers panic.
@@ -182,8 +182,11 @@ As a result, `range`, `curve`, the calculations and the `to_` nodes on a `midi` 
 - A device missing at startup is not an error: warn, and connect it when it appears. An ambiguous match at startup is an error; on reconnection it is logged and that device stays disconnected.
 - The last control that moved the pitch bend or the channel aftertouch of a channel holds it until it is back to 0. When this control returns to 0, 0 is also sent wherever it still holds one: in the previous scene, or on the channel used before a parameter changed. Other CCs keep their last value.
 - Device unplugged: release the notes it started, send 0 for the pitch bends and channel aftertouch it holds, and send CC 64 = 0 where it held the sustain pedal and no other input does. Reconnect automatically.
-- Invalid configuration: refuse to start with a clear message and exit status 78. Any other failure gives 1.
-- The package installs the systemd service `midiweaver@<user>`, off by default. It runs `~/midiweaver` as this user from the start of the Pi, and again 2 seconds after a failure, except status 78.
+- A reload prepares the new configuration away from the real-time path, then replaces the old one between two events. First a panic, without Stop. Then the last event of each control goes through the new flows, in the order in which the controls moved, and nothing is sent. An encoder or a toggle takes its position from the flow that had the same scene, control and destination, in order when there are several. Names tell what is the same: the scene, the inputs, the outputs, the parameters.
+- After a reload, the clock goes on if it has the same `from`, and `play` when it is its own. Otherwise, or on an output that is no longer in `to`, Stop is sent if it was playing. Only the messages of `[[send]]` that were not there are sent; a bank and a program count as one.
+- A reload opens the devices again only if a device, a pin or a chip of `hardware.toml` has changed. If they cannot be opened, the previous configuration goes on. An invalid configuration changes nothing.
+- Invalid configuration: refuse to start with a clear message and exit status 78, or wait for a reload with `--wait`. Any other failure gives 1.
+- The package installs the systemd service `midiweaver@<user>`, off by default. It runs `~/midiweaver` as this user from the start of the Pi, with `--wait`, and again 2 seconds after a failure.
 
 ## Testing
 `core` is tested with scenario files and a simulated clock (`tests/scenarios/`). Event keys: `note_on = [channel, note, velocity]`, `note_off = [channel, note, velocity]`, `poly_pressure = [channel, note, value]`, `cc = [channel, number, value]`, `program = [channel, number]`, `channel_pressure = [channel, value]`, `pitch_bend = [channel, -8192..8191]`, `sysex = [bytes]`, `realtime = "clock"|"start"|"continue"|"stop"`, `adc = raw`, `switch = 0|1`, `turn = clicks` (an encoder wired to the Pi, positive to the right). Three events are not messages: `panic = true`, `stop = true` (the engine stops), and `unplug = true` with `from`. The output list must match exactly, in order.

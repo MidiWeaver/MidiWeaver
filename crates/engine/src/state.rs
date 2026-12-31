@@ -23,7 +23,11 @@ impl State {
     /// Makes `setup` start with the scene that was saved in `dir`, if there is
     /// one. `None` if the setup does not ask for it. The text explains why the
     /// saved scene is not used.
-    pub fn resume(dir: &Path, setup: &mut Setup) -> Option<(Self, Option<String>)> {
+    pub fn resume(
+        dir: &Path,
+        setup: &mut Setup,
+        active: &SharedScene,
+    ) -> Option<(Self, Option<String>)> {
         let start = setup.start.filter(|_| setup.resume)?;
         let file = dir.join("state.toml");
         let found = match fs::read_to_string(&file) {
@@ -43,17 +47,25 @@ impl State {
             }
         };
         setup.start = Some(scene);
+        active.store(scene, Ordering::Relaxed);
         let state = Self {
-            file,
-            scenes: setup.scenes.clone(),
-            active: Arc::new(AtomicUsize::new(scene)),
             saved: scene,
+            ..Self::follow(dir, setup, active)?
         };
         Some((state, problem))
     }
 
-    pub fn active(&self) -> SharedScene {
-        Arc::clone(&self.active)
+    /// Saves the scene of a setup that goes on from another one, starting with
+    /// the one that is active now. `None` if the setup does not ask for it.
+    pub fn follow(dir: &Path, setup: &Setup, active: &SharedScene) -> Option<Self> {
+        setup.start.filter(|_| setup.resume)?;
+        Some(Self {
+            file: dir.join("state.toml"),
+            scenes: setup.scenes.clone(),
+            active: Arc::clone(active),
+            // Another scene may have the same place now.
+            saved: usize::MAX,
+        })
     }
 
     /// Writes the file if the scene has changed. After an error, waits for the
@@ -113,18 +125,19 @@ mod tests {
     #[test]
     fn the_last_scene_is_found_again() {
         let dir = folder("resume");
+        let active = SharedScene::default();
         let mut first = setup();
-        let (mut state, problem) = State::resume(&dir, &mut first).unwrap();
+        let (mut state, problem) = State::resume(&dir, &mut first, &active).unwrap();
         assert_eq!((first.start, problem), (Some(0), None));
         // Nothing to write yet.
         state.save().unwrap();
         assert!(!dir.join("state.toml").exists());
 
         for scene in [1, 0, 1] {
-            state.active().store(scene, Ordering::Relaxed);
+            active.store(scene, Ordering::Relaxed);
             state.save().unwrap();
             let mut next = setup();
-            let (_, problem) = State::resume(&dir, &mut next).unwrap();
+            let (_, problem) = State::resume(&dir, &mut next, &SharedScene::default()).unwrap();
             assert_eq!((next.start, problem), (Some(scene), None));
         }
         let files = fs::read_dir(&dir).unwrap().count();
@@ -135,6 +148,7 @@ mod tests {
     #[test]
     fn a_wrong_file_is_explained() {
         let dir = folder("wrong");
+        let active = SharedScene::default();
         for (text, expected) in [
             ("scene = \"bridge\"", "unknown scene `bridge`"),
             ("", "missing field `scene`"),
@@ -142,7 +156,7 @@ mod tests {
         ] {
             fs::write(dir.join("state.toml"), text).unwrap();
             let mut setup = setup();
-            let (_, problem) = State::resume(&dir, &mut setup).unwrap();
+            let (_, problem) = State::resume(&dir, &mut setup, &active).unwrap();
             assert_eq!(setup.start, Some(0));
             let file = dir.join("state.toml");
             let expected = format!("{}: {expected}: starting with `verse`", file.display());
@@ -154,11 +168,12 @@ mod tests {
     #[test]
     fn a_failure_is_reported_once_for_each_change() {
         let dir = folder("failure");
+        let active = SharedScene::default();
         let mut setup = setup();
-        let (mut state, _) = State::resume(&dir, &mut setup).unwrap();
+        let (mut state, _) = State::resume(&dir, &mut setup, &active).unwrap();
         // Works for root as well, unlike the rights of the folder.
         fs::remove_dir_all(&dir).unwrap();
-        state.active().store(1, Ordering::Relaxed);
+        active.store(1, Ordering::Relaxed);
         let error = state.save().unwrap_err();
         assert!(error.contains("cannot save the active scene"), "{error}");
         assert_eq!(state.save(), Ok(()));
@@ -170,6 +185,6 @@ mod tests {
             resume: false,
             ..setup()
         };
-        assert!(State::resume(Path::new("."), &mut setup).is_none());
+        assert!(State::resume(Path::new("."), &mut setup, &SharedScene::default()).is_none());
     }
 }

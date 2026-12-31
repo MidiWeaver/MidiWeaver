@@ -1,201 +1,404 @@
-//! `midiweaver run`: the threads around the engine.
+//! `midiweaver run`: the engine, with what goes on around it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::thread;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use midiweaver_core::config::Config;
-use midiweaver_core::router::{PortId, Router, Waiting};
-use midiweaver_io::midi::Alsa;
-use midiweaver_io::{expander, gpio, spi};
-use signal_hook::consts::{SIGINT, SIGTERM, SIGUSR1};
-use signal_hook::iterator::Signals;
+use midiweaver_core::config::{self, Config, ConfigError};
+use midiweaver_core::router::{Router, Waiting};
+use serde_json::json;
 
-use crate::contacts::{self, Watch};
-use crate::control::{self, Control, Links};
-use crate::devices::{Devices, Notice};
-use crate::engine::{Engine, Event, Log};
+use crate::control::{self, Control, Links, Order, View};
+use crate::devices::Notice;
+use crate::engine::{Engine, Event, Load, Log, Output};
 use crate::monitor::{Clock, Movement, direction, reading, state};
-use crate::pots::Pots;
-use crate::state::State;
+use crate::rig::{self, Opened, Rig};
+use crate::state::{SharedScene, State};
 
 /// How often plugged and unplugged devices are looked for, and the active scene
 /// is saved.
-const SCAN: Duration = Duration::from_millis(500);
-/// How often potentiometers are read.
-const SAMPLE: Duration = Duration::from_millis(2);
+pub const SCAN: Duration = Duration::from_millis(500);
 
-/// For a configuration with errors, `EX_CONFIG` of `sysexits.h`. The system
-/// service does not start again after it.
+/// For a configuration with errors, `EX_CONFIG` of `sysexits.h`. A system
+/// service must not start again after it.
 const WRONG_CONFIGURATION: u8 = 78;
 
-pub fn run(dir: &Path, log_events: bool, limit: Option<Duration>) -> ExitCode {
-    let Some(mut config) = crate::load(dir) else {
-        return ExitCode::from(WRONG_CONFIGURATION);
-    };
-    // A test with a time limit always starts in the same way.
-    let resumed = match limit {
-        None => State::resume(dir, &mut config.setup),
-        Some(_) => None,
-    };
-    let (mut state, problem) = resumed.unzip();
-    if let Some(problem) = problem.flatten() {
-        eprintln!("{problem}");
-    }
-    let start = config.setup.start.unwrap_or(0);
-    let active = state
-        .as_ref()
-        .map_or_else(|| Arc::new(AtomicUsize::new(start)), State::active);
-    let outputs = config.hardware.outputs.len();
-    let names = Names::new(&config);
-    let links = Links::new(&config);
-    let shared = Arc::clone(&active);
-    let consume = move |router, switches, events: Receiver<Event>| {
-        let (log, logged) = mpsc::sync_channel(1024);
-        let printer = print(names, logged);
-        let mut engine = Engine::new(router, outputs, log, log_events);
-        engine.share_scene(shared);
-        for (input, closed) in switches {
-            engine.init_switch(input, closed);
+/// What can follow the folder.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    pub log_events: bool,
+    /// When to stop without waiting for Ctrl-C.
+    pub limit: Option<Duration>,
+    /// With errors in the configuration, waits for a reload instead of stopping.
+    pub wait: bool,
+}
+
+pub fn run(dir: &Path, options: Options) -> ExitCode {
+    let folder = std::path::absolute(dir).unwrap_or_else(|_| dir.into());
+    let config = match config::load(if options.wait { &folder } else { dir }) {
+        Ok(config) => {
+            warn(&config);
+            Ok(config)
         }
-        route(&mut engine, &events);
-        drop(engine);
-        let _ = printer.join();
+        Err(errors) => {
+            let errors = lines(&errors);
+            eprintln!("{errors}");
+            if !options.wait {
+                return ExitCode::from(WRONG_CONFIGURATION);
+            }
+            eprintln!("waiting for `midiweaver reload`");
+            Err(errors)
+        }
     };
-    // The music does not depend on it.
-    let started = |events: &Sender<Event>| {
+    crate::exit(Session::new(folder, options, rig::open).run(config))
+}
+
+fn lines(errors: &[ConfigError]) -> String {
+    let errors: Vec<String> = errors.iter().map(ToString::to_string).collect();
+    errors.join("\n")
+}
+
+/// Prints the warnings.
+fn warn(config: &Config) -> Vec<String> {
+    let warnings = config.warnings.iter().map(ToString::to_string);
+    let warnings: Vec<String> = warnings.collect();
+    for warning in &warnings {
+        eprintln!("warning: {warning}");
+    }
+    warnings
+}
+
+/// Why something was not done.
+#[derive(Debug, PartialEq, Eq)]
+enum Failure {
+    /// Everything goes on as before.
+    Refused(String),
+    /// Nothing can go on.
+    Fatal(String),
+}
+
+/// The thread that everything else depends on, except the music: it reads the
+/// files, opens the devices, and does what the clients of the socket ask that
+/// takes time.
+struct Session<Open> {
+    folder: PathBuf,
+    options: Options,
+    open: Open,
+    events: Sender<Event>,
+    /// Until the engine starts.
+    received: Option<Receiver<Event>>,
+    active: SharedScene,
+    links: Links,
+    view: Arc<Mutex<View>>,
+    /// `None` while there is no valid configuration.
+    running: Option<Running>,
+}
+
+struct Running {
+    config: Config,
+    /// Only `None` while it is opened again.
+    rig: Option<Box<dyn Rig>>,
+    /// The names of the inputs when the rig was opened: its events count on it.
+    opened: Vec<String>,
+    state: Option<State>,
+    engine: JoinHandle<()>,
+    printer: JoinHandle<()>,
+}
+
+impl<Open> Session<Open>
+where
+    Open: FnMut(&Config, &Router, &Sender<Event>) -> Result<Opened, String>,
+{
+    fn new(folder: PathBuf, options: Options, open: Open) -> Self {
+        let (events, received) = mpsc::channel();
+        Self {
+            folder,
+            options,
+            open,
+            events,
+            received: Some(received),
+            active: SharedScene::default(),
+            links: Links::default(),
+            view: Arc::default(),
+            running: None,
+        }
+    }
+
+    /// Runs until a signal asks to stop, or for the time of the options.
+    fn run(mut self, config: Result<Config, String>) -> Result<(), String> {
+        let (orders, received) = mpsc::channel();
+        let (stop, panic) = (orders.clone(), self.events.clone());
+        rig::on_signals(
+            move || drop(stop.send(Order::Stop)),
+            move || drop(panic.send(Event::Panic)),
+        )?;
+        match config {
+            Ok(config) => self.start(config)?,
+            Err(problem) => self.look(|view| view.problem = Some(problem)),
+        }
+        // The music does not depend on it.
         let socket = control::open(Control {
-            folder: std::path::absolute(dir).unwrap_or_else(|_| dir.into()),
-            scenes: config.setup.scenes.clone(),
-            active,
-            links: links.clone(),
-            events: events.clone(),
+            folder: self.folder.clone(),
+            view: Arc::clone(&self.view),
+            active: Arc::clone(&self.active),
+            links: self.links.clone(),
+            events: self.events.clone(),
+            orders,
         });
-        socket.map_err(|problem| {
-            eprintln!("`status`, `scene` and `panic` will not reach this MidiWeaver: {problem}");
-        })
-    };
-    crate::exit(drive(&config, limit, consume, started, |notices| {
-        links.update(notices);
-        if let Some(Err(problem)) = state.as_mut().map(State::save) {
+        if let Err(problem) = &socket {
+            eprintln!(
+                "`status`, `scene`, `panic` and `reload` will not reach this MidiWeaver: {problem}"
+            );
+        }
+        let result = self.serve(&received);
+        drop(socket);
+        self.stop()?;
+        result
+    }
+
+    /// Does what it is asked to until it is time to stop.
+    fn serve(&mut self, orders: &Receiver<Order>) -> Result<(), String> {
+        let end = self.options.limit.map(|limit| Instant::now() + limit);
+        let mut next = Instant::now() + SCAN;
+        loop {
+            let until = end.map_or(next, |end| end.min(next));
+            match orders.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok(Order::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                Ok(Order::Reload(answer)) => {
+                    let result = self.reload();
+                    let answered = match &result {
+                        Ok(warnings) => Ok(json!({ "warnings": warnings })),
+                        Err(Failure::Refused(problem) | Failure::Fatal(problem)) => {
+                            eprintln!("{problem}");
+                            Err(problem.clone())
+                        }
+                    };
+                    let _ = answer.send(answered);
+                    if let Err(Failure::Fatal(_)) = result {
+                        return Err("nothing can go on".into());
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            let now = Instant::now();
+            if end.is_some_and(|end| now >= end) {
+                return Ok(());
+            }
+            if now >= next {
+                next = now + SCAN;
+                self.scan();
+            }
+        }
+    }
+
+    fn scan(&mut self) {
+        if let Some(running) = &mut self.running {
+            if let Some(rig) = &mut running.rig {
+                let notices = rig.scan();
+                rig::report(&notices);
+                self.links.update(&notices);
+            }
+            save(&mut running.state);
+        }
+    }
+
+    /// The engine releases everything before the inputs are closed.
+    fn stop(mut self) -> Result<(), String> {
+        let Some(mut running) = self.running.take() else {
+            return Ok(());
+        };
+        let _ = self.events.send(Event::Stop);
+        let failed = "the engine thread failed";
+        running.engine.join().map_err(|_| failed.to_owned())?;
+        let _ = running.printer.join();
+        save(&mut running.state);
+        Ok(())
+    }
+
+    fn look(&self, change: impl FnOnce(&mut View)) {
+        change(&mut self.view.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    /// Starts the engine with the first configuration.
+    fn start(&mut self, mut config: Config) -> Result<(), String> {
+        let Some(received) = self.received.take() else {
+            return Err("the engine has already started".into());
+        };
+        // Nothing has been heard before.
+        received.try_iter().for_each(drop);
+        // A test with a time limit always starts in the same way.
+        let resumed = match self.options.limit {
+            None => State::resume(&self.folder, &mut config.setup, &self.active),
+            Some(_) => None,
+        };
+        let (state, problem) = resumed.unzip();
+        if let Some(problem) = problem.flatten() {
             eprintln!("{problem}");
         }
-    }))
-}
-
-/// Connects the devices of a configuration and passes on what they do, until a
-/// signal asks to stop or for `limit`.
-///
-/// `consume` has a thread of its own. It receives the state of the switches at
-/// startup, for which there is no event, and must return at [`Event::Stop`].
-/// `started` is called once `consume` runs, and what it returns is dropped before
-/// the engine stops. `housekeeping` is called regularly, away from the real-time thread,
-/// with what has changed for the devices, and once at the end.
-pub fn drive<Kept>(
-    config: &Config,
-    limit: Option<Duration>,
-    consume: impl FnOnce(Router, Vec<(PortId, bool)>, Receiver<Event>) + Send + 'static,
-    started: impl FnOnce(&Sender<Event>) -> Kept,
-    mut housekeeping: impl FnMut(&[Notice]),
-) -> Result<(), String> {
-    let alsa = Alsa::new().map_err(|error| error.to_string())?;
-    let mut signals = Signals::new([SIGINT, SIGTERM, SIGUSR1])
-        .map_err(|error| format!("cannot handle signals: {error}"))?;
-
-    let router = Router::new(config);
-    let (events, received) = mpsc::channel();
-    let mut pots = Pots::new(config, &router, spi::open)?;
-    let mut watched: Vec<Box<dyn Watch>> = Vec::new();
-    if let Some(direct) = contacts::open_direct(config, &router, gpio::open_contacts)? {
-        watched.push(Box::new(direct));
-    }
-    for chip in contacts::open_chips(config, &router, expander::open, gpio::open_interrupt)? {
-        watched.push(Box::new(chip));
-    }
-
-    let mut devices = Devices::new(alsa, config, &router, events.clone());
-    let notices = devices.scan();
-    report(&notices);
-    if notices.iter().any(|n| matches!(n, Notice::Ambiguous(..))) {
-        return Err("several ports match a device: nothing was started".into());
-    }
-
-    // Switches that are closed at startup send nothing.
-    let mut closed = Vec::new();
-    for contacts in &mut watched {
-        closed.extend(contacts.start()?);
-    }
-    let consumer = thread::spawn(move || consume(router, closed, received));
-    housekeeping(&notices);
-    let kept = started(&events);
-    // These threads mostly sleep until a change, and end with the process.
-    for mut contacts in watched {
-        let changes = events.clone();
-        thread::spawn(move || {
-            loop {
-                if let Some(problem) = contacts.watch(&changes) {
-                    eprintln!("{problem}");
-                }
+        let start = config.setup.start.unwrap_or(0);
+        self.active.store(start, Ordering::Relaxed);
+        let router = Router::new(&config);
+        let (rig, notices) = match (self.open)(&config, &router, &self.events) {
+            Ok(opened) => opened,
+            Err(problem) => {
+                self.received = Some(received);
+                return Err(problem);
             }
+        };
+        rig::report(&notices);
+        let opened = names(&config);
+        let (log, printer) = print(Names::new(&config));
+        let outputs = config.hardware.outputs.len();
+        let mut engine = Engine::new(router, outputs, log, self.options.log_events);
+        engine.share_scene(Arc::clone(&self.active));
+        let engine = thread::spawn(move || route(&mut engine, &received));
+        self.show(&config, &notices);
+        self.running = Some(Running {
+            config,
+            rig: Some(rig),
+            opened,
+            state,
+            engine,
+            printer,
+        });
+        Ok(())
+    }
+
+    /// Tells the clients what runs now, once its devices have been opened.
+    fn show(&self, config: &Config, notices: &[Notice]) {
+        self.links.reset(config);
+        self.links.update(notices);
+        self.look(|view| {
+            view.scenes.clone_from(&config.setup.scenes);
+            view.problem = None;
         });
     }
 
-    let (stop, stopped) = mpsc::channel();
-    let panic = events.clone();
-    thread::spawn(move || {
-        for signal in signals.forever() {
-            if signal == SIGUSR1 {
-                let _ = panic.send(Event::Panic);
-            } else {
-                let _ = stop.send(());
+    /// Reads the files again and goes on with them. Returns the warnings.
+    fn reload(&mut self) -> Result<Vec<String>, Failure> {
+        let config = config::load(&self.folder).map_err(|errors| lines(&errors));
+        let result = match (config, &self.running) {
+            (Err(problem), _) => Err(Failure::Refused(problem)),
+            (Ok(config), None) => {
+                let warnings = warn(&config);
+                let started = self.start(config).map_err(Failure::Refused);
+                started.map(|()| warnings)
             }
+            (Ok(config), Some(running)) => {
+                let warnings = warn(&config);
+                let same = rig::is_same(&running.config.hardware, &config.hardware);
+                let replaced = if same {
+                    self.replace(config, false).map_err(Failure::Fatal)
+                } else {
+                    self.open_again(config)
+                };
+                replaced.map(|()| warnings)
+            }
+        };
+        if let (Err(Failure::Refused(problem)), None) = (&result, &self.running) {
+            self.look(|view| view.problem = Some(problem.clone()));
         }
-    });
-
-    // Started once the outputs are connected, to receive the first positions.
-    let (stop_sampling, sampling_stopped) = mpsc::channel::<()>();
-    let readings = events.clone();
-    let sampler = thread::spawn(move || {
-        loop {
-            for problem in pots.sample(&readings) {
-                eprintln!("{problem}");
-            }
-            if sampling_stopped.recv_timeout(SAMPLE) != Err(RecvTimeoutError::Timeout) {
-                break;
-            }
+        if result.is_ok() {
+            eprintln!("configuration reloaded");
         }
-    });
-
-    let end = limit.map(|limit| Instant::now() + limit);
-    while wait(&stopped, end) {
-        let notices = devices.scan();
-        report(&notices);
-        housekeeping(&notices);
+        result
     }
 
-    drop(stop_sampling);
-    sampler
-        .join()
-        .map_err(|_| "the potentiometer thread failed")?;
-    drop(kept);
-    // The engine releases everything before the ports are closed.
-    let _ = events.send(Event::Stop);
-    consumer.join().map_err(|_| "the engine thread failed")?;
-    housekeeping(&[]);
-    drop(devices);
-    Ok(())
+    /// Makes the engine go on with this configuration. When the rig is closed,
+    /// `closed`, its outputs also end.
+    fn replace(&mut self, config: Config, closed: bool) -> Result<(), String> {
+        let failed = || "the engine thread failed".to_owned();
+        let running = self.running.as_mut().ok_or_else(failed)?;
+        let router = Router::new(&config);
+        // The engine tells the scene.
+        let mut names = Names::new(&config);
+        names.start = None;
+        let (log, printer) = print(names);
+        let outputs = config.hardware.outputs.keys().map(|_| Output::default());
+        let inputs = running.opened.iter().map(|name| router.input(name));
+        let (done, finished) = mpsc::channel();
+        let load = Load {
+            inputs: if closed { Vec::new() } else { inputs.collect() },
+            outputs: closed.then(|| outputs.collect()),
+            router,
+            log,
+            done,
+        };
+        {
+            // Nobody must take the scenes of one for those of the other.
+            let mut view = self.view.lock().unwrap_or_else(PoisonError::into_inner);
+            let sent = self.events.send(Event::Load(Box::new(load)));
+            sent.map_err(|_| failed())?;
+            // What the engine no longer uses is dropped here.
+            drop(finished.recv().map_err(|_| failed())?);
+            view.scenes.clone_from(&config.setup.scenes);
+        }
+        running.printer = printer;
+        running.state = match self.options.limit {
+            None => State::follow(&self.folder, &config.setup, &self.active),
+            Some(_) => None,
+        };
+        running.config = config;
+        Ok(())
+    }
+
+    /// Changes the devices too. If they cannot be opened, goes back to those of
+    /// before.
+    fn open_again(&mut self, config: Config) -> Result<(), Failure> {
+        let last = match &mut self.running {
+            Some(running) => {
+                if let Some(rig) = running.rig.take() {
+                    rig.close();
+                }
+                running.config.clone()
+            }
+            None => return Ok(()),
+        };
+        let Err(problem) = self.open_with(config)? else {
+            return Ok(());
+        };
+        match self.open_with(last)? {
+            Ok(()) => Err(Failure::Refused(format!(
+                "{problem}\nthe previous configuration goes on"
+            ))),
+            Err(second) => Err(Failure::Fatal(format!("{problem}\n{second}"))),
+        }
+    }
+
+    /// The engine first, since the devices that connect send it their settings.
+    fn open_with(&mut self, config: Config) -> Result<Result<(), String>, Failure> {
+        // The engine has its own: this one only gives the places of the names.
+        let router = Router::new(&config);
+        let opened = names(&config);
+        self.replace(config, true).map_err(Failure::Fatal)?;
+        let Some(running) = &mut self.running else {
+            return Ok(Ok(()));
+        };
+        let (rig, notices) = match (self.open)(&running.config, &router, &self.events) {
+            Ok(opened) => opened,
+            Err(problem) => return Ok(Err(problem)),
+        };
+        rig::report(&notices);
+        running.rig = Some(rig);
+        running.opened = opened;
+        let config = running.config.clone();
+        self.show(&config, &notices);
+        Ok(Ok(()))
+    }
 }
 
-/// Waits until the next scan. Returns `false` when it is time to stop.
-pub fn wait(stopped: &Receiver<()>, end: Option<Instant>) -> bool {
-    let left = end.map(|end| end.saturating_duration_since(Instant::now()));
-    let pause = left.map_or(SCAN, |left| left.min(SCAN));
-    stopped.recv_timeout(pause) == Err(RecvTimeoutError::Timeout)
-        && end.is_none_or(|end| Instant::now() < end)
+fn names(config: &Config) -> Vec<String> {
+    config.hardware.inputs.keys().cloned().collect()
+}
+
+fn save(state: &mut Option<State>) {
+    if let Some(Err(problem)) = state.as_mut().map(State::save) {
+        eprintln!("{problem}");
+    }
 }
 
 /// The real-time loop: it sleeps until an event, the end of a debounce or of a
@@ -216,12 +419,6 @@ fn route(engine: &mut Engine, events: &Receiver<Event>) {
             Err(RecvTimeoutError::Timeout) => engine.poll(clock.elapsed()),
             Err(RecvTimeoutError::Disconnected) => break,
         }
-    }
-}
-
-fn report(notices: &[Notice]) {
-    for notice in notices {
-        eprintln!("{notice}");
     }
 }
 
@@ -307,9 +504,11 @@ impl Names {
     }
 }
 
-/// Prints away from the real-time thread. Ends with the engine.
-fn print(mut names: Names, logged: Receiver<Log>) -> thread::JoinHandle<()> {
-    thread::spawn(move || {
+/// Prints away from the real-time thread. Ends when the engine no longer uses
+/// it.
+fn print(mut names: Names) -> (SyncSender<Log>, JoinHandle<()>) {
+    let (log, logged) = mpsc::sync_channel(1024);
+    let printer = thread::spawn(move || {
         if let Some(scene) = names.start {
             println!("scene {}", names.scenes[scene]);
         }
@@ -321,15 +520,156 @@ fn print(mut names: Names, logged: Receiver<Log>) -> thread::JoinHandle<()> {
                 None => {}
             }
         }
-    })
+    });
+    (log, printer)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::fs;
+    use std::rc::Rc;
+
     use midiweaver_core::midi::Message;
 
     use super::*;
-    use crate::test_support::config;
+    use crate::devices::Devices;
+    use crate::test_support::{FakeBackend, FakeSink, config, copy};
+
+    struct FakeRig(Devices<FakeBackend>);
+
+    impl Rig for FakeRig {
+        fn scan(&mut self) -> Vec<Notice> {
+            self.0.scan()
+        }
+
+        fn close(self: Box<Self>) {}
+    }
+
+    /// Fake devices that several rigs can open, one after the other.
+    #[derive(Clone, Default)]
+    struct Studio {
+        backend: FakeBackend,
+        /// How many rigs have been opened.
+        opened: Rc<Cell<usize>>,
+        /// The first and the last rigs that cannot be opened, counted from 1.
+        broken: Rc<Cell<(usize, usize)>>,
+    }
+
+    impl Studio {
+        fn open(
+            &self,
+            config: &Config,
+            router: &Router,
+            events: &Sender<Event>,
+        ) -> Result<Opened, String> {
+            self.opened.set(self.opened.get() + 1);
+            let mut rig = Devices::new(self.backend.clone(), config, router, events.clone());
+            let notices = rig.scan();
+            let (first, last) = self.broken.get();
+            if (first..=last).contains(&self.opened.get()) {
+                return Err("no SPI".into());
+            }
+            Ok((Box::new(FakeRig(rig)), notices))
+        }
+    }
+
+    type Test = Session<Box<dyn FnMut(&Config, &Router, &Sender<Event>) -> Result<Opened, String>>>;
+
+    /// An example that nothing runs yet, in a folder of its own.
+    fn session(example: &str, name: &str) -> (Test, Studio) {
+        let studio = Studio::default();
+        let other = studio.clone();
+        let open =
+            Box::new(move |config: &_, router: &_, events: &_| other.open(config, router, events));
+        let session = Session::new(copy(example, name), Options::default(), open as Box<_>);
+        (session, studio)
+    }
+
+    impl Test {
+        fn begin(&mut self) {
+            let config = config::load(&self.folder).unwrap();
+            self.start(config).unwrap();
+        }
+
+        fn edit(&self, file: &str, change: impl FnOnce(String) -> String) {
+            let file = self.folder.join(file);
+            let text = fs::read_to_string(&file).unwrap();
+            fs::write(&file, change(text)).unwrap();
+        }
+
+        fn end(self) {
+            let folder = self.folder.clone();
+            self.stop().unwrap();
+            fs::remove_dir_all(folder).unwrap();
+        }
+    }
+
+    /// The next messages, once the engine has sent as many.
+    fn heard(sink: &FakeSink, count: usize) -> Vec<Vec<u8>> {
+        let start = Instant::now();
+        let mut messages = Vec::new();
+        while messages.len() < count && start.elapsed() < Duration::from_secs(5) {
+            messages.extend(sink.take());
+            thread::sleep(Duration::from_millis(1));
+        }
+        messages
+    }
+
+    /// What releases everything on channel 1.
+    const SILENCE: [[u8; 3]; 2] = [[0xB0, 64, 0], [0xB0, 123, 0]];
+
+    #[test]
+    fn a_reload_changes_the_patches_and_keeps_the_devices() {
+        let (mut session, studio) = session("03-chord", "reload");
+        studio.backend.plug_input("1", "KeyStep");
+        let synth = studio.backend.plug_output("2", "USB MIDI");
+        session.begin();
+        studio.backend.receive("1", &[0x90, 60, 100]);
+        assert_eq!(heard(&synth, 3).len(), 3);
+
+        session.edit("patches/chord.toml", |text| {
+            text.replace("[0, 4, 7]", "[0, 3]")
+        });
+        assert_eq!(session.reload(), Ok(Vec::new()));
+        let released = heard(&synth, 5);
+        assert_eq!(released[..3], [[0x80, 60, 0], [0x80, 64, 0], [0x80, 67, 0]]);
+        assert_eq!(released[3..], SILENCE);
+        studio.backend.receive("1", &[0x90, 60, 100]);
+        assert_eq!(heard(&synth, 2), [[0x90, 60, 100], [0x90, 63, 100]]);
+        assert_eq!(studio.opened.get(), 1);
+        session.end();
+    }
+
+    #[test]
+    fn a_new_control_does_not_open_the_devices_again() {
+        let (mut session, studio) = session("03-chord", "control");
+        studio.backend.plug_input("1", "KeyStep");
+        let synth = studio.backend.plug_output("2", "USB MIDI");
+        session.begin();
+        // Before the others in alphabetical order: it takes their places.
+        session.edit("hardware.toml", |text| {
+            text + "\n[inputs.a]\ntype = \"cc\"\nsource = \"keyboard\"\nchannel = 1\ncc = 1\nexclusive = true\n"
+        });
+        session.edit("setup.toml", |text| {
+            text + "\n[[routes]]\nfrom = \"a\"\nuse = \"to_cc\"\nparams = { cc = 20, channel = 1 }\nto = \"synth\"\n"
+        });
+        assert_eq!(session.reload(), Ok(Vec::new()));
+        for _ in 0..2 {
+            studio.backend.receive("1", &[0x90, 60, 100]);
+            assert_eq!(heard(&synth, 3).len(), 3);
+            studio.backend.receive("1", &[0x90, 60, 0]);
+            assert_eq!(heard(&synth, 3).len(), 3);
+            studio.backend.receive("1", &[0xB0, 1, 127]);
+            assert_eq!(heard(&synth, 1), [[0xB0, 20, 127]]);
+            studio.backend.receive("1", &[0xB0, 1, 0]);
+            assert_eq!(heard(&synth, 1), [[0xB0, 20, 0]]);
+            session.reload().unwrap();
+            assert_eq!(heard(&synth, 2), SILENCE);
+        }
+        assert_eq!(studio.opened.get(), 1);
+        session.end();
+    }
 
     #[test]
     fn log_entries_are_printed_with_the_names_of_the_ports() {
@@ -383,12 +723,124 @@ mod tests {
     }
 
     #[test]
-    fn waiting_ends_with_a_signal_or_at_the_limit() {
-        let (stop, stopped) = mpsc::channel();
-        let end = Instant::now() + Duration::from_millis(5);
-        assert!(!wait(&stopped, Some(end)));
-        assert!(Instant::now() >= end);
-        stop.send(()).unwrap();
-        assert!(!wait(&stopped, None));
+    fn another_device_is_opened_and_the_scene_stays() {
+        let (mut session, studio) = session("06-scenes", "device");
+        studio.backend.plug_input("1", "KeyStep");
+        let synth = studio.backend.plug_output("2", "USB MIDI");
+        let other = studio.backend.plug_output("3", "Other");
+        session.begin();
+        session.events.send(Event::Scene(1)).unwrap();
+        session.edit("hardware.toml", |text| text.replace("USB MIDI", "Other"));
+        // One more scene before the others.
+        session.edit("setup.toml", |text| {
+            text + "\n[[scenes.bridge.routes]]\nfrom = \"keyboard\"\nto = \"synth\"\n"
+        });
+        // No control selects the new scene.
+        assert_eq!(session.reload().unwrap().len(), 1);
+        assert_eq!(studio.opened.get(), 2);
+        let scenes = &session.running.as_ref().unwrap().config.setup.scenes;
+        assert_eq!(scenes[session.active.load(Ordering::Relaxed)], "chorus");
+        assert_eq!(session.view.lock().unwrap().scenes, *scenes);
+        studio.backend.receive("1", &[0x90, 60, 100]);
+        assert!(!heard(&other, 1).is_empty());
+        assert!(synth.take().is_empty());
+        session.end();
+    }
+
+    #[test]
+    fn devices_that_cannot_be_opened_leave_those_of_before() {
+        let (mut session, studio) = session("00-passthrough", "broken");
+        studio.backend.plug_input("1", "KeyStep");
+        let synth = studio.backend.plug_output("2", "USB MIDI");
+        let other = studio.backend.plug_output("3", "Other");
+        session.begin();
+        session.edit("hardware.toml", |text| text.replace("USB MIDI", "Other"));
+        studio.broken.set((2, 2));
+        let problem = "no SPI\nthe previous configuration goes on".to_owned();
+        assert_eq!(session.reload(), Err(Failure::Refused(problem)));
+        studio.backend.receive("1", &[0x90, 60, 100]);
+        assert_eq!(heard(&synth, 1), [[0x90, 60, 100]]);
+        assert!(other.take().is_empty());
+        // Once it is repaired.
+        assert_eq!(session.reload(), Ok(Vec::new()));
+        studio.backend.receive("1", &[0x90, 62, 100]);
+        assert_eq!(heard(&other, 1), [[0x90, 62, 100]]);
+        session.end();
+    }
+
+    #[test]
+    fn it_ends_without_any_device_to_go_back_to() {
+        let (mut session, studio) = session("00-passthrough", "fatal");
+        studio.backend.plug_input("1", "KeyStep");
+        let synth = studio.backend.plug_output("2", "USB MIDI");
+        session.begin();
+        studio.backend.receive("1", &[0x90, 60, 100]);
+        session.edit("hardware.toml", |text| text.replace("USB MIDI", "Other"));
+        studio.broken.set((2, 3));
+        let (orders, received) = mpsc::channel();
+        let (answer, answered) = mpsc::channel();
+        orders.send(Order::Reload(answer)).unwrap();
+        assert!(session.serve(&received).is_err());
+        assert_eq!(answered.recv().unwrap().unwrap_err(), "no SPI\nno SPI");
+        // Nothing keeps sounding.
+        assert!(heard(&synth, 4).contains(&vec![0x80, 60, 0]));
+        session.end();
+    }
+
+    #[test]
+    fn errors_leave_what_runs_as_it_is() {
+        let (mut session, studio) = session("00-passthrough", "errors");
+        studio.backend.plug_input("1", "KeyStep");
+        let synth = studio.backend.plug_output("2", "USB MIDI");
+        session.begin();
+        studio.backend.receive("1", &[0x90, 60, 100]);
+        assert_eq!(heard(&synth, 1), [[0x90, 60, 100]]);
+        session.edit("setup.toml", |text| text + "\nwrong = 1\n");
+        let Err(Failure::Refused(problem)) = session.reload() else {
+            panic!("it must be refused");
+        };
+        assert!(problem.contains("setup.toml:"), "{problem}");
+        studio.backend.receive("1", &[0x80, 60, 0]);
+        // Not released before.
+        assert_eq!(heard(&synth, 1), [[0x80, 60, 0]]);
+        assert_eq!(session.view.lock().unwrap().problem, None);
+        session.end();
+    }
+
+    #[test]
+    fn it_can_start_with_a_reload() {
+        let (mut session, studio) = session("06-scenes", "wait");
+        session.edit("setup.toml", |text| text + "\nwrong = 1\n");
+        assert!(matches!(session.reload(), Err(Failure::Refused(_))));
+        let problem = session.view.lock().unwrap().problem.clone();
+        assert!(problem.unwrap().contains("setup.toml:"));
+        // A panic that nobody could hear.
+        session.events.send(Event::Panic).unwrap();
+        session.edit("setup.toml", |text| text.replace("\nwrong = 1\n", ""));
+        // The devices are not ready either.
+        studio.broken.set((1, 1));
+        assert_eq!(session.reload(), Err(Failure::Refused("no SPI".into())));
+        assert_eq!(session.reload(), Ok(Vec::new()));
+        {
+            let view = session.view.lock().unwrap();
+            assert_eq!((view.scenes.len(), &view.problem), (2, &None));
+        }
+        assert_eq!(session.active.load(Ordering::Relaxed), 0);
+        session.end();
+    }
+
+    #[test]
+    fn the_scene_is_saved_with_the_new_names() {
+        let (mut session, _) = session("06-scenes", "new-names");
+        session.edit("setup.toml", |text| format!("resume = true\n{text}"));
+        session.begin();
+        session.events.send(Event::Scene(1)).unwrap();
+        session.edit("setup.toml", |text| text.replace("chorus", "refrain"));
+        session.reload().unwrap();
+        // The scene that was active has another name: the first one starts.
+        session.scan();
+        let saved = fs::read_to_string(session.folder.join("state.toml")).unwrap();
+        assert!(saved.contains("scene = \"verse\""), "{saved}");
+        session.end();
     }
 }

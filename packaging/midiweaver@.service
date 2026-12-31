@@ -12,15 +12,14 @@ StartLimitIntervalSec=0
 User=%i
 # The home folder of this user.
 WorkingDirectory=~
-ExecStart=/usr/bin/midiweaver run midiweaver
+# With errors in the configuration, it waits for `midiweaver reload`.
+ExecStart=/usr/bin/midiweaver run midiweaver --wait
 Restart=on-failure
 RestartSec=2
-# The configuration has errors: starting again would not help.
-RestartPreventExitStatus=78
 # It releases the notes when it is asked to stop.
 TimeoutStopSec=5
 NoNewPrivileges=yes
-# For `midiweaver status`, `scene` and `panic`, by the same user.
+# For `midiweaver status`, `scene`, `panic` and `reload`, by the same user.
 RuntimeDirectory=midiweaver-%i
 RuntimeDirectoryMode=0700
 

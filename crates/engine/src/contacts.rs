@@ -399,7 +399,7 @@ mod tests {
             Duration::ZERO,
         );
         for (input, closed) in chip.start().unwrap() {
-            engine.init_switch(input, closed);
+            engine.handle(Event::Initial(input, closed), Duration::ZERO);
         }
         (fake, chip, engine, sink)
     }

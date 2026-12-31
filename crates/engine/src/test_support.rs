@@ -3,7 +3,8 @@
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
@@ -13,6 +14,26 @@ use midiweaver_io::midi::{Backend, Port, Received, Receiver, Sink};
 pub fn config(example: &str) -> Config {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     config::load(&examples.join(example)).unwrap()
+}
+
+/// A copy of an example, to change it. `name` must be unique, because tests run
+/// in parallel.
+pub fn copy(example: &str, name: &str) -> PathBuf {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples")
+        .join(example);
+    let to = std::env::temp_dir().join(format!("midiweaver-{}-copy-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&to);
+    for folder in ["", "patches"] {
+        fs::create_dir_all(to.join(folder)).unwrap();
+        let files = fs::read_dir(from.join(folder)).into_iter().flatten();
+        for file in files.map(|file| file.unwrap()) {
+            if file.path().is_file() {
+                fs::copy(file.path(), to.join(folder).join(file.file_name())).unwrap();
+            }
+        }
+    }
+    to
 }
 
 #[derive(Clone, Default)]

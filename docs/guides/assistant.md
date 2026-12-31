@@ -59,6 +59,7 @@ For example:
 | `status` | shows what is running, with the active scene and the devices |
 | `scene` | changes the scene of what is running |
 | `panic` | releases every note of what is running |
+| `reload` | makes what is running read its folder again |
 | `read` | reads the configuration or this documentation |
 | `write` | writes a file of the configuration, then checks it |
 | `check` | checks the configuration |
@@ -70,7 +71,7 @@ For example:
 - What it reads is sent to the company that runs the assistant.
 - Your instruments can sound when it uses `send` or `try`. **Do not use it during a concert.**
 
-To play with the result, start it yourself: `midiweaver run first`. Stop it before the next test. If MidiWeaver [starts with the Pi](start-with-the-pi.md), also stop the service before a test: `sudo systemctl stop midiweaver@$USER`. To let the assistant write the configuration that the service runs, give it the folder `midiweaver`, and restart the service when you are happy with the result.
+To play with the result, start it yourself: `midiweaver run first`. Stop it before the next test. If MidiWeaver [starts with the Pi](start-with-the-pi.md), also stop the service before a test: `sudo systemctl stop midiweaver@$USER`. To let the assistant write the configuration that the service runs, give it the folder `midiweaver`: it can then apply its changes with `reload`, without stopping the service.
 
 ## Good to know
 Without a keyboard, it can still test a configuration: the input must have `device = "Midi Through"`, a virtual port of Linux, and `try` sends the notes there.

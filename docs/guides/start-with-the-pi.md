@@ -32,23 +32,23 @@ To go back to the current scene after a power cut, also add [`resume = true`](sc
 
 | To | Command |
 |---|---|
-| apply a configuration that you changed | `sudo systemctl restart midiweaver@$USER` |
+| apply a configuration that you changed | [`midiweaver reload`](../reference/commands.md#status-scene-panic-and-reload) |
 | see if it runs, its scene and its devices | `midiweaver status` |
 | change the scene | `midiweaver scene <name>` |
 | release every note | `midiweaver panic` |
-| see why it does not run | `systemctl status midiweaver@$USER` |
+| see why it does not run | `midiweaver status`, then `systemctl status midiweaver@$USER` |
 | read its messages as they come | `journalctl -fu midiweaver@$USER` |
 | stop it until the next start of the Pi | `sudo systemctl stop midiweaver@$USER` |
 | no longer start it with the Pi | `sudo systemctl disable --now midiweaver@$USER` |
 
-After installing a new version of MidiWeaver, restart the service: until then, the old one keeps running.
+After installing a new version of MidiWeaver, restart the service with `sudo systemctl restart midiweaver@$USER`: until then, the old one keeps running.
 
 **Stop the service before a test**, whether you use `midiweaver run` yourself or [an assistant](assistant.md). Otherwise two MidiWeavers run at once: notes are sent twice, and the switches are already in use. `midiweaver monitor` without a folder works alongside it.
 
 ## What it does by itself
 - **A MIDI device is missing:** it starts without it, and connects it when it appears.
 - **It stops because of a problem,** such as a chip that does not answer: it starts again after 2 seconds, as long as needed.
-- **The configuration has an error:** it stops and does not try again. The error is in its messages. Correct it, then restart the service.
+- **The configuration has an error:** it waits. `midiweaver status` shows the error. Correct it, then run `midiweaver reload`.
 - **The Pi is shut down:** every note is released first.
 
 Pulling the plug is not a clean shutdown: nothing can be sent any more, so a note may keep sounding on the synthesizer. If you can, shut the Pi down with `sudo poweroff`.

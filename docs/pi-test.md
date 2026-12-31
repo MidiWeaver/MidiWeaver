@@ -101,11 +101,17 @@ Put an example that works in `~/midiweaver` and [turn the service on](guides/sta
 
 1. Restart the Pi: it must play without a login. Note how long it takes.
 2. `sudo pkill -KILL midiweaver`: it must play again after about 2 seconds.
-3. Put a mistake in `setup.toml` and restart the service: `systemctl status` must show the error, and no new attempt. Correct it and restart again.
+3. Put a mistake in `setup.toml` and restart the service: `midiweaver status` must show the error. Correct it and run `midiweaver reload`: it must play.
 4. Shut the Pi down while holding a key: the note must stop.
 
 5. Put `06-scenes` in `~/midiweaver`, adapted to your devices, and restart the service. `midiweaver status` must show the scene and the devices, also after one is unplugged. Hold a key and run `midiweaver scene chorus`: it must change like with the button, and the note must stop when you release the key.
-6. Do the same with `midiweaver run` started by hand, the service being stopped.
+6. With the same example, in this order, using `midiweaver reload` each time:
+   - Hold a key: the note must stop. The scene must stay, and nothing else must be heard.
+   - Change a patch or a route: the change must be there at once, and a knob must go on from where it is.
+   - Put a mistake in `setup.toml`: the error must be shown, and the keyboard must keep working. Correct it.
+   - With a switch, a pot or a DIN socket, change its pin, its channel or its port in `hardware.toml`, then put it back: it must work again each time. Note how long the music stops.
+   - With `19-clock` and a drum machine that plays: it must not stop or lose the tempo.
+7. Do the same with `midiweaver run` started by hand, the service being stopped.
 
 Turn the service off before the next step: `sudo systemctl disable --now midiweaver@$USER`.
 

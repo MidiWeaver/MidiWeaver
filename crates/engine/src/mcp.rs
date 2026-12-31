@@ -36,7 +36,8 @@ You cannot see or hear anything: ask the person to play, turn or press, call `mo
 `try` at that moment, then ask what they hear.
 `send` and `try` can make instruments sound: say so before using them, and not during a concert.
 MidiWeaver may already run, which `status` tells. Before `try`, ask the person to stop it: if it \
-is a system service, with `sudo systemctl stop midiweaver@<user>`, or notes are sent twice.";
+is a system service, with `sudo systemctl stop midiweaver@<user>`, or notes are sent twice. If it \
+already runs this folder, `reload` applies what you have written.";
 
 const PARSE_ERROR: i32 = -32700;
 const INVALID_REQUEST: i32 = -32600;
@@ -331,7 +332,7 @@ mod tests {
         let results: Vec<&Value> = answers.iter().map(|answer| &answer["result"]).collect();
         assert_eq!(results[0]["supportedVersions"], json!([VERSION]));
         assert_eq!(results[0]["capabilities"], json!({ "tools": {} }));
-        assert_eq!(results[1]["tools"].as_array().unwrap().len(), 10);
+        assert_eq!(results[1]["tools"].as_array().unwrap().len(), 11);
         for result in &results[..2] {
             assert_eq!(result["cacheScope"], "public");
             assert!(result["ttlMs"].is_u64());

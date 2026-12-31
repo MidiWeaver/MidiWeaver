@@ -2,7 +2,7 @@
 //! outputs. It never waits on anything but its events.
 
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::SyncSender;
+use std::sync::mpsc::{Sender, SyncSender};
 use std::time::Duration;
 
 use midiweaver_core::midi::Message;
@@ -12,6 +12,8 @@ use midiweaver_io::midi::Sink;
 use crate::state::SharedScene;
 
 pub enum Event {
+    /// The state of a switch at startup: whether it is closed.
+    Initial(PortId, bool),
     Midi(PortId, Message),
     /// A potentiometer moved: its raw reading.
     Adc(PortId, u16),
@@ -27,8 +29,24 @@ pub enum Event {
     OutputDisconnected(PortId),
     /// Selects a scene, by its position.
     Scene(usize),
+    /// Goes on with another configuration.
+    Load(Box<Load>),
     Panic,
     Stop,
+}
+
+/// Another configuration, prepared away from the real-time thread.
+pub struct Load {
+    pub router: Router,
+    pub log: SyncSender<Log>,
+    /// The events name the inputs as when they were opened: the place that each
+    /// of these has in `router`. `None` for one that sends no event.
+    pub inputs: Vec<Option<PortId>>,
+    /// The new outputs, not connected yet. `None` if they are the same.
+    pub outputs: Option<Vec<Output>>,
+    /// Receives what is no longer used, to drop it away from the real-time
+    /// thread.
+    pub done: Sender<Box<Self>>,
 }
 
 /// Printed by another thread.
@@ -55,7 +73,8 @@ pub enum Log {
     Full,
 }
 
-struct Output {
+#[derive(Default)]
+pub struct Output {
     sink: Option<Box<dyn Sink>>,
     /// A failure is reported once, until a message goes through again.
     failed: bool,
@@ -63,6 +82,8 @@ struct Output {
 
 pub struct Engine {
     router: Router,
+    /// See [`Load::inputs`]. Empty if they have not changed.
+    inputs: Vec<Option<PortId>>,
     outputs: Vec<Output>,
     bytes: Vec<u8>,
     /// Entries are dropped rather than waiting for the printer.
@@ -76,12 +97,8 @@ impl Engine {
     pub fn new(router: Router, outputs: usize, log: SyncSender<Log>, log_events: bool) -> Self {
         Self {
             router,
-            outputs: (0..outputs)
-                .map(|_| Output {
-                    sink: None,
-                    failed: false,
-                })
-                .collect(),
+            inputs: Vec::new(),
+            outputs: (0..outputs).map(|_| Output::default()).collect(),
             bytes: Vec::with_capacity(1024),
             log,
             log_events,
@@ -92,11 +109,6 @@ impl Engine {
     /// Keeps `active` up to date from now on.
     pub fn share_scene(&mut self, active: SharedScene) {
         self.active = Some(active);
-    }
-
-    /// The state of a switch at startup: nothing is sent.
-    pub fn init_switch(&mut self, input: PortId, closed: bool) {
-        self.router.init_switch(input, closed);
     }
 
     /// When [`Self::poll`] must next be called.
@@ -177,11 +189,57 @@ impl Engine {
         (router, send)
     }
 
+    /// The event with the place that its input has now. `None` if it is gone.
+    fn translate(&self, mut event: Event) -> Option<Event> {
+        if self.inputs.is_empty() {
+            return Some(event);
+        }
+        if let Event::Initial(input, _)
+        | Event::Midi(input, _)
+        | Event::Adc(input, _)
+        | Event::Switch(input, _)
+        | Event::Turn(input, _)
+        | Event::Unplugged(input)
+        | Event::Silent(input) = &mut event
+        {
+            *input = (*self.inputs.get(input.index())?)?;
+        }
+        Some(event)
+    }
+
+    /// Goes on with another configuration.
+    fn load(&mut self, mut load: Box<Load>) {
+        let (router, send) = self.split();
+        router.replace(&mut load.router, send);
+        std::mem::swap(&mut self.router, &mut load.router);
+        std::mem::swap(&mut self.log, &mut load.log);
+        std::mem::swap(&mut self.inputs, &mut load.inputs);
+        if let Some(outputs) = &mut load.outputs {
+            std::mem::swap(&mut self.outputs, outputs);
+        }
+        self.report(None);
+        let done = load.done.clone();
+        // If nobody waits for it any more, it is dropped here.
+        let _ = done.send(load);
+    }
+
     /// Handles an event at time `now`. Returns `false` once the engine has to
     /// stop.
     pub fn handle(&mut self, event: Event, now: Duration) -> bool {
         self.poll(now);
+        let Some(event) = self.translate(event) else {
+            return true;
+        };
         match event {
+            Event::Load(load) => {
+                self.load(load);
+                return true;
+            }
+            Event::Initial(input, closed) => {
+                // Nothing is sent.
+                self.router.init_switch(input, closed);
+                return true;
+            }
             Event::OutputConnected(id, sink) => {
                 self.outputs[id.index()] = Output {
                     sink: Some(sink),
@@ -229,7 +287,10 @@ impl Engine {
                 router.stop(send);
                 return false;
             }
-            Event::OutputConnected(..) | Event::OutputDisconnected(..) => {}
+            Event::Initial(..)
+            | Event::OutputConnected(..)
+            | Event::OutputDisconnected(..)
+            | Event::Load(_) => {}
         }
         true
     }
