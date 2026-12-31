@@ -23,6 +23,14 @@ impl Draft {
     pub fn read(text: &str) -> Result<Self, String> {
         Ok(Self(entries(parse(text)?.as_table())))
     }
+
+    /// Whether `text` says the same, whatever its comments.
+    ///
+    /// # Errors
+    /// Says why `text` cannot be read.
+    pub fn is_same(&self, text: &str) -> Result<bool, String> {
+        Ok(is_same_table(parse(text)?.as_table(), &self.0))
+    }
 }
 
 fn entries(table: &dyn TableLike) -> Entries {

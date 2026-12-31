@@ -1,0 +1,230 @@
+//! What someone changes in a page: tried on the configuration as it is now, and
+//! then written.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
+
+use midiweaver_core::config::{self, Changes, ConfigError, Draft, Notice, Overview};
+use serde_json::{Value, json};
+
+use crate::store::{self, Seen};
+
+/// The content of some files, or `None` for one that is not there.
+type Drafts = BTreeMap<String, Option<Draft>>;
+
+/// What a draft makes of the files.
+struct Prepared {
+    changes: Changes,
+    /// What it replaces.
+    seen: Seen,
+    /// The files that no longer say what the draft began with.
+    outdated: Vec<String>,
+}
+
+/// `request` holds the new content of some files, in `files`, and what they said
+/// when the draft was begun, in `from`.
+fn prepare(dir: &Path, mut request: Value) -> Result<Prepared, String> {
+    let mut drafts = |key: &str| -> Result<Drafts, String> {
+        serde_json::from_value(request[key].take()).map_err(|error| format!("`{key}`: {error}"))
+    };
+    let (files, from) = (drafts("files")?, drafts("from")?);
+    let mut prepared = Prepared {
+        changes: Changes::new(),
+        seen: Seen::new(),
+        outdated: Vec::new(),
+    };
+    for (file, draft) in files {
+        store::check_name(&file)?;
+        let text = match fs::read_to_string(dir.join(&file)) {
+            Ok(text) => Some(text),
+            Err(error) if error.kind() == ErrorKind::NotFound => None,
+            Err(error) => return Err(format!("{file}: {error}")),
+        };
+        let is_current = match (&text, from.get(&file).and_then(Option::as_ref)) {
+            // A file that is wrong now was right then.
+            (Some(text), Some(from)) => from.is_same(text).unwrap_or(false),
+            (None, None) => true,
+            _ => false,
+        };
+        if !is_current {
+            prepared.outdated.push(file.clone());
+        }
+        let new = draft.map(|draft| {
+            // A file that is wrong now is not in the way of the checks.
+            let text = text.as_deref().unwrap_or_default();
+            config::merge(text, &draft).or_else(|_| config::merge("", &draft))
+        });
+        let new = new.transpose();
+        prepared.changes.insert(
+            file.clone(),
+            new.map_err(|error| format!("{file}: {error}"))?,
+        );
+        prepared.seen.insert(file, text);
+    }
+    Ok(prepared)
+}
+
+/// What a page shows of a configuration, or of its errors.
+pub fn shown(dir: &Path, overview: Result<Overview, Vec<ConfigError>>) -> Value {
+    let shown = match overview {
+        Ok(overview) => serde_json::to_value(&overview),
+        Err(errors) => {
+            let errors = errors.iter().map(|error| Notice::new(dir, error));
+            serde_json::to_value(errors.collect::<Vec<_>>())
+                .map(|errors| json!({ "errors": errors }))
+        }
+    };
+    shown.unwrap_or_default()
+}
+
+/// Changes nothing. Returns the configuration that this would make, and the text
+/// of the files.
+pub fn check(dir: &Path, request: Value) -> Result<Value, String> {
+    let Prepared {
+        changes, outdated, ..
+    } = prepare(dir, request)?;
+    let overview = config::overview_changed(dir, &changes);
+    Ok(json!({
+        "outdated": outdated,
+        "config": shown(dir, overview),
+        "texts": changes,
+    }))
+}
+
+/// Writes the files if nobody else has changed them, and makes the engine that
+/// runs them read them. `reload` says whether there is one.
+pub fn apply(
+    dir: &Path,
+    request: Value,
+    reload: impl FnOnce() -> Result<bool, String>,
+) -> Result<Value, String> {
+    let prepared = prepare(dir, request)?;
+    if !prepared.outdated.is_empty() {
+        return Ok(json!({ "outdated": prepared.outdated }));
+    }
+    match store::apply(dir, &prepared.changes, &prepared.seen, reload) {
+        Ok((_, _, runs)) => Ok(json!({
+            "outdated": [],
+            "config": shown(dir, config::overview(dir)),
+            "runs": runs,
+        })),
+        Err(error) => Ok(json!({ "outdated": [], "failed": error })),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::test_support::copy;
+
+    fn read(dir: &Path, file: &str) -> String {
+        fs::read_to_string(dir.join(file)).unwrap()
+    }
+
+    /// The files as a page has them, and the same with a deeper reverb.
+    fn change(dir: &Path) -> (Value, Value) {
+        let shown = shown(dir, config::overview(dir));
+        let from = json!({ "hardware.toml": shown["files"]["hardware.toml"] });
+        let mut files = from.clone();
+        files["hardware.toml"]["inputs"]["reverb"]["pickup"] = json!(true);
+        (from, files)
+    }
+
+    fn request(from: &Value, files: &Value) -> Value {
+        json!({ "from": from, "files": files })
+    }
+
+    fn open(name: &str) -> (PathBuf, Value, Value) {
+        let dir = copy("04-controls", name);
+        let (from, files) = change(&dir);
+        (dir, from, files)
+    }
+
+    #[test]
+    fn a_draft_is_checked_without_a_change() {
+        let (dir, from, mut files) = open("draft-check");
+        let before = read(&dir, "hardware.toml");
+        let answer = check(&dir, request(&from, &files)).unwrap();
+        assert_eq!(answer["outdated"], json!([]));
+        let shown = &answer["config"]["files"]["hardware.toml"];
+        assert_eq!(*shown, files["hardware.toml"]);
+        let text = answer["texts"]["hardware.toml"].as_str().unwrap();
+        assert!(text.contains("pickup = true"));
+        assert_eq!(text.lines().next(), before.lines().next());
+
+        files["hardware.toml"]["inputs"]["reverb"]["cc"] = json!(200);
+        let answer = check(&dir, request(&from, &files)).unwrap();
+        assert_eq!(answer["config"]["errors"][0]["file"], "hardware.toml");
+        assert_eq!(read(&dir, "hardware.toml"), before);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_draft_is_applied() {
+        let (dir, from, files) = open("draft-apply");
+        let answer = apply(&dir, request(&from, &files), || Ok(true)).unwrap();
+        assert_eq!(answer["runs"], true);
+        assert!(read(&dir, "hardware.toml").contains("pickup = true"));
+        assert!(dir.join("history/hardware.toml.1").exists());
+        // The page goes on from what it receives.
+        assert_eq!(
+            answer["config"]["files"]["hardware.toml"],
+            files["hardware.toml"]
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_the_engine_refuses_is_not_kept() {
+        let (dir, from, files) = open("draft-refused");
+        let before = read(&dir, "hardware.toml");
+        let refused = || Err("cannot open the chip".into());
+        let answer = apply(&dir, request(&from, &files), refused).unwrap();
+        let failed = answer["failed"].as_str().unwrap();
+        assert_eq!(failed, "cannot open the chip\nthe previous files are back");
+        assert_eq!(read(&dir, "hardware.toml"), before);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_has_changed_is_not_overwritten() {
+        let (dir, from, files) = open("draft-outdated");
+        let file = dir.join("hardware.toml");
+        let text = read(&dir, "hardware.toml");
+        // A comment changes nothing for the draft, and stays.
+        fs::write(&file, format!("{text}# mine\n")).unwrap();
+        let answer = check(&dir, request(&from, &files)).unwrap();
+        assert_eq!(answer["outdated"], json!([]));
+        let checked = answer["texts"]["hardware.toml"].as_str().unwrap();
+        assert!(checked.contains("# mine"));
+
+        let other = text.replace("cc = 16", "cc = 17");
+        for other in [other, "[inputs".into()] {
+            assert_ne!(other, text);
+            fs::write(&file, &other).unwrap();
+            let request = || request(&from, &files);
+            let answer = apply(&dir, request(), || panic!("not applied")).unwrap();
+            assert_eq!(answer, json!({ "outdated": ["hardware.toml"] }));
+            assert_eq!(read(&dir, "hardware.toml"), other);
+            let answer = check(&dir, request()).unwrap();
+            assert_eq!(answer["outdated"], json!(["hardware.toml"]));
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_files_of_a_configuration_can_change() {
+        let (dir, ..) = open("draft-names");
+        for file in ["../x.toml", "patches/../x.toml", "state.toml", "/etc/x"] {
+            let files = json!({ file: {} });
+            let error = check(&dir, request(&json!({}), &files)).unwrap_err();
+            assert!(error.contains("cannot be written"), "{error}");
+        }
+        assert!(check(&dir, json!({ "files": 1 })).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

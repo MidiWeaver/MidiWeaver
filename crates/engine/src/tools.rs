@@ -16,7 +16,7 @@ use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Map, Value, json};
 
 use crate::control;
-use crate::store::{self, Folder, Seen};
+use crate::store::{self, Folder, Seen, is_configuration};
 
 /// Where the package installs `docs` and `examples`.
 const INSTALLED: &str = "/usr/share/doc/midiweaver";
@@ -366,22 +366,7 @@ impl Tools {
 }
 
 fn check_names(changes: &Changes) -> Result<(), String> {
-    match changes.keys().find(|file| !is_configuration(file)) {
-        Some(file) => Err(format!(
-            "`{file}` cannot be written: only hardware.toml, setup.toml and patches/<name>.toml"
-        )),
-        None => Ok(()),
-    }
-}
-
-/// A file that the engine reads.
-fn is_configuration(file: &str) -> bool {
-    let patch = |file: &str| {
-        let name = file.strip_prefix("patches/")?.strip_suffix(".toml")?;
-        let allowed = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-        (!name.is_empty() && name.chars().all(allowed)).then_some(())
-    };
-    matches!(file, "hardware.toml" | "setup.toml") || patch(file).is_some()
+    changes.keys().try_for_each(|file| store::check_name(file))
 }
 
 /// Adds the files of `root`/`folder`. The subfolders of the configuration

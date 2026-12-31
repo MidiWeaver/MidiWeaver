@@ -32,7 +32,7 @@ pub use node::{
     Order, Oscillation, Outside, Selection, Setting, Shape, Slot,
 };
 pub(crate) use node::{Recall, last_position};
-pub use overview::{Notice, Overview, overview};
+pub use overview::{Notice, Overview, overview, overview_changed};
 use patch::{Patch, SYSTEM};
 pub use send::Send;
 pub use sent::Sent;
