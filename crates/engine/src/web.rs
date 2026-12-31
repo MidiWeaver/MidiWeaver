@@ -337,7 +337,14 @@ impl Server {
         let mut heard = Instant::now();
         let mut pinged = Instant::now();
         let mut tries = Tries::new();
+        let mut rest = watch::TICK;
         loop {
+            // The page hears each note of its trial when it is played.
+            let next = tries.rest(watch::TICK);
+            if next != rest {
+                rest = next;
+                socket.get_ref().set_read_timeout(Some(rest))?;
+            }
             match socket.read() {
                 Ok(Message::Text(text)) => {
                     heard = Instant::now();
@@ -353,6 +360,9 @@ impl Server {
             }
             for news in page.news() {
                 socket.send(Message::Text(news))?;
+            }
+            if let Some(sound) = tries.sound() {
+                socket.send(Message::text(sound))?;
             }
             if let Some(news) = tries.news() {
                 socket.send(Message::text(news))?;
