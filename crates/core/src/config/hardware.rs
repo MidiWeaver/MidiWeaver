@@ -13,6 +13,9 @@ use super::node::{self, Node};
 use crate::midi::Message;
 use crate::value::{TypeSet, ValueType};
 
+/// That of a DIN socket, unless `port` gives another one.
+pub const SERIAL_PORT: &str = "ttyAMA0";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hardware {
     pub inputs: BTreeMap<String, Input>,
@@ -334,6 +337,15 @@ pub struct UsbKeys {
     pub serial: Option<String>,
     /// Where the device is plugged, such as `1-1.3`.
     pub path: Option<String>,
+}
+
+impl UsbKeys {
+    /// From the keys of `hardware.toml`, where the id can be in capitals.
+    #[must_use]
+    pub fn new(id: Option<String>, serial: Option<String>, path: Option<String>) -> Self {
+        let id = id.map(|id| id.to_ascii_lowercase());
+        Self { id, serial, path }
+    }
 }
 
 /// `spi0.1` is bus 0, chip select 1.
@@ -779,7 +791,7 @@ fn din(
             && name.ends_with(|c: char| c.is_ascii_digit());
         valid.then(|| text.to_owned())
     })?;
-    let port = port.unwrap_or_else(|| "ttyAMA0".into());
+    let port = port.unwrap_or_else(|| SERIAL_PORT.into());
     if HEADER_PORTS.contains(&port.as_str()) {
         wires.buses.push((vec![14, 15], "the serial port"));
     }
@@ -800,7 +812,7 @@ fn port(fields: &mut Fields) -> Option<(String, UsbKeys)> {
     let id = optional(fields, "usb_id", "like \"1c75:0288\"", |text| {
         let (vendor, product) = text.split_once(':')?;
         let hex = |part: &str| part.len() == 4 && part.bytes().all(|b| b.is_ascii_hexdigit());
-        (hex(vendor) && hex(product)).then(|| text.to_ascii_lowercase())
+        (hex(vendor) && hex(product)).then(|| text.to_owned())
     });
     let serial = optional(fields, "usb_serial", "a serial number", |text| {
         Some(text.to_owned())
@@ -810,11 +822,7 @@ fn port(fields: &mut Fields) -> Option<(String, UsbKeys)> {
         let number = |part: &str| digits(part).is_some();
         (number(bus) && ports.split('.').all(number)).then(|| text.to_owned())
     });
-    let usb = UsbKeys {
-        id: id?,
-        serial: serial?,
-        path: path?,
-    };
+    let usb = UsbKeys::new(id?, serial?, path?);
     Some((device?, usb))
 }
 

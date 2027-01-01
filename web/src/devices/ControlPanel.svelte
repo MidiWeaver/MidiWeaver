@@ -6,9 +6,7 @@
     CONTROL_ICONS,
     PLAIN,
     SPEEDS,
-    areClicks,
     clicksOf,
-    isClick,
     isKept,
     learned,
     makeEndless,
@@ -76,13 +74,15 @@
   let [lefts, rights] = $state([0, 0]);
   let teaching = $state<"right" | "left" | "failed" | null>(null);
   let right = $state(0);
+  /** What the other way can send then. */
+  let others = $state.raw<number[]>([]);
   let moving = $state(false);
 
   $effect(() =>
     desk.link.listen((heard) => {
       const applied = config?.files["hardware.toml"];
       const from = input.source ?? name;
-      if (!applied || !isFrom(heard, from, doc, applied, desk.link.ports)) return;
+      if (!applied || !isFrom(heard, from, doc, applied)) return;
       if (moving) {
         // Another message for the same control.
         const other = learned(from, heard);
@@ -103,7 +103,7 @@
       }
       if (!isOf(heard, input) || heard.value === undefined) return;
       raw = heard.value;
-      if (teaching) return teach(Number(raw));
+      if (teaching) return teach(Number(raw), heard.opposite ?? []);
       if (encoder) {
         const clicks = clicksOf(input, raw);
         if (clicks > 0) rights += clicks;
@@ -113,12 +113,13 @@
     }),
   );
 
-  function teach(value: number) {
+  function teach(value: number, opposite: number[]) {
     if (teaching === "right") {
       right = value;
-      teaching = isClick(value) ? "left" : "failed";
+      others = opposite;
+      teaching = others.length ? "left" : "failed";
     } else if (teaching === "left" && value !== right) {
-      const isPair = areClicks(right, value);
+      const isPair = others.includes(value);
       teaching = isPair ? null : "failed";
       if (isPair) edit((item) => makeEndless(item, right, value));
     }

@@ -6,7 +6,7 @@
   import type { Desk } from "../lib/desk.svelte";
   import { add, freeName, isFree } from "../lib/doc";
   import { HELP } from "../lib/help";
-  import { nameFor, shortName } from "../lib/ports";
+  import { nameFor } from "../lib/ports";
   import { preferences } from "../lib/prefs.svelte";
   import Icons from "./Icons.svelte";
   import NameField from "./NameField.svelte";
@@ -15,7 +15,7 @@
   const w = $derived(preferences.words.devices);
   const { doc } = $derived(desk.draft);
   let isAbsent = $state(false);
-  let device = $derived(port ? shortName(desk.link.ports?.midi ?? [], port) : "");
+  let device = $derived(port?.device ?? "");
   let sends = $derived(port?.sends ?? true);
   let receives = $derived(port?.receives ?? false);
   let icon = $state<(typeof DEVICE_ICONS)[number]>("usb");

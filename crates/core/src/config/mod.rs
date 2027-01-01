@@ -25,7 +25,7 @@ use serde::de::DeserializeOwned;
 use fields::{Problem, Problems};
 pub use hardware::{
     Bank, ControlMessage, Expander, ExpanderPin, Hardware, Input, Output, Pins, Reads, Relative,
-    SpiBus, UsbKeys,
+    SERIAL_PORT, SpiBus, UsbKeys,
 };
 #[cfg(test)]
 pub(crate) use node::names as node_names;

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import type { Config, Input } from "../../src/lib/config";
-import { areClicks, learned, makeEndless, makePlain, read } from "../../src/lib/control";
+import { learned, makeEndless, makePlain, read } from "../../src/lib/control";
 import {
   type Doc,
   add,
@@ -180,15 +180,13 @@ test("a name is free, and suits the files", () => {
 });
 
 test("a control is learned from its message", () => {
-  const cc = { type: "cc", channel: 1, cc: 20, value: 0 };
+  const cc = { type: "cc", channel: 1, cc: 20 };
   const knob = { type: "cc", source: "desk", channel: 1, cc: 20, exclusive: true };
-  expect(learned("desk", cc)).toEqual(knob);
-  const pad = { type: "note", channel: 10, note: 36, value: 90 };
-  expect(learned("desk", pad)?.note).toBe(36);
-  // A release, a command, or a contact.
+  expect(learned("desk", { ...cc, value: 0, control: cc })).toEqual(knob);
+  const pad = { type: "note", channel: 10, note: 36 };
+  expect(learned("desk", { ...pad, value: 90, control: pad })).toMatchObject({ note: 36, icon: "pad" });
+  // The server says that it cannot be one, such as a release.
   expect(learned("desk", { ...pad, value: 0 })).toBe(null);
-  expect(learned("desk", { ...cc, cc: 123 })).toBe(null);
-  expect(learned("desk", { type: "pin", pin: 5 })).toBe(null);
 });
 
 test("an endless encoder loses what is for a knob", () => {
@@ -197,7 +195,6 @@ test("an endless encoder loses what is for a knob", () => {
   expect(knob).toEqual({ type: "cc", cc: 64, right: 65, left: 63, as: "unipolar" });
   makePlain(knob);
   expect(knob).toEqual({ type: "cc", cc: 64, as: "unipolar" });
-  expect([areClicks(1, 127), areClicks(1, 65), areClicks(65, 127)]).toEqual([true, true, false]);
 });
 
 test.each<[Input, number | boolean, number | null]>([

@@ -152,6 +152,11 @@ export class Link {
     this.#send({ call: "turn", name, value });
   }
 
+  /** Asks which ports these devices are: the answer is in `ports`. */
+  find(devices: object) {
+    this.#send({ call: "devices", ...devices });
+  }
+
   /** Gives everything that comes from the devices, and with `pins` the free pins
    * of the Pi whose contact closes. Returns what ends it. */
   listen(hear: (heard: Heard) => void, pins = false): () => void {

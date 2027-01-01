@@ -2,6 +2,7 @@
 //! away from the real-time thread.
 
 use std::any::Any;
+use std::borrow::Borrow;
 use std::fmt;
 use std::sync::mpsc::Sender;
 
@@ -168,7 +169,7 @@ impl<B: Backend> Devices<B> {
             }
 
             let found = match &device.wanted {
-                Wanted::Midi { device, usb } => matching(ports, device, usb),
+                Wanted::Midi { device, usb } => matching(ports.iter(), device, usb),
                 Wanted::Din(_) => ports.iter().collect(),
             };
             let problem = match found.as_slice() {
@@ -228,18 +229,21 @@ fn has_keys(port: &Port, keys: &UsbKeys) -> bool {
 /// The ports that a device designates, among those with its USB keys: those
 /// with exactly its name, or else those whose name contains it. Case is ignored
 /// in names.
-fn matching<'a>(ports: &'a [Port], device: &str, usb: &UsbKeys) -> Vec<&'a Port> {
+pub fn matching<'a, P: Borrow<Port>>(
+    ports: impl Iterator<Item = &'a P>,
+    device: &str,
+    usb: &UsbKeys,
+) -> Vec<&'a P> {
     let device = device.to_lowercase();
-    let ports = || ports.iter().filter(|port| has_keys(port, usb));
-    let exact: Vec<&Port> = ports()
-        .filter(|port| port.name.to_lowercase() == device)
+    let name = |port: &P| port.borrow().name.to_lowercase();
+    let ports = ports.filter(|port| has_keys((*port).borrow(), usb));
+    let part: Vec<&P> = ports.filter(|port| name(port).contains(&device)).collect();
+    let exact: Vec<&P> = part
+        .iter()
+        .copied()
+        .filter(|port| name(port) == device)
         .collect();
-    if !exact.is_empty() {
-        return exact;
-    }
-    ports()
-        .filter(|port| port.name.to_lowercase().contains(&device))
-        .collect()
+    if exact.is_empty() { part } else { exact }
 }
 
 /// The serial port `name`, such as `ttyAMA0`, or else the only one of `ports`
@@ -250,7 +254,7 @@ pub fn find(backend: &mut impl Backend, ports: &[Port], name: &str) -> Result<Po
             format!("/dev/{name} does not exist: check that the serial port is enabled")
         });
     }
-    match matching(ports, name, &UsbKeys::default()).as_slice() {
+    match matching(ports.iter(), name, &UsbKeys::default()).as_slice() {
         [port] => Ok((*port).clone()),
         [] => Err(format!("no port matches `{name}`: see `midiweaver ports`")),
         _ => Err(format!("several ports match `{name}`")),
@@ -517,12 +521,9 @@ mod tests {
         });
 
         let found = |id: Option<&str>, serial: Option<&str>, path: Option<&str>| -> Vec<&str> {
-            let keys = UsbKeys {
-                id: id.map(Into::into),
-                serial: serial.map(Into::into),
-                path: path.map(Into::into),
-            };
-            matching(&ports, "pad", &keys)
+            let [id, serial, path] = [id, serial, path].map(|key| key.map(Into::into));
+            let keys = UsbKeys::new(id, serial, path);
+            matching(ports.iter(), "pad", &keys)
                 .iter()
                 .map(|port| port.id.as_str())
                 .collect()
@@ -542,7 +543,7 @@ mod tests {
             usb: None,
         });
         let names = |device| -> Vec<&str> {
-            matching(&ports, device, &UsbKeys::default())
+            matching(ports.iter(), device, &UsbKeys::default())
                 .iter()
                 .map(|port| port.name.as_str())
                 .collect()
