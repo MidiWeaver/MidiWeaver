@@ -532,6 +532,7 @@ dependencies = [
  "httparse",
  "midiweaver-core",
  "midiweaver-io",
+ "proptest",
  "rustix",
  "serde_json",
  "signal-hook",

@@ -96,5 +96,8 @@ serde_json.workspace = true
 signal-hook.workspace = true
 tungstenite.workspace = true
 
+[dev-dependencies]
+proptest.workspace = true
+
 [lints]
 workspace = true

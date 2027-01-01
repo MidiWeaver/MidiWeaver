@@ -194,6 +194,9 @@ pub fn respond(stream: &mut impl Write, status: u16, headers: &str, body: &[u8])
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+    use proptest::sample::select;
+
     use super::*;
 
     /// Gives a few bytes at a time.
@@ -272,5 +275,53 @@ mod tests {
         }
         let text = "GET / HTTP/1.1\r\nHost:\r\nOrigin: http://\r\n\r\n";
         assert!(!read(text).unwrap().is_from_here());
+    }
+
+    /// What makes requests, in any order.
+    fn piece() -> impl Strategy<Value = Vec<u8>> {
+        let known = [
+            "GET ",
+            "POST ",
+            "/api/check",
+            "/",
+            "?",
+            "%",
+            " HTTP/1.1",
+            "\r\n",
+            "\r\n\r\n",
+            "\n",
+            "Host: a",
+            "Origin: http://a",
+            "Origin: http://",
+            "Cookie: midiweaver=",
+            "Cookie: =;;=",
+            "Content-Length: ",
+            "Transfer-Encoding: chunked",
+            "4",
+            "-1",
+            "99999999999999999999",
+            ":",
+        ];
+        prop_oneof![
+            9 => select(known.to_vec()).prop_map(|text| text.as_bytes().to_vec()),
+            1 => prop::collection::vec(any::<u8>(), 0..9),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 2000, failure_persistence: None, ..ProptestConfig::default() })]
+
+        #[test]
+        fn noise_is_harmless(pieces in prop::collection::vec(piece(), 0..30), is_request: bool) {
+            let mut bytes = pieces.concat();
+            if is_request {
+                bytes.splice(0..0, *b"GET / HTTP/1.1\r\n");
+            }
+            if let Ok(request) = Request::read(&mut Slow(&bytes), |_| 256) {
+                prop_assert!(request.body.len() <= 256);
+                request.cookie("midiweaver");
+                request.is_from_here();
+            }
+        }
     }
 }
