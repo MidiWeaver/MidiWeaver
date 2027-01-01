@@ -67,6 +67,7 @@
 <style>
   .row {
     display: flex;
+    container-type: inline-size;
   }
 
   .chosen {
@@ -131,7 +132,8 @@
     margin-right: 52px;
   }
 
-  @media (max-width: 600px) {
+  /* On a phone, or beside a panel: the name keeps its room. */
+  @container (max-width: 500px) {
     .choose {
       min-height: 52px;
       padding-left: 14px;
