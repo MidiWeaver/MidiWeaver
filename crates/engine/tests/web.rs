@@ -11,6 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use proptest::prelude::*;
+use proptest::sample::{Index, select};
+use proptest::test_runner::TestRunner;
 use serde_json::{Value, json};
 use tungstenite::client::IntoClientRequest;
 use tungstenite::{Message, WebSocket};
@@ -254,6 +257,125 @@ fn a_pause_does_not_close_a_page() {
     }
     page.call(&json!({ "call": "reload" }));
     page.wait("failed", |why| why == "unknown call");
+}
+
+/// Values that are often forgotten.
+fn odd() -> impl Strategy<Value = Value> {
+    let long = "x".repeat(1000);
+    let odd = json!([
+        null, true, false, 0, -1, 1, 0.5, 127, 128, 65536, 9_007_199_254_740_993_i64, i64::MIN, u64::MAX,
+        1e300, "", "é", "\u{0}", "0", "nan", "1bpm", "120bpm", "1/4", "keys", "../setup.toml",
+        "patches/new.toml", "/etc/hostname", long, [], [[]], [0], {}, { "": null }, { "a": { "b": 1 } },
+    ]);
+    select(odd.as_array().unwrap().clone())
+}
+
+/// Every value in `value`, itself included.
+fn count(value: &Value) -> usize {
+    1 + match value {
+        Value::Array(all) => all.iter().map(count).sum(),
+        Value::Object(all) => all.values().map(count).sum::<usize>(),
+        _ => 0,
+    }
+}
+
+/// Puts `other` in the place of the value that has this number.
+fn replace(value: &mut Value, place: &mut usize, other: &Value) {
+    if *place == 0 {
+        *value = other.clone();
+    }
+    // Once it is done, this number is never reached again.
+    *place = place.wrapping_sub(1);
+    match value {
+        Value::Array(all) => all.iter_mut().for_each(|item| replace(item, place, other)),
+        Value::Object(all) => all
+            .values_mut()
+            .for_each(|item| replace(item, place, other)),
+        _ => {}
+    }
+}
+
+/// One of `requests`, with a few other values in it.
+fn damaged(requests: Vec<Value>) -> impl Strategy<Value = Value> {
+    let changes = prop::collection::vec((any::<Index>(), odd()), 1..4);
+    (select(requests), changes).prop_map(|(mut request, changes)| {
+        for (place, other) in changes {
+            let mut place = place.index(count(&request));
+            replace(&mut request, &mut place, &other);
+        }
+        request
+    })
+}
+
+fn runner(cases: u32) -> TestRunner {
+    TestRunner::new(ProptestConfig {
+        cases,
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    })
+}
+
+#[test]
+fn any_draft_has_an_answer() {
+    let site = site("noise");
+    let key = site.enter();
+    let config = site.open(&key).wait("config", |_| true);
+    let files = &config["files"];
+    let ours = format!("{key}{OURS}");
+    let text = "[scenes.a]\n";
+    let requests = vec![
+        json!({ "from": files, "files": files }),
+        json!({ "from": {}, "files": { "patches/new.toml": files["setup.toml"] }, "like": { "patches/new.toml": "setup.toml" } }),
+        json!({ "from": {}, "files": {}, "texts": { "setup.toml": text }, "read": { "setup.toml": text } }),
+    ];
+    let before = fs::read_to_string(site.folder.join("config/setup.toml")).unwrap();
+    let done = runner(300).run(&damaged(requests), |request| {
+        let (status, answer) = site.ask("POST /api/check", &ours, &request.to_string());
+        prop_assert!([200, 400].contains(&status), "{answer}");
+        let (_, body) = answer.split_once("\r\n\r\n").unwrap();
+        prop_assert!(serde_json::from_str::<Value>(body).is_ok(), "{body}");
+        Ok(())
+    });
+    done.unwrap();
+    let after = fs::read_to_string(site.folder.join("config/setup.toml")).unwrap();
+    assert_eq!(after, before);
+}
+
+#[test]
+fn any_call_leaves_the_page_open() {
+    let site = site("calls");
+    let key = site.enter();
+    let through =
+        json!([{ "node": "delay", "time": "1/8" }, { "node": "arpeggiator", "step": "1/16" }]);
+    let patch = json!({
+        "inputs": { "keys": "midi", "knob": "unipolar" },
+        "outputs": { "out": "midi" },
+        "flows": [
+            { "from": "keys", "through": through, "to": "out" },
+            { "from": "knob", "through": [{ "node": "to_cc", "cc": 7, "channel": 1 }], "to": "out" },
+        ],
+    });
+    let begin = json!({ "call": "try", "id": 1, "patch": patch, "tempo": "120bpm", "sound": true });
+    let requests = vec![
+        begin.clone(),
+        json!({ "call": "play", "input": "keys", "note": 60, "velocity": 100 }),
+        json!({ "call": "turn", "name": "knob", "value": 0.5 }),
+        json!({ "call": "listen", "controls": true, "pins": true }),
+        json!({ "call": "scene", "name": "verse" }),
+    ];
+    let calls = prop::collection::vec(damaged(requests), 20);
+    let done = runner(20).run(&calls, |calls| {
+        let mut page = site.open(&key);
+        page.call(&begin);
+        page.wait("trial", |trial| trial["flows"].is_array());
+        for call in calls {
+            page.call(&call);
+        }
+        page.call(&json!({ "call": "other" }));
+        page.wait("failed", |why| why == "unknown call");
+        Ok(())
+    });
+    done.unwrap();
 }
 
 #[test]
