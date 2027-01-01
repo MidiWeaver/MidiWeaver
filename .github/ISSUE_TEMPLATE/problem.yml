@@ -1,0 +1,50 @@
+name: Something does not work
+description: Or is hard to understand.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Simple English is fine. [Solve a problem](https://github.com/MidiWeaver/MidiWeaver/blob/main/docs/guides/troubleshooting.md) may already have the answer.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What did you do, what did you expect, and what happened?
+    validations:
+      required: true
+  - type: dropdown
+    id: pi
+    attributes:
+      label: Raspberry Pi
+      options:
+        - Raspberry Pi 5
+        - Raspberry Pi 4
+        - Raspberry Pi 3+ (3 Model B+ or A+)
+        - Raspberry Pi 3
+        - Another computer
+        - None (documentation, schematics…)
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: "What this prints on the Pi: `dpkg-query --show midiweaver; grep PRETTY /etc/os-release; uname -m`"
+      render: text
+  - type: textarea
+    id: devices
+    attributes:
+      label: Devices
+      description: The keyboards, synthesizers, interfaces and parts that are connected, and what `midiweaver ports` prints.
+  - type: textarea
+    id: messages
+    attributes:
+      label: Messages
+      description: What `midiweaver check <folder>` prints, and the messages of `midiweaver run`, or `journalctl -u midiweaver@$USER` if it starts with the Pi.
+      render: text
+  - type: textarea
+    id: configuration
+    attributes:
+      label: Configuration
+      description: The files `hardware.toml`, `setup.toml` and the patches, if they matter here. You can drop a ZIP of the folder.
