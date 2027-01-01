@@ -1,7 +1,7 @@
 //! A browser of the local network, against the real programs.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -30,7 +30,7 @@ impl Drop for Program {
 struct Site {
     folder: PathBuf,
     port: u16,
-    _web: Program,
+    web: Program,
 }
 
 impl Drop for Site {
@@ -75,11 +75,7 @@ fn site(name: &str) -> Site {
         .read_line(&mut line)
         .unwrap();
     let port = line.trim().rsplit(':').next().unwrap().parse().unwrap();
-    Site {
-        folder,
-        port,
-        _web: web,
-    }
+    Site { folder, port, web }
 }
 
 impl Site {
@@ -124,11 +120,35 @@ impl Site {
         headers.insert("Cookie", key.parse().unwrap());
         let stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         stream.set_read_timeout(Some(PATIENCE)).unwrap();
-        Live(tungstenite::client(request, stream).unwrap().0)
+        Live(tungstenite::client(request, Steady(stream)).unwrap().0)
     }
 }
 
-struct Live(WebSocket<TcpStream>);
+/// The computer that runs the tests can freeze them too.
+struct Steady(TcpStream);
+
+impl Read for Steady {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            match self.0.read(buffer) {
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                result => return result,
+            }
+        }
+    }
+}
+
+impl Write for Steady {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
+struct Live(WebSocket<Steady>);
 
 impl Live {
     /// Waits for what `name` says to be as wanted.
@@ -209,6 +229,31 @@ fn a_page_follows_the_files() {
     let config = page.wait("config", |config| config["errors"].is_array());
     assert_eq!(config["errors"][0]["file"], "setup.toml");
     assert_eq!(config["errors"][0]["line"], 3);
+}
+
+/// As when the system freezes it for a while: what waits for the network is
+/// then interrupted.
+#[test]
+fn a_pause_does_not_close_a_page() {
+    let site = site("pause");
+    let mut page = site.open(&site.enter());
+    page.wait("config", |_| true);
+    let id = site.web.0.id();
+    for _ in 0..10 {
+        for signal in ["STOP", "CONT"] {
+            let kill = format!("kill -{signal} {id}");
+            assert!(
+                Command::new("sh")
+                    .args(["-c", &kill])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+    page.call(&json!({ "call": "reload" }));
+    page.wait("failed", |why| why == "unknown call");
 }
 
 #[test]
