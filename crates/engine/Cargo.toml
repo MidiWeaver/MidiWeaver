@@ -87,6 +87,7 @@ assets = [
     ["../../examples/27-shared-arpeggio/patches/*.toml", "usr/share/doc/midiweaver/examples/27-shared-arpeggio/patches/", "644"],
     ["../../examples/28-force-and-sounds/*.toml", "usr/share/doc/midiweaver/examples/28-force-and-sounds/", "644"],
     ["../../examples/28-force-and-sounds/patches/*.toml", "usr/share/doc/midiweaver/examples/28-force-and-sounds/patches/", "644"],
+    ["../../examples/29-pedals/*.toml", "usr/share/doc/midiweaver/examples/29-pedals/", "644"],
     ["../../examples/latency/*.toml", "usr/share/doc/midiweaver/examples/latency/", "644"],
 ]
 

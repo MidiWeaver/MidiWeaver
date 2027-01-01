@@ -552,6 +552,35 @@ mod tests {
     }
 
     #[test]
+    fn a_pedal_closed_at_rest_is_heard_from_its_first_press() {
+        let config = config("29-pedals");
+        let router = Router::new(&config);
+        let header = FakeHeader::default();
+        header.0.lock().unwrap().closed = vec![22, 23];
+        let mut direct = open_direct(&config, &router, |_| Ok(header.clone()))
+            .unwrap()
+            .unwrap();
+        let output = router.output("synth").unwrap();
+        let mut engine = Engine::new(router, 1, sync_channel(1).0, false);
+        let sink = FakeSink::default();
+        let connected = Event::OutputConnected(output, Box::new(sink.clone()));
+        engine.handle(connected, Duration::ZERO);
+        for (input, closed) in direct.start().unwrap() {
+            engine.handle(Event::Initial(input, closed), Duration::ZERO);
+        }
+        assert!(sink.take().is_empty());
+
+        // Pressed, then pulled out: the socket closes the contact.
+        let (events, received) = channel();
+        for (at, closed, value) in [(100, false, 127), (200, true, 0)] {
+            header.0.lock().unwrap().changes = vec![(22, closed)];
+            assert_eq!(direct.watch(&events), None);
+            pump(&mut engine, &received, at);
+            assert_eq!(sink.take(), [[0xB0, 66, value]]);
+        }
+    }
+
+    #[test]
     fn nothing_is_opened_without_a_pin_of_the_pi() {
         let config = config("02-gpio");
         let router = Router::new(&config);

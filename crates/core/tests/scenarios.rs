@@ -286,6 +286,11 @@ fn sounds() {
 }
 
 #[test]
+fn pedals() {
+    run("pedals.toml");
+}
+
+#[test]
 fn pickup() {
     run("pickup.toml");
 }
