@@ -285,6 +285,9 @@ struct Flow {
     origin: Origin,
     /// With the current value of the live settings.
     through: Vec<Node>,
+    /// How many of them come before the value that `from_` nodes make of a
+    /// message. 0 if there is none.
+    head: usize,
     live: Vec<Live>,
     /// An output, or for a setter the id of its variable.
     to: PortId,
@@ -614,6 +617,7 @@ impl Router {
                 origin,
                 live: live.collect(),
                 through: flow.through.clone(),
+                head: head(&flow.through),
                 to,
                 ends: [None; 2],
                 last: None,
@@ -1177,6 +1181,7 @@ impl Flow {
             scene: self.scene,
             origin: Origin::new(port),
             through,
+            head: 0,
             live: after,
             to: self.to,
             ends: [None; 2],
@@ -1206,7 +1211,17 @@ impl Flow {
         let Some(signal) = self.origin.signal(event) else {
             return;
         };
-        let (before, after) = self.through.split_at(self.remade());
+        let mut source = source;
+        let (signal, start) = match self.convert(&signal) {
+            Converted::Message => (signal, 0),
+            Converted::Value(None) => return,
+            Converted::Value(Some(value)) => {
+                source.key = (0, 0);
+                (value, self.head)
+            }
+        };
+        let remade = self.remade().max(start);
+        let (before, after) = (&self.through[start..remade], &self.through[remade..]);
         pass(before, signal, &mut |signal| {
             if node::is_release(&signal) {
                 motion.release(source);
@@ -1256,6 +1271,14 @@ impl Flow {
         last.last().map_or(0, |(i, _)| i + 1)
     }
 
+    /// What its `from_` nodes make of what it receives.
+    fn convert(&self, signal: &Signal<'_>) -> Converted {
+        match signal {
+            Signal::Midi(message) => convert(&self.through[..self.head], message),
+            _ => Converted::Message,
+        }
+    }
+
     /// Keeps what a flow that combines several inputs receives on its own.
     /// Returns whether there is something new.
     fn receive(&mut self, input: PortId, event: Event<'_>, active: bool) -> bool {
@@ -1270,6 +1293,13 @@ impl Flow {
         }
         let Some(signal) = self.origin.signal(event) else {
             return false;
+        };
+        let signal = match &signal {
+            Signal::Midi(message) => match convert(&self.through[..self.head], message) {
+                Converted::Value(Some(value)) => value,
+                _ => return false,
+            },
+            _ => signal,
         };
         combined.first = value(&signal);
         true
@@ -1313,7 +1343,7 @@ impl Flow {
         self.recall();
         let first = self.combined.as_ref().and_then(|combined| combined.first);
         let mut is_new = false;
-        calculate(&self.through, first, &mut |signal| {
+        calculate(&self.through[self.head..], first, &mut |signal| {
             is_new |= variable.take(&signal);
         });
         is_new
@@ -1340,7 +1370,9 @@ impl Flow {
         // and a bank has no effect without its program.
         let unique = !self.origin.gives_positions();
         let encoder = self.origin.encoder.is_some() && self.combined.is_none();
-        let combined = self.combined.as_mut().filter(|_| unique);
+        // The messages that only go through a calculation have a key.
+        let is_value = self.head == 0 || source.key == (0, 0);
+        let combined = self.combined.as_mut().filter(|_| unique && is_value);
         let exit = Exit {
             mode,
             source,
@@ -1389,10 +1421,11 @@ impl Flow {
         let first = self.combined.as_ref().and_then(|combined| combined.first);
         let place = delay.map(|(node, time)| Place::new(source, node, agenda.now, time));
         let mode = if active { Mode::Send } else { Mode::Follow };
+        let head = self.head;
         let (through, mut exit) = self.exit(mode, source, shared);
         match place {
             Some(place) => {
-                let (before, after) = through.split_at(place.node);
+                let (before, after) = (&through[head..place.node], &through[place.node..]);
                 calculate(before, first, &mut |signal| {
                     // What has begun after the delay also ends after it.
                     if node::is_release(&signal) && agenda.release(place, 0) {
@@ -1407,7 +1440,9 @@ impl Flow {
                 }
             }
             None => {
-                calculate(through, first, &mut |signal| exit.give(&signal, send));
+                calculate(&through[head..], first, &mut |signal| {
+                    exit.give(&signal, send)
+                });
                 exit.finish(None, agenda, send);
             }
         }
@@ -2579,12 +2614,6 @@ impl Flows {
             crate::cost::add();
             let flow = &mut self.list[index];
             let active = active(flow.scene);
-            let shared = Shared {
-                tracker,
-                served,
-                waiting,
-                first,
-            };
             let mut moved = false;
             flow.changed = 0;
             for (id, event) in given.iter().chain(changed) {
@@ -2598,13 +2627,23 @@ impl Flows {
                 arpeggiator.set_hold(settings.hold);
             }
             if flow.combined.is_some() {
+                let mut received = false;
                 for (id, event) in given.iter().chain(changed) {
-                    moved |= flow.receive(*id, *event, active);
+                    received |= flow.receive(*id, *event, active);
                 }
-                if moved {
+                if moved || received {
+                    let shared = Shared {
+                        tracker,
+                        served,
+                        waiting,
+                        first,
+                    };
                     flow.send_combined(index, active, (agenda, beat), shared, send);
                 }
-                continue;
+                // A message that is not a value only goes through.
+                if flow.head == 0 || received {
+                    continue;
+                }
             }
             // A flow that reads a selector or a signal gets its value instead.
             let device = flow.origin.device;
@@ -2621,7 +2660,7 @@ impl Flows {
                 }
                 // What it has just sent may not have come out yet.
                 if delay.is_none() || !agenda.is_busy(index) {
-                    flow.align(shared.tracker);
+                    flow.align(tracker);
                 }
             }
             // Noise must not fill the agenda, nor cross a border again and again.
@@ -2633,16 +2672,25 @@ impl Flows {
             let Some(signal) = flow.origin.signal(event) else {
                 continue;
             };
-            let start = flow.remade();
+            let converted = flow.convert(&signal);
+            let is_value = matches!(converted, Converted::Value(_));
+            // Only what becomes a value can become a press.
+            let (signal, head, start) = match converted {
+                Converted::Message if flow.head > 0 => (signal, 0, 0),
+                Converted::Message => (signal, 0, flow.remade()),
+                Converted::Value(None) => continue,
+                Converted::Value(Some(value)) => (value, flow.head, flow.remade().max(flow.head)),
+            };
             let mut remade = None;
-            pass(&flow.through[..start], signal, &mut |signal| {
+            pass(&flow.through[head..start], signal, &mut |signal| {
                 remade = Some(signal);
             });
             let Some(signal) = remade else { continue };
             let source = Source {
                 input,
                 flow: index,
-                key,
+                // All the messages move the same value.
+                key: if is_value { (0, 0) } else { key },
                 press: 0,
             };
             let mut place = delay.map(|(node, time)| Place::new(source, node, agenda.now, time));
@@ -2663,11 +2711,11 @@ impl Flows {
             let mut motion = flow.motion.map(|index| &mut motions[index]);
             if let Some(velocity) = released
                 && (place.is_some_and(|place| agenda.release(place, velocity))
-                    || shared.tracker.release_key(source, velocity, send)
+                    || tracker.release_key(source, velocity, send)
                     || arpeggiator.as_mut().is_some_and(|a| a.release(source))
                     || motion.as_mut().is_some_and(|e| e.release(source)))
             {
-                if let Event::Midi(_) = event {
+                if let Event::Midi(Message::NoteOff { .. }) = event {
                     flow.remember(key, false);
                 }
                 continue;
@@ -2696,7 +2744,7 @@ impl Flows {
                 Event::Raw { raw, deadband, .. } => Some((raw, deadband)),
                 Event::Midi(Message::PitchBend { .. })
                 | Event::Known(Message::PitchBend { .. })
-                    if flow.origin.control.is_some() =>
+                    if flow.origin.control.is_some() || is_value =>
                 {
                     Some((0, 0))
                 }
@@ -2709,7 +2757,17 @@ impl Flows {
                 flow.exchange(key);
             }
             let mode = if active { Mode::Send } else { Mode::Follow };
+            let shared = Shared {
+                tracker,
+                served,
+                waiting,
+                first,
+            };
+            let only_passes = flow.head > 0 && !is_value;
             let (through, mut exit) = flow.exit(mode, source, shared);
+            if only_passes {
+                exit.combined = None;
+            }
             exit.fine = fine;
             exit.motion = motion;
             exit.key_elsewhere = key_elsewhere;
@@ -2719,7 +2777,7 @@ impl Flows {
                 flow.exchange(key);
             }
             if released.is_some()
-                && let Event::Midi(_) = event
+                && let Event::Midi(Message::NoteOff { .. }) = event
             {
                 flow.remember(key, false);
             }
@@ -2758,6 +2816,22 @@ impl Flows {
         let flow = &mut self.list[source.flow];
         let active = flow.scene.is_none_or(|scene| Some(scene) == self.scene);
         let stale = place.stale || !active;
+        let mut start = place.node + 1;
+        let (mut place, mut held) = (place, held);
+        if let Held::Pass(Signal::Midi(message)) = &held {
+            let after = &flow.through[start..];
+            let head = head(after);
+            match convert(&after[..head], message) {
+                Converted::Message => {}
+                Converted::Value(None) => return true,
+                Converted::Value(Some(value)) => {
+                    held = Held::Pass(value);
+                    place.source.key = (0, 0);
+                    start += head;
+                }
+            }
+        }
+        let source = place.source;
         let next = flow
             .next_delay(place.node + 1, self.tempo.beat)
             .map(|(node, time)| Place {
@@ -2801,7 +2875,7 @@ impl Flows {
             }
         };
         exit.run(
-            (through, place.node + 1),
+            (through, start),
             signal,
             arpeggiator,
             next,
@@ -3012,6 +3086,51 @@ fn motions(flows: &mut Vec<Flow>, first: usize, scene: Option<usize>) -> Vec<Mot
     }
     *flows = cut;
     list
+}
+
+/// What `from_` nodes make of a message.
+enum Converted {
+    /// None of them reads it: it goes on, through all the nodes.
+    Message,
+    /// A value, unless another node has stopped it.
+    Value(Option<Signal<'static>>),
+}
+
+/// How many of these nodes come before the value of their `from_` nodes: up to
+/// the last one, or to what interrupts the way.
+fn head(nodes: &[Node]) -> usize {
+    let interrupts = |node: &Node| {
+        node.is_combined()
+            || matches!(node, Node::Delay { .. } | Node::Arpeggiator(_))
+            || Motion::id(node).is_some()
+    };
+    let nodes = nodes.iter().take_while(|node| !interrupts(node));
+    let last = nodes.enumerate().filter(|(_, node)| node.reads_messages());
+    last.last().map_or(0, |(i, _)| i + 1)
+}
+
+/// Runs the nodes of a [`head`], if they make a value of this message.
+fn convert(head: &[Node], message: &Message) -> Converted {
+    if head.is_empty() {
+        return Converted::Message;
+    }
+    let run = |give: &mut dyn FnMut(Signal<'_>)| {
+        pass(head, Signal::Midi(Cow::Borrowed(message)), &mut |signal| {
+            if !matches!(signal, Signal::Midi(_)) {
+                give(signal);
+            }
+        });
+    };
+    let mut is_value = false;
+    let probe = Probe::new(head);
+    run(&mut |_| is_value = true);
+    drop(probe);
+    if !is_value {
+        return Converted::Message;
+    }
+    let mut value = None;
+    run(&mut |signal| value = Some(signal.into_owned()));
+    Converted::Value(value)
 }
 
 fn set_mode(nodes: &[Node], mode: Recall) {

@@ -113,10 +113,16 @@ A node accepts some types and passes the others unchanged. It is a load error if
 ## Nodes
 Only `filter`, `map` and `zones` drop by choice.
 
+A `from_` node makes a value from the messages that it reads, whatever their channel unless it names one, and passes the others. In a flow that ends with a parameter or a signal that is not `midi`, the messages that are left go nowhere. In a calculation with several inputs, this value is that of the flow, and the messages that are left go through it unchanged. All these messages move the same value: what one of them holds, such as a note of `to_note`, is released by any other.
+
 | Node | Parameters | Behaviour |
 |---|---|---|
 | `filter` | `type` (note, cc, pitchbend, program, aftertouch, clock or sysex; one or a list), `channels` list, `cc` list (needs cc in `type`), and the same with `except_`: `except_type`, `except_channels`, `except_cc`; at least one, and not a key with its `except_` | keeps the messages that match every key without `except_` and none of the others. `cc` and `except_cc` only concern CCs. `channels` drops the messages without a channel, unless `type` names them. `clock` is clock, start, continue, stop and song position. The other system messages have no type: `type` drops them |
 | `set_channel` | `channel` 1..16 | changes channel messages only |
+| `from_velocity`, `from_note` | none | the velocity or the pitch of each note on to a unipolar value, divided by 127. Note offs are dropped |
+| `from_cc` | `cc`, optional `channel` (default: all) | the value of this Control Change to a unipolar value, divided by 127 |
+| `from_pitchbend` | optional `channel` | Pitch Bend to a bipolar value, 0 being the centre |
+| `from_aftertouch` | optional `channel` | Channel Pressure to a unipolar value, divided by 127. Polyphonic pressure passes |
 | `range` | `out = [min, max]`, usually within 0..1, or -1..1 for a bipolar value | maps a unipolar or on/off value to a unipolar value, and a bipolar value to a bipolar one, whose centre stays 0; `min` may be larger than `max` |
 | `curve` | `in` and `out`, lists of 2 to 16 numbers, optional `as` | maps a unipolar, on/off or bipolar value through points joined by straight lines. `in` goes from 0 (-1 for a bipolar value) to 1, strictly increasing. The type is kept, unless `as` is `unipolar` or `bipolar` |
 | `abs` | none | absolute value of a unipolar or bipolar value, as a unipolar |

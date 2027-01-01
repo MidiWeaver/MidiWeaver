@@ -387,7 +387,7 @@ to = \"out\"
 
 /// The name of each node, the type of what it receives here, and the nodes that
 /// make a complete flow with it.
-const NODES: [(&str, &str, &str); 29] = [
+const NODES: [(&str, &str, &str); 34] = [
     (
         "abs",
         "bipolar",
@@ -425,6 +425,31 @@ const NODES: [(&str, &str, &str); 29] = [
         r#"{ node = "envelope", attack = "10ms", decay = "150ms", sustain = 0.4, release = "100ms" }, { node = "to_cc", cc = 74, channel = 1 }"#,
     ),
     ("filter", "midi", r#"{ node = "filter", type = "note" }"#),
+    (
+        "from_aftertouch",
+        "midi",
+        r#"{ node = "from_aftertouch" }, { node = "to_cc", cc = 74, channel = 1 }"#,
+    ),
+    (
+        "from_cc",
+        "midi",
+        r#"{ node = "from_cc", cc = 1 }, { node = "to_cc", cc = 74, channel = 1 }"#,
+    ),
+    (
+        "from_note",
+        "midi",
+        r#"{ node = "from_note" }, { node = "to_cc", cc = 74, channel = 1 }"#,
+    ),
+    (
+        "from_pitchbend",
+        "midi",
+        r#"{ node = "from_pitchbend" }, { node = "to_cc", cc = 74, channel = 1 }"#,
+    ),
+    (
+        "from_velocity",
+        "midi",
+        r#"{ node = "from_velocity" }, { node = "to_cc", cc = 74, channel = 1 }"#,
+    ),
     (
         "invert",
         "unipolar",
