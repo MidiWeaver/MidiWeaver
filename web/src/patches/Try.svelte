@@ -7,6 +7,7 @@
   import { preferences } from "../lib/prefs.svelte";
   import { HEARINGS } from "../lib/ears.svelte";
   import { valueText } from "../lib/studio";
+  import { SOUNDS } from "../lib/synth";
 
   const { bench }: { bench: Bench } = $props();
   const w = $derived(preferences.words);
@@ -115,6 +116,12 @@
               >
             {/each}
           </div>
+          <label class="sound">
+            <span>{p.instrument}</span>
+            <select class="entry" bind:value={ears.sound}>
+              {#each SOUNDS as sound (sound)}<option value={sound}>{p.sounds[sound]}</option>{/each}
+            </select>
+          </label>
           <label class="volume">
             <span>{p.volume}</span>
             <input type="range" min="0" max="1" step="0.01" bind:value={ears.volume} />
@@ -238,12 +245,17 @@
     padding: 0 14px;
   }
 
+  .sound,
   .volume,
   .hold {
     display: flex;
     align-items: center;
     gap: 10px;
     min-height: 44px;
+  }
+
+  .sound select {
+    width: auto;
   }
 
   .volume input {
@@ -271,6 +283,8 @@
     }
 
     .listen .segments,
+    .sound,
+    .sound select,
     .volume,
     .volume input {
       flex: 1 1 100%;

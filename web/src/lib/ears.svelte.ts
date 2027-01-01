@@ -1,5 +1,6 @@
 /** What someone hears of the patch that is tried. */
-import { Synth } from "./synth";
+import { keep, kept } from "./prefs.svelte";
+import { type Sound, Synth, isSound } from "./synth";
 import { Timeline } from "./timeline";
 
 /** The time in seconds, the output or `null` for a key, and the message. */
@@ -24,10 +25,28 @@ export class Ears {
   #hearing = $state<Hearing>("after");
   /** Not too loud in headphones, and never kept. */
   #volume = $state(0.5);
+  #sound = $state<Sound>("plain");
   #context: AudioContext | null = null;
   #master: GainNode | null = null;
   #sides: { before: Side; after: Side } | null = null;
   #timeline = new Timeline();
+
+  constructor() {
+    const sound = kept("sound");
+    if (isSound(sound)) this.#sound = sound;
+  }
+
+  /** The instrument, the same before and after the patch. */
+  get sound() {
+    return this.#sound;
+  }
+
+  set sound(sound) {
+    this.#sound = sound;
+    keep("sound", sound);
+    if (!this.#context || !this.#sides) return;
+    for (const { synth } of Object.values(this.#sides)) synth?.choose(sound, this.#context.currentTime);
+  }
 
   get hearing() {
     return this.#hearing;
@@ -104,7 +123,7 @@ export class Ears {
     if (!this.isOn || !this.#context || !this.#sides) return;
     this.#timeline = new Timeline();
     for (const side of Object.values(this.#sides)) {
-      side.synth = new Synth(this.#context, side.gain);
+      side.synth = new Synth(this.#context, side.gain, this.#sound);
       if (isHeld) side.synth.hold(this.#context.currentTime);
     }
   }

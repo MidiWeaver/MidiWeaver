@@ -14,27 +14,41 @@ interface Timbre {
 }
 
 const DEFAULT: Timbre = { wave: "sawtooth", detune: 7, attack: 0.004, decay: 0.3, sustain: 0.6, release: 0.12 };
-const HELD: Timbre = { ...DEFAULT, attack: 0.05, sustain: 1 };
-/** One for each family of eight programs of General MIDI: they only have to
- * sound different. */
-const FAMILIES: Timbre[] = [
-  { wave: "triangle", detune: 3, attack: 0.002, decay: 1.2, sustain: 0.1, release: 0.2 },
-  { wave: "sine", detune: 1200, attack: 0.001, decay: 0.6, sustain: 0, release: 0.4 },
-  { wave: "sine", detune: 1200, attack: 0.008, decay: 0.1, sustain: 0.9, release: 0.05 },
-  { wave: "sawtooth", detune: 0, attack: 0.002, decay: 0.7, sustain: 0.05, release: 0.15 },
-  { wave: "square", detune: -1200, attack: 0.003, decay: 0.5, sustain: 0.4, release: 0.08 },
-  { wave: "sawtooth", detune: 12, attack: 0.15, decay: 0.3, sustain: 0.8, release: 0.35 },
-  { wave: "triangle", detune: 14, attack: 0.2, decay: 0.3, sustain: 0.9, release: 0.4 },
-  { wave: "sawtooth", detune: 4, attack: 0.04, decay: 0.2, sustain: 0.75, release: 0.1 },
-  { wave: "square", detune: 0, attack: 0.03, decay: 0.1, sustain: 0.85, release: 0.08 },
-  { wave: "sine", detune: 5, attack: 0.05, decay: 0.1, sustain: 0.9, release: 0.12 },
-  { wave: "square", detune: 9, attack: 0.003, decay: 0.2, sustain: 0.8, release: 0.08 },
-  { wave: "triangle", detune: 18, attack: 0.5, decay: 0.5, sustain: 0.9, release: 0.9 },
-  { wave: "sawtooth", detune: 702, attack: 0.3, decay: 0.8, sustain: 0.5, release: 0.8 },
-  { wave: "triangle", detune: 1205, attack: 0.002, decay: 0.8, sustain: 0.1, release: 0.2 },
-  { wave: "sine", detune: 2786, attack: 0.001, decay: 0.35, sustain: 0, release: 0.2 },
-  { wave: "square", detune: 611, attack: 0.05, decay: 1, sustain: 0.3, release: 0.4 },
-];
+/** For a note that goes on without any key. */
+const steady = (timbre: Timbre): Timbre => ({ ...timbre, attack: 0.05, sustain: 1 });
+/** One for each family of eight programs of General MIDI, in their order: they
+ * only have to sound different. */
+const FAMILIES = {
+  piano: { wave: "triangle", detune: 3, attack: 0.002, decay: 1.2, sustain: 0.1, release: 0.2 },
+  bells: { wave: "sine", detune: 1200, attack: 0.001, decay: 0.6, sustain: 0, release: 0.4 },
+  organ: { wave: "sine", detune: 1200, attack: 0.008, decay: 0.1, sustain: 0.9, release: 0.05 },
+  guitar: { wave: "sawtooth", detune: 0, attack: 0.002, decay: 0.7, sustain: 0.05, release: 0.15 },
+  bass: { wave: "square", detune: -1200, attack: 0.003, decay: 0.5, sustain: 0.4, release: 0.08 },
+  strings: { wave: "sawtooth", detune: 12, attack: 0.15, decay: 0.3, sustain: 0.8, release: 0.35 },
+  ensemble: { wave: "triangle", detune: 14, attack: 0.2, decay: 0.3, sustain: 0.9, release: 0.4 },
+  brass: { wave: "sawtooth", detune: 4, attack: 0.04, decay: 0.2, sustain: 0.75, release: 0.1 },
+  reed: { wave: "square", detune: 0, attack: 0.03, decay: 0.1, sustain: 0.85, release: 0.08 },
+  flute: { wave: "sine", detune: 5, attack: 0.05, decay: 0.1, sustain: 0.9, release: 0.12 },
+  lead: { wave: "square", detune: 9, attack: 0.003, decay: 0.2, sustain: 0.8, release: 0.08 },
+  pad: { wave: "triangle", detune: 18, attack: 0.5, decay: 0.5, sustain: 0.9, release: 0.9 },
+  effects: { wave: "sawtooth", detune: 702, attack: 0.3, decay: 0.8, sustain: 0.5, release: 0.8 },
+  world: { wave: "triangle", detune: 1205, attack: 0.002, decay: 0.8, sustain: 0.1, release: 0.2 },
+  percussion: { wave: "sine", detune: 2786, attack: 0.001, decay: 0.35, sustain: 0, release: 0.2 },
+  noises: { wave: "square", detune: 611, attack: 0.05, decay: 1, sustain: 0.3, release: 0.4 },
+} satisfies Record<string, Timbre>;
+const BY_PROGRAM: Timbre[] = Object.values(FAMILIES);
+
+/** What someone can choose. `plain` is what a device plays before any program. */
+export const SOUNDS = [
+  "plain",
+  ...(Object.keys(FAMILIES) as (keyof typeof FAMILIES)[]),
+  "drums",
+] as const;
+export type Sound = (typeof SOUNDS)[number];
+export const isSound = (name: string | null): name is Sound =>
+  (SOUNDS as readonly (string | null)[]).includes(name);
+const timbreOf = (sound: Sound): Timbre =>
+  sound === "plain" || sound === "drums" ? DEFAULT : FAMILIES[sound];
 
 /** The CCs at rest, and those that a device does not usually receive. */
 const REST: Record<number, number> = { 1: 0, 7: 100, 10: 64, 11: 127, 64: 0, 71: 20, 74: 90 };
@@ -54,6 +68,8 @@ const pitch = (note: number) => 440 * 2 ** ((note - 69) / 12);
 
 class Voice {
   note: number;
+  velocity: number;
+  isSteady: boolean;
   /** The key is down. */
   held = true;
   #gain: GainNode;
@@ -62,9 +78,12 @@ class Voice {
   #timbre: Timbre;
   over = false;
 
-  constructor(channel: Channel, note: number, velocity: number, timbre: Timbre, time: number) {
+  constructor(channel: Channel, note: number, velocity: number, isSteady: boolean, time: number) {
+    const timbre = isSteady ? steady(channel.timbre) : channel.timbre;
     const { context } = channel;
     this.note = note;
+    this.velocity = velocity;
+    this.isSteady = isSteady;
     this.#timbre = timbre;
     this.#gain = new GainNode(context, { gain: 0 });
     this.#press = new GainNode(context);
@@ -112,11 +131,16 @@ class Channel {
   #level: GainNode;
   #pan: StereoPannerNode;
   #controls = new Map<number, number>();
-  #timbre = DEFAULT;
+  timbre: Timbre;
+  #sound: Sound;
+  /** It decides, rather than what someone has chosen. */
+  #hasProgram = false;
   #voices: Voice[] = [];
 
-  constructor(context: BaseAudioContext, out: AudioNode, time: number) {
+  constructor(context: BaseAudioContext, out: AudioNode, sound: Sound, time: number) {
     this.context = context;
+    this.#sound = sound;
+    this.timbre = timbreOf(sound);
     this.filter = new BiquadFilterNode(context, { type: "lowpass" });
     this.#level = new GainNode(context);
     this.#pan = new StereoPannerNode(context);
@@ -162,11 +186,11 @@ class Channel {
     this.#voices = this.#voices.filter(({ over }) => !over);
   }
 
-  on(note: number, velocity: number, time: number, timbre = this.#timbre) {
+  on(note: number, velocity: number, time: number, isSteady = false) {
     for (const voice of this.#voices) if (voice.note === note) voice.release(time, 0.02);
     this.#voices = this.#voices.filter(({ over }) => !over);
     if (this.#voices.length >= VOICES) this.#voices.shift()?.release(time, 0.02);
-    this.#voices.push(new Voice(this, note, velocity, timbre, time));
+    this.#voices.push(new Voice(this, note, velocity, isSteady, time));
   }
 
   off(note: number, time: number) {
@@ -192,7 +216,26 @@ class Channel {
   }
 
   program(number: number) {
-    this.#timbre = FAMILIES[number >> 3] ?? DEFAULT;
+    this.timbre = BY_PROGRAM[number >> 3] ?? DEFAULT;
+    this.#hasProgram = true;
+  }
+
+  get isDrums(): boolean {
+    return this.#sound === "drums" && !this.#hasProgram;
+  }
+
+  /** What is held is played again, to compare. */
+  choose(sound: Sound, time: number) {
+    this.#sound = sound;
+    if (this.#hasProgram) return;
+    this.timbre = timbreOf(sound);
+    const voices = this.#voices;
+    this.#voices = [];
+    for (const voice of voices) {
+      voice.release(time, 0.02);
+      const { note, velocity, isSteady } = voice;
+      if (voice.held && (isSteady || !this.isDrums)) this.on(note, velocity, time, isSteady);
+    }
   }
 
   /** From -8192 to 8191. */
@@ -254,16 +297,21 @@ export function drumOf(note: number): Drum {
   return RIM;
 }
 
+/** Brings a key among those that have a drum, by octaves. */
+const drumKey = (note: number) => (note >= 35 && note < 60 ? note : 36 + ((note + 12) % 24));
+
 export class Synth {
   #context: BaseAudioContext;
   #out: GainNode;
+  #sound: Sound;
   #channels = new Map<number, Channel>();
   #noise: AudioBuffer | null = null;
   /** The channel of the note that is held, if any. */
   #held: number | null = null;
 
-  constructor(context: BaseAudioContext, out: AudioNode) {
+  constructor(context: BaseAudioContext, out: AudioNode, sound: Sound = "plain") {
     this.#context = context;
+    this.#sound = sound;
     this.#out = new GainNode(context);
     this.#out.connect(out);
   }
@@ -271,10 +319,16 @@ export class Synth {
   #channel(number: number, time: number): Channel {
     let channel = this.#channels.get(number);
     if (!channel) {
-      channel = new Channel(this.#context, this.#out, time);
+      channel = new Channel(this.#context, this.#out, this.#sound, time);
       this.#channels.set(number, channel);
     }
     return channel;
+  }
+
+  /** For every channel that has not received a program. */
+  choose(sound: Sound, time: number) {
+    this.#sound = sound;
+    for (const channel of this.#channels.values()) channel.choose(sound, time);
   }
 
   /** Holds a note, on the channel of what comes next: it follows its CCs. */
@@ -282,7 +336,7 @@ export class Synth {
     if (this.#held === channel) return;
     if (this.#held !== null) this.#channel(this.#held, time).off(HELD_NOTE, time);
     this.#held = channel;
-    this.#channel(channel, time).on(HELD_NOTE, 90, time, HELD);
+    this.#channel(channel, time).on(HELD_NOTE, 90, time, true);
   }
 
   /** Plays a MIDI message at `time`, which is not before the previous one. */
@@ -294,6 +348,7 @@ export class Synth {
       case 0x90:
         if (!more) return channel.off(data, time);
         if (number === DRUMS) return this.#hit(channel, drumOf(data), more, time);
+        if (channel.isDrums) return this.#hit(channel, drumOf(drumKey(data)), more, time);
         return channel.on(data, more, time);
       case 0x80:
         return channel.off(data, time);
