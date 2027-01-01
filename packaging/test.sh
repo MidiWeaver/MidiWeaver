@@ -37,6 +37,8 @@ head -1 <&3 | grep -q "200 OK"
 echo "the page is there"
 TRY
 su pi -c "bash /try.sh"
+# Restarts the services after an update. Without systemd, it does nothing.
+/var/lib/dpkg/info/midiweaver.postinst configure 0.0.0
 # The services only start with the system, but their files can be read.
 quietly apt-get install -y --no-install-recommends systemd
 systemd-analyze verify midiweaver@pi.service midiweaver-web@pi.service
