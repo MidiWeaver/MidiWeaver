@@ -5,6 +5,7 @@ mod contacts;
 mod control;
 mod devices;
 mod engine;
+mod explorer;
 mod latency;
 mod listen;
 mod mcp;

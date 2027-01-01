@@ -23,6 +23,7 @@ use serde_json::{Map, Value, json};
 
 use crate::devices::Notice;
 use crate::engine::{Event, Look, Reading, Tape, Traffic};
+use crate::explorer::Explorer;
 use crate::listen::described;
 use crate::state::SharedScene;
 
@@ -99,7 +100,7 @@ pub struct View {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
-    /// Other programs can listen to it too.
+    /// The explorer listens to all of them.
     Usb,
     Din,
     /// One of the messages of a device.
@@ -141,6 +142,8 @@ pub struct Control {
     pub links: Links,
     pub events: Sender<Event>,
     pub orders: Sender<Order>,
+    /// Even if nothing runs yet.
+    pub explorer: Explorer,
 }
 
 impl Control {
@@ -164,6 +167,7 @@ impl Control {
             Some("panic") => self.send(Event::Panic),
             Some("reload") => self.reload(),
             Some("live") => self.live(),
+            Some("ports") => self.explorer.ports(),
             Some("listen") => self.listen(),
             Some(call) => Err(format!("unknown call `{call}`")),
             None => Err("`call` must be a text".into()),
@@ -264,13 +268,22 @@ impl Control {
         }))
     }
 
-    /// What the inputs that only this process can read have received since the
-    /// last call.
+    /// What has come since the last call from every MIDI port, and from the inputs
+    /// that are not one: these need a configuration.
     fn listen(&self) -> Result<Value, String> {
+        let mut heard = self.explorer.listen()?;
+        if let Some(heard) = heard.as_array_mut() {
+            heard.extend(self.heard()?);
+        }
+        Ok(heard)
+    }
+
+    /// What the DIN sockets and what is wired to the Pi have received.
+    fn heard(&self) -> Result<Vec<Value>, String> {
         // The places of the names must not change in the meantime.
         let view = self.view();
         if view.problem.is_some() {
-            return Err(WAITING.into());
+            return Ok(Vec::new());
         }
         let (done, noted) = sync_channel(1);
         let wanted = view.inputs.iter();
@@ -439,6 +452,9 @@ pub struct Engine {
     stream: BufReader<UnixStream>,
     /// The number of its process.
     pub process: Option<u32>,
+    /// It does not answer: what it says later would be taken for the answer to
+    /// another question.
+    pub is_lost: bool,
 }
 
 impl Engine {
@@ -450,6 +466,7 @@ impl Engine {
         Ok(Self {
             stream: BufReader::new(stream),
             process: process.and_then(|name| name.parse().ok()),
+            is_lost: false,
         })
     }
 
@@ -472,6 +489,16 @@ impl Engine {
     }
 
     pub fn ask(&mut self, request: &Value) -> Result<Value, String> {
+        let answer = self.exchange(request);
+        self.is_lost |= answer.is_err();
+        let mut answer = answer?;
+        match answer["error"].as_str() {
+            Some(error) => Err(error.into()),
+            None => Ok(answer["ok"].take()),
+        }
+    }
+
+    fn exchange(&mut self, request: &Value) -> Result<Value, String> {
         let failed = |error: io::Error| format!("MidiWeaver does not answer: {error}");
         let line = format!("{request}\n");
         self.stream
@@ -480,12 +507,7 @@ impl Engine {
             .map_err(failed)?;
         let mut line = String::new();
         self.stream.read_line(&mut line).map_err(failed)?;
-        let mut answer: Value =
-            serde_json::from_str(&line).map_err(|_| "MidiWeaver does not answer".to_owned())?;
-        match answer["error"].as_str() {
-            Some(error) => Err(error.into()),
-            None => Ok(answer["ok"].take()),
-        }
+        serde_json::from_str(&line).map_err(|_| "MidiWeaver does not answer".to_owned())
     }
 
     /// Returns the warnings.
@@ -666,6 +688,7 @@ pub mod tests {
 
     use super::*;
     use crate::engine;
+    use crate::explorer::tests::one_keyboard;
     use crate::test_support::config;
 
     /// `name` must be unique, because tests run in parallel.
@@ -703,6 +726,7 @@ pub mod tests {
             links: links.clone(),
             events,
             orders,
+            explorer: Explorer::start(one_keyboard),
         };
         thread::spawn(move || {
             let answers = [Ok(json!({ "warnings": ["a", "b"] })), Err("wrong".into())];
@@ -744,6 +768,7 @@ pub mod tests {
                 links: Links::default(),
                 events: events.clone(),
                 orders: mpsc::channel().0,
+                explorer: Explorer::start(one_keyboard),
             };
             let outputs = config.hardware.outputs.len();
             thread::spawn(move || {
@@ -773,13 +798,45 @@ pub mod tests {
         let turned = json!({ "type": "encoder", "value": -1, "input": "encoder" });
         let pushed = json!({ "type": "switch", "value": true, "input": "push" });
         assert_eq!(heard, json!([turned, pushed]));
-        // Any program can listen to a USB device.
+        // The explorer listens to the USB devices.
         let heard = hears("03-chord", &|router, events| {
             let keyboard = router.input("keyboard").unwrap();
             let cc = midi(&[0xB0, 7, 100]);
             events.send(Event::Midi(keyboard, cc)).unwrap();
         });
         assert_eq!(heard, json!([]));
+    }
+
+    #[test]
+    fn the_devices_are_seen_even_if_nothing_runs() {
+        let folder = folder("ports");
+        let control = Control {
+            folder: "/x".into(),
+            view: Arc::new(Mutex::new(View {
+                problem: Some("wrong".into()),
+                ..View::default()
+            })),
+            active: SharedScene::default(),
+            links: Links::default(),
+            events: mpsc::channel().0,
+            orders: mpsc::channel().0,
+            explorer: Explorer::start(one_keyboard),
+        };
+        let socket = listen(&folder, control).unwrap();
+        let mut engine = only(std::slice::from_ref(&folder)).unwrap();
+        let mut ask = |call: &str| engine.ask(&json!({ "call": call }));
+        let ports = ask("ports").unwrap();
+        assert_eq!(ports["midi"][0]["name"], "MPK mini");
+        assert_eq!(ask("listen"), Ok(json!([])));
+        // It answers, even if it refuses.
+        assert_eq!(ask("other").unwrap_err(), "unknown call `other`");
+        assert!(!engine.is_lost);
+        let stream = engine.stream.get_ref();
+        stream.shutdown(std::net::Shutdown::Both).unwrap();
+        assert!(engine.ask(&json!({ "call": "ports" })).is_err());
+        assert!(engine.is_lost);
+        drop(socket);
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

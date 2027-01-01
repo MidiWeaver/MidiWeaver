@@ -9,32 +9,15 @@ use midiweaver_io::midi::Port;
 use serde_json::{Map, Value, json};
 
 use crate::devices::matching;
+use crate::explorer::{Plug, Plugged};
 
 /// A port of ALSA itself, and not of a device.
 const THROUGH: &str = "Midi Through";
-
-/// A MIDI port, with what it can do.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Plug {
-    pub port: Port,
-    pub sends: bool,
-    pub receives: bool,
-}
 
 impl Borrow<Port> for Plug {
     fn borrow(&self) -> &Port {
         &self.port
     }
-}
-
-/// What is plugged in.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Plugged {
-    pub midi: Vec<Plug>,
-    /// Where a DIN socket can be wired.
-    pub serial: Vec<String>,
-    /// Why there is no MIDI.
-    pub problem: Option<String>,
 }
 
 /// How a draft designates a device.

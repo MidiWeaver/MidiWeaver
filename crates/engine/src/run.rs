@@ -15,6 +15,7 @@ use serde_json::json;
 use crate::control::{self, Control, Links, Order, View};
 use crate::devices::Notice;
 use crate::engine::{Engine, Event, Load, Log, Output};
+use crate::explorer::{self, Explorer};
 use crate::monitor::{Clock, Movement, direction, reading, state};
 use crate::rig::{self, Opened, Rig};
 use crate::state::{SharedScene, State};
@@ -149,6 +150,7 @@ where
             links: self.links.clone(),
             events: self.events.clone(),
             orders,
+            explorer: Explorer::start(explorer::alsa),
         });
         if let Err(problem) = &socket {
             eprintln!(

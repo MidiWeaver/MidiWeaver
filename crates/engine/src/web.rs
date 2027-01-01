@@ -4,10 +4,10 @@
 
 mod access;
 mod draft;
-mod ears;
 mod found;
 mod http;
 mod load;
+mod pins;
 mod trial;
 mod watch;
 
