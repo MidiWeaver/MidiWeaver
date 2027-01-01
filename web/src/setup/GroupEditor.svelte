@@ -1,8 +1,10 @@
 <!-- The buttons of a group, and the position that each one picks. -->
 <script lang="ts">
+  import Help from "../Help.svelte";
   import NameField from "../devices/NameField.svelte";
   import type { Board } from "../lib/board.svelte";
   import { choicesOf, isFree, usesOf } from "../lib/doc";
+  import { HELP } from "../lib/help";
   import { preferences } from "../lib/prefs.svelte";
   import { addButton, buttonsOf, dropGroup, renameGroup } from "../lib/routes";
   import PickButton from "./PickButton.svelte";
@@ -93,7 +95,10 @@
     }}
   />
   <div>
-    <button class="danger" onclick={drop}>{b.dropGroup}</button>
+    <div class="titled">
+      <button class="danger" onclick={drop}>{b.dropGroup}</button>
+      <Help page={HELP.buttons} about={name} />
+    </div>
     {#if isAsking && held}<p role="alert">{b.dropGroupWith(held)}</p>{/if}
   </div>
 </div>

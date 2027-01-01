@@ -1,6 +1,7 @@
 <!-- A parameter: what can be set from outside the nodes. -->
 <script lang="ts">
   import NameField from "../devices/NameField.svelte";
+  import Help from "../Help.svelte";
   import type { Bench } from "../lib/bench.svelte";
   import type { ParamFile } from "../lib/config";
   import { settingText } from "../lib/face";
@@ -12,6 +13,7 @@
     setOptions,
     usesOfParam,
   } from "../lib/patch-edit";
+  import { HELP } from "../lib/help";
   import { preferences } from "../lib/prefs.svelte";
   import { type Setting, settingOf } from "../lib/settings";
   import Field from "./Field.svelte";
@@ -48,7 +50,10 @@
 </script>
 
 <div>
-  <h2>{name}</h2>
+  <div class="titled">
+    <h2>{name}</h2>
+    <Help page={HELP.param} about={name} />
+  </div>
   <p>{help}</p>
 </div>
 <div>

@@ -1,8 +1,10 @@
 <script lang="ts">
+  import Help from "../Help.svelte";
   import Icon from "../Icon.svelte";
   import type { Input } from "../lib/config";
   import type { Desk } from "../lib/desk.svelte";
   import { type Side, add, freeName, isFree } from "../lib/doc";
+  import { HELP, WIRING, address } from "../lib/help";
   import type { IconName } from "../lib/icons";
   import { preferences } from "../lib/prefs.svelte";
   import {
@@ -97,16 +99,7 @@
     what !== null && pins.length === need && name !== "" && isFree(doc, name, side) &&
       (!isDin || port !== "") && (!onChip || chip !== null),
   );
-  const guide = $derived(
-    what &&
-      {
-        switch: onChip ? "mcp23017" : "gpio-switches",
-        encoder: "encoders",
-        adc: "mcp3008",
-        din_in: "midi-din-in",
-        din_out: "midi-din-out",
-      }[what],
-  );
+  const guide = $derived(what && WIRING[what === "switch" && onChip ? "chip" : what]);
 
   /** What goes where: a part, a wire, and the number of its pin. */
   const wires = $derived.by((): [string, string, string][] => {
@@ -153,7 +146,10 @@
 </script>
 
 <div>
-  <h2>{w.wiredTitle}</h2>
+  <div class="titled">
+    <h2>{w.wiredTitle}</h2>
+    <Help page={HELP.wiring} about={w.wiredTitle} />
+  </div>
   {#if !what}<p>{w.wiredHelp}</p>{/if}
 </div>
 <div class="kinds">
@@ -240,9 +236,8 @@
 {/if}
 {#if guide}
   <p class="small guide">
-    {w.guide}
-    <a href="https://github.com/MidiWeaver/MidiWeaver/blob/main/docs/hardware/{guide}.md">
-      docs/hardware/{guide}.md
+    <a href={address(guide)} target="_blank" rel="noreferrer" title={preferences.words.helpTitle}>
+      {w.guide}
     </a>
   </p>
 {/if}

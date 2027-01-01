@@ -255,6 +255,9 @@ test("every node opens", async ({ page }) => {
     for (const { node } of through) {
       await line(page, place + 1).getByRole("button", { name: node }).click();
       await expect(panel(page).getByRole("heading").first()).toContainText(node);
+      const help = panel(page).getByRole("link", { name: `Help: ${node}`, exact: true });
+      const about = node === "unheard" ? "index" : node;
+      await expect(help).toHaveAttribute("href", new RegExp(`/nodes/${about}\\.html$`));
       count++;
     }
   }

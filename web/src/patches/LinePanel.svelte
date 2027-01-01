@@ -1,7 +1,9 @@
 <!-- A new line: where it starts. -->
 <script lang="ts">
+  import Help from "../Help.svelte";
   import type { Bench, Picked } from "../lib/bench.svelte";
   import type { Kind, PatchFile, PatchNode } from "../lib/config";
+  import { HELP } from "../lib/help";
   import { freshNode } from "../lib/patch";
   import { addInput, addLine } from "../lib/patch-edit";
   import { preferences } from "../lib/prefs.svelte";
@@ -29,7 +31,10 @@
 </script>
 
 <div>
-  <h2>{p.newLine}</h2>
+  <div class="titled">
+    <h2>{p.newLine}</h2>
+    <Help page={HELP.line} about={p.newLine} />
+  </div>
   <p>{p.comesFrom}</p>
 </div>
 <div class="sources">

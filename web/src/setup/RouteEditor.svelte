@@ -1,10 +1,12 @@
 <!-- What the chosen route is linked to, and its parameters. -->
 <script lang="ts">
+  import Help from "../Help.svelte";
   import { hashOf } from "../lib/bench.svelte";
   import type { Board, Source } from "../lib/board.svelte";
   import type { ParamFile } from "../lib/config";
   import { followed, pathOf } from "../lib/doc";
   import { settingText } from "../lib/face";
+  import { HELP } from "../lib/help";
   import { preferences } from "../lib/prefs.svelte";
   import {
     type End,
@@ -150,6 +152,7 @@
   <div class="ways">
     {#if isOwn}<a class="plain" href={hashOf(route.use)}>{w.patch.edit}</a>{/if}
     <button class="danger" onclick={() => board.drop(place)}>{b.dropRoute}</button>
+    {#if !isOwn}<Help page={HELP.system} about={route.use} />{/if}
   </div>
 </div>
 

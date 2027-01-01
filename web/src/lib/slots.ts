@@ -2,6 +2,7 @@
  * the order of the code. `count` chooses between singular and plural. */
 export const SLOTS = {
   atLine: ["file", "line"],
+  helpOn: ["title"],
   switchTo: ["scene"],
   startedBy: ["what"],
   startedAt: ["positions", "by", "count"],
