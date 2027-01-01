@@ -98,7 +98,7 @@ What this page sets is written in [`hardware.toml`](../reference/hardware-toml.m
 - **To set one**, click on it: how it is [read](../reference/hardware-toml.md), what it [goes through](../reference/hardware-toml.md#change-what-a-control-gives-through), what it is linked to. What it sends, and what MidiWeaver makes of it, follow while you move it.
 - **A new name** follows everywhere it is used. Before you delete something, the page says which links and routes go with it.
 
-The engine sees the devices and hears what they send: it must be [running](start-with-the-pi.md), even if its configuration still has errors. Only the free pins are found without it.
+The engine sees the devices, hears what they send and finds the free pins: it must be [running](start-with-the-pi.md). Without it, you can still choose the pins yourself.
 
 ## Settings: tempo, startup, Panic
 ![The tempo and what follows it, the first scene, and what the devices receive at startup](web-settings.png)
@@ -166,7 +166,8 @@ If the files have errors, the page shows them instead, until they are corrected:
 | the browser finds nothing | `systemctl status midiweaver-web@$USER`, and that both are on the same network |
 | *cannot use the port 8080* | another program uses it: choose another one with [`--port`](../reference/commands.md#web-and-web-code) |
 | a knob is not learned | that the engine is running, and that the knob sends something, with [`midiweaver monitor`](../reference/commands.md); some controllers keep a few buttons for themselves |
-| the pins cannot be read | that this user is in the group `gpio`, and that the wiring is [as in the guide](../hardware/gpio-switches.md) |
+| the page does not see the devices | that the engine is running, with `midiweaver status`; after an update, that [both services](start-with-the-pi.md#every-day) were restarted |
+| the pins cannot be read | that the configuration has no error, that this user is in the group `gpio`, and that the wiring is [as in the guide](../hardware/gpio-switches.md) |
 | *The engine is not running* | [`midiweaver status`](start-with-the-pi.md#every-day) |
 
 While no page is open, it costs nothing. If the Pi has trouble keeping up, close it: a page that nobody looks at, in another tab for example, stops by itself.
