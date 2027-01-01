@@ -73,6 +73,11 @@ MISTAKES = {
         'Board("midi-din-out", "MIDI DIN output"', 'Board("midi-din-out", "DIN output"',
         "midi-din-out: the breadboard layout is not up to date",
     ),
+    "a wire in a hole that the rails do not have": (
+        "midi-din-in", "hardware/breadboard.py",
+        'b.wire("j20", "T+20", RED)', 'b.wire("j20", "T+18", RED)',
+        "T+18: the rails have no hole there, use T+17 or T+19",
+    ),
     "another resistor on the breadboard": (
         "midi-din-out", "hardware/breadboard.py",
         '"R1", "33 Ω, 0.5 W"', '"R1", "330 Ω, 0.5 W"',
