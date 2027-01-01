@@ -17,6 +17,7 @@ Combines and transforms MIDI streams and physical inputs on a Raspberry Pi. \
 Early development version."""
 section = "sound"
 depends = "$auto"
+maintainer-scripts = "../../packaging/scripts"
 assets = [
     ["target/release/midiweaver", "usr/bin/", "755"],
     ["../../packaging/midiweaver@.service", "usr/lib/systemd/system/", "644"],

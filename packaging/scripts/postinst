@@ -1,0 +1,8 @@
+#!/bin/sh
+# What already runs goes on with the new version. What does not stays so.
+set -e
+if [ "$1" = configure ] && [ -n "$2" ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    # A problem there must not leave the package half installed.
+    systemctl try-restart "midiweaver@*.service" "midiweaver-web@*.service" || true
+fi
