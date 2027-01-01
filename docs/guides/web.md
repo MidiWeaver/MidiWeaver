@@ -149,6 +149,8 @@ Once the box is closed, click on *Raspberry Pi*, then on *Lock the box*: what is
 | *Outputs* | for a DIN socket, how full the cable is, and if messages wait for their turn; for the others, how many messages leave each second |
 | *Panic* | releases every note |
 
+The globe chooses the language, and the moon or the sun the look. Each browser keeps its own. If yours is not in the list, [you can add it](../../CONTRIBUTING.md#translate-the-web-page).
+
 The number beside *Devices* is how many of them are unplugged.
 
 If the files have errors, the page shows them instead, until they are corrected: click on one to correct it in *Files*. It shows the files even before a [`midiweaver reload`](../reference/commands.md#status-scene-panic-and-reload): what plays may then be older.

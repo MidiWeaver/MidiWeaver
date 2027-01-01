@@ -103,6 +103,8 @@ browser ──WebSocket──> midiweaver web ──Unix socket──> midiweave
 
 **Access.** On the local network, with a code asked once per browser, shown by a command on the Pi. Requests from other sites are refused. There is no HTTPS: someone on the same Wi-Fi could read the code, so a public Wi-Fi is not safe.
 
+**Languages.** One JSON file each, in `web/src/languages`: adding a file adds the language. The browser only loads the one that it shows, completed with English when the page is built, and writes the numbers, the lists and the plurals itself. The errors of the engine stay in English.
+
 **Dependencies.** `tungstenite`, `httparse` and `toml_edit`; Svelte and CodeMirror; for development, Vite, TypeScript, svelte-check, Vitest and Playwright. The UI is in `web/` and the package installs it next to the binary, so `cargo build` does not need Node.
 
 Steps, each in its own pull request:
