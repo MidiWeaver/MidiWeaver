@@ -17,6 +17,8 @@ Each hardware component has its folder, with the same files:
 | Encoders on an MCP23017 (I2C) | [mcp23017-encoders](mcp23017-encoders) | [PDF](mcp23017-encoders/mcp23017-encoders.pdf) | [SVG](mcp23017-encoders/mcp23017-encoders-breadboard.svg) |
 | Switches on the Pi (GPIO) | [gpio-switches](gpio-switches) | [PDF](gpio-switches/gpio-switches.pdf) | [SVG](gpio-switches/gpio-switches-breadboard.svg) |
 | Encoders on the Pi (GPIO) | [gpio-encoders](gpio-encoders) | [PDF](gpio-encoders/gpio-encoders.pdf) | [SVG](gpio-encoders/gpio-encoders-breadboard.svg) |
+| On/off pedal on the Pi (GPIO) | [sustain-pedal](sustain-pedal) | [PDF](sustain-pedal/sustain-pedal.pdf) | [SVG](sustain-pedal/sustain-pedal-breadboard.svg) |
+| Half-damper pedal on an MCP3008 (SPI) | [half-damper-pedal](half-damper-pedal) | [PDF](half-damper-pedal/half-damper-pedal.pdf) | [SVG](half-damper-pedal/half-damper-pedal-breadboard.svg) |
 
 Build those you need. Several drawings use the same 3.3 V and ground pins: pins 17 and 14 are the same supply. Of the identical parts, the first and the last are drawn, such as CH0 and CH7; the others are wired the same way. `examples/02-gpio` and `examples/14-wired-encoder` use the first ones. The switches and the encoders share the pins of the Pi or of the chip: to mix them, change the pins of some.
 
