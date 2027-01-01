@@ -169,6 +169,7 @@ jobs:
           stamp=$(TZ=UTC git log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd)
           cargo deb --package midiweaver --no-build --locked \
             --deb-version "0.0.0+git${stamp}.$(git rev-parse --short HEAD)"
+      - run: packaging/test.sh target/debian/*.deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         with:
