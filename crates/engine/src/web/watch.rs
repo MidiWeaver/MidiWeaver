@@ -9,15 +9,15 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use midiweaver_core::config;
-use midiweaver_io::midi::Alsa;
 use serde_json::{Value, json};
 use tungstenite::Utf8Bytes;
 
 use super::draft::shown;
-use super::ears::{self, Ears};
-use super::found::{Devices, Plugged};
+use super::found::Devices;
 use super::load::Load;
+use super::pins::Search;
 use crate::control::Engine;
+use crate::explorer::Plugged;
 
 /// How often the live values are read.
 pub const TICK: Duration = Duration::from_millis(50);
@@ -68,7 +68,7 @@ struct Shared {
     topics: [Topical; TOPICS],
     pages: usize,
     stage: Stage,
-    /// `None` until someone has looked.
+    /// `None` while no engine says it.
     plugged: Option<Arc<Plugged>>,
     /// How many of them listen.
     listening: Wanted,
@@ -178,10 +178,10 @@ impl Watch {
         shared.tell(Topic::Stage, "stage", &stage.to_string());
     }
 
-    fn plug(&self, plugged: Plugged) {
+    fn plug(&self, plugged: Option<Plugged>) {
         let mut shared = self.lock();
-        if shared.plugged.as_deref() != Some(&plugged) {
-            shared.plugged = Some(Arc::new(plugged));
+        if shared.plugged.as_deref() != plugged.as_ref() {
+            shared.plugged = plugged.map(Arc::new);
         }
     }
 
@@ -259,15 +259,17 @@ impl Page {
         }
     }
 
-    /// `ports`: what is plugged in, and which device of the draft it is.
+    /// `ports`: what is plugged in, and which device of the draft it is. `null`
+    /// when nothing can tell.
     fn find(&mut self, plugged: Option<&Arc<Plugged>>) -> Option<Utf8Bytes> {
-        let (devices, plugged) = (self.devices.as_ref()?, plugged?);
-        let is_same = |last: &Arc<Plugged>| Arc::ptr_eq(last, plugged);
+        let devices = self.devices.as_ref()?;
+        let is_same = |last: &Arc<Plugged>| plugged.is_some_and(|now| Arc::ptr_eq(last, now));
         if self.plugged.as_ref().is_some_and(is_same) {
             return None;
         }
-        self.plugged = Some(Arc::clone(plugged));
-        let text = json!({ "ports": devices.shown(plugged) }).to_string();
+        self.plugged = plugged.cloned();
+        let ports = plugged.map(|plugged| devices.shown(plugged));
+        let text = json!({ "ports": ports }).to_string();
         (text != self.found).then(|| {
             self.found.clone_from(&text);
             text.into()
@@ -328,7 +330,7 @@ struct Follower<'a> {
     marks: Option<Marks>,
     load: Load,
     outputs: Outputs,
-    ears: Ears<Alsa>,
+    pins: Search,
     /// Whether the engine is already listening: what it noted before that is
     /// old.
     listens: bool,
@@ -348,7 +350,7 @@ impl<'a> Follower<'a> {
             marks: None,
             load: Load::default(),
             outputs: Outputs::default(),
-            ears: Ears::new(ears::alsa),
+            pins: Search::default(),
             listens: false,
             problem: None,
         }
@@ -369,7 +371,12 @@ impl<'a> Follower<'a> {
             let cpu = self.load.measure(engine);
             let load = json!({ "cpu": cpu, "outputs": self.outputs.shares });
             self.watch.tell(Topic::Load, "load", &load.to_string());
-            self.watch.plug(self.ears.ports());
+        }
+        // An engine that has just started is asked at once.
+        let is_new = self.engine.is_some() && self.watch.lock().plugged.is_none();
+        if is_new || tick.is_multiple_of(SLOW) {
+            let plugged = self.ask_more("ports");
+            self.watch.plug(plugged.as_ref().and_then(Plugged::read));
         }
     }
 
@@ -440,17 +447,19 @@ impl<'a> Follower<'a> {
 
     fn listen(&mut self) {
         let wanted = self.watch.lock().listening;
-        self.ears.listen(wanted.controls > 0);
-        let problem = self.ears.find_pins(wanted.pins > 0, self.dir);
+        let problem = self.pins.find(wanted.pins > 0, self.dir);
         let problem = problem.map(str::to_owned);
-        let mut heard = self.ears.heard();
+        let closed = self.pins.closed();
+        let closed = closed
+            .iter()
+            .map(|pin| json!({ "type": "pin", "pin": pin }));
+        let mut heard: Vec<Value> = closed.collect();
         if self.problem != problem {
             heard.extend(problem.iter().map(|problem| json!({ "problem": problem })));
             self.problem = problem;
         }
-        // Only the engine can read what is wired to the Pi and in use.
-        let from_engine = if wanted.controls > 0 && self.has_values {
-            self.ask("listen")
+        let from_engine = if wanted.controls > 0 {
+            self.ask_more("listen")
         } else {
             None
         };
@@ -461,6 +470,18 @@ impl<'a> Follower<'a> {
             heard.extend(more);
         }
         self.watch.hear(heard);
+    }
+
+    /// What an engine may not know: it can be older than this program, until it is
+    /// started again. It is only looked for again if it does not answer.
+    fn ask_more(&mut self, call: &str) -> Option<Value> {
+        let engine = self.engine.as_mut()?;
+        let answer = engine.ask(&json!({ "call": call }));
+        if engine.is_lost {
+            self.engine = None;
+            self.has_values = false;
+        }
+        answer.ok()
     }
 
     /// An engine that does not answer is looked for again.
@@ -527,8 +548,8 @@ mod tests {
 
     use crate::control::tests::{folder, on_stage, run, run_config};
     use crate::engine::Event;
+    use crate::explorer::Plug;
 
-    use super::super::found::Plug;
     use super::*;
 
     #[test]
@@ -588,16 +609,18 @@ mod tests {
         let folders = [folder.clone()];
         let watch = Watch::start(Path::new("/x/06-scenes"), &folders);
         let mut page = watch.page();
-        let mut waiting = std::collections::VecDeque::new();
+        page.look_for(&json!({ "inputs": { "keys": { "type": "midi", "device": "MPK" } } }));
+        // The last news of each kind: some only come once.
+        let mut last = serde_json::Map::new();
         let mut wait = |name: &str, is_wanted: &dyn Fn(&Value) -> bool| {
             let start = Instant::now();
             while start.elapsed() < Duration::from_secs(10) {
-                waiting.extend(page.news());
-                while let Some(text) = waiting.pop_front() {
-                    let mut news: Value = serde_json::from_str(&text).unwrap();
-                    if news.get(name).is_some_and(is_wanted) {
-                        return news[name].take();
-                    }
+                for text in page.news() {
+                    let news: Value = serde_json::from_str(&text).unwrap();
+                    last.extend(news.as_object().unwrap().clone());
+                }
+                if let Some(news) = last.get(name).filter(|news| is_wanted(news)) {
+                    return news.clone();
                 }
                 thread::sleep(TICK);
             }
@@ -620,10 +643,14 @@ mod tests {
         let chorus = json!({ "call": "scene", "name": "chorus" });
         engine.ask(&chorus).unwrap();
         wait("live", &|live| live["scene"] == "chorus");
+        // It also says what is plugged in.
+        wait("ports", &|ports| ports["inputs"]["keys"]["state"] == "here");
         // This engine ends with a panic, and no longer has values.
         engine.ask(&json!({ "call": "panic" })).unwrap();
         wait("live", &Value::is_null);
         drop(socket);
+        // Nobody can any more.
+        wait("ports", &Value::is_null);
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -685,9 +712,11 @@ mod tests {
             sends: true,
             receives: false,
         };
-        let plugged = |names: &[&str]| Plugged {
-            midi: names.iter().map(|name| port(name)).collect(),
-            ..Plugged::default()
+        let plugged = |names: &[&str]| {
+            Some(Plugged {
+                midi: names.iter().map(|name| port(name)).collect(),
+                ..Plugged::default()
+            })
         };
         let keys =
             |device: &str| json!({ "inputs": { "keys": { "type": "midi", "device": device } } });
@@ -700,8 +729,11 @@ mod tests {
         let [mut page, mut other] = [watch.page(), watch.page()];
         page.look_for(&keys("MPK"));
         other.look_for(&keys("Pads"));
-        // Nobody has looked yet.
-        assert!(page.news().is_empty());
+        // No engine has said anything yet.
+        for page in [&mut page, &mut other] {
+            assert_eq!(page.news(), ["{\"ports\":null}"]);
+            assert!(page.news().is_empty());
+        }
         watch.plug(plugged(&["MPK"]));
         let state = |news: &[Value]| news[0]["ports"]["inputs"]["keys"]["state"].clone();
         assert_eq!(state(&news(&mut page)), "here");
@@ -727,6 +759,9 @@ mod tests {
         assert_eq!(state(&news(&mut page)), "away");
         watch.plug(plugged(&["MPK", "Pads"]));
         assert_eq!(state(&news(&mut page)), "here");
+        // The engine stops.
+        watch.plug(None);
+        assert_eq!(page.news(), ["{\"ports\":null}"]);
     }
 
     #[test]

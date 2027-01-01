@@ -82,6 +82,12 @@ fn site(name: &str) -> Site {
 }
 
 impl Site {
+    /// Runs the same folder.
+    fn engine(&self) -> Program {
+        let mut command = midiweaver(&self.folder, &["run", "config", "--wait"]);
+        Program(command.stderr(Stdio::null()).spawn().unwrap())
+    }
+
     fn code(&self, args: &[&str]) -> String {
         let args = [&["web-code"], args].concat();
         let output = midiweaver(&self.folder, &args).output().unwrap();
@@ -230,13 +236,19 @@ fn a_page_follows_the_files() {
 
     let din = json!({ "type": "midi_din", "port": "ttyAMA99" });
     page.call(&json!({ "call": "devices", "inputs": { "keys": din } }));
-    let ports = page.wait("ports", |_| true);
-    assert_eq!(ports["inputs"]["keys"]["state"], "away");
+    page.wait("ports", Value::is_null);
 
     fs::write(site.folder.join("config/setup.toml"), "\n[[routes]]\nx = 1").unwrap();
     let config = page.wait("config", |config| config["errors"].is_array());
     assert_eq!(config["errors"][0]["file"], "setup.toml");
     assert_eq!(config["errors"][0]["line"], 3);
+
+    // An engine that waits for a right configuration already sees the devices.
+    let mut engine = site.engine();
+    let ports = page.wait("ports", Value::is_object);
+    assert_eq!(ports["inputs"]["keys"]["state"], "away");
+    engine.0.kill().unwrap();
+    page.wait("ports", Value::is_null);
 }
 
 /// As when the system freezes it for a while: what waits for the network is
