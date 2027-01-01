@@ -84,6 +84,8 @@ groups
 
 Every device plugged in should be listed, with its `usb_` lines. `midiweaver monitor` must show what each one sends: try a key, a knob, a pad and the wheels. Stop it with Ctrl-C.
 
+To test a newer version later, install its package in the same way, then restart the services that are on: `sudo systemctl restart midiweaver@$USER midiweaver-web@$USER`. Until then, the old version keeps running. Report the version: `dpkg-query -W midiweaver`.
+
 Copy the examples to work on them:
 
 ```sh
@@ -168,17 +170,21 @@ Put an example that works in `~/midiweaver` and [turn the service on](guides/sta
 8. Do steps 5 and 6 again with `midiweaver run` started by hand, the service being stopped.
 
 ### 6. The web page
-With `06-scenes` in `~/midiweaver`, [turn the page on](guides/web.md) and open it on a computer and on a phone.
+With `06-scenes` in `~/midiweaver`, turn on [the engine](guides/start-with-the-pi.md) and [the page](guides/web.md): both services are needed, since the engine finds the devices and the pins for the page. Open the page on a computer and on a phone.
 
-Step 7 and the end of step 14 need wiring: do them after [part C](#c-the-circuits-one-by-one).
+Steps 7 and 8 and the end of step 14 need wiring: do them after [part C](#c-the-circuits-one-by-one).
 
 1. Type a wrong code, then the right one. Report the address that worked.
 2. Change the scene with the buttons, then with the page: both must follow. Turn a knob: its value must follow without a visible delay.
 3. Unplug a device, then plug it in again: the page must say so.
 4. Put a mistake in `setup.toml`, then correct it: the page must show it within two seconds, without being loaded again.
-5. Restart the engine, `sudo systemctl restart midiweaver@$USER`: the page must find it again. Restart the page, `sudo systemctl restart midiweaver-web@$USER`: the music must not stop.
-6. In *Devices*, add a USB device that is not in the file, then a knob of it by moving it, and press *Apply*: the engine must go on with it. Report how long the music stopped.
-7. Wire a switch to a free pin, with the Pi off, then add it with *Find its pin*. Do the same with an encoder. Report the model of the Pi and the pins found.
+5. Keep *Devices* open, without loading it again:
+   - Stop the engine, `sudo systemctl stop midiweaver@$USER`: the page must say that the engine has to run, and must not show the devices as unplugged.
+   - Start it, `sudo systemctl start midiweaver@$USER`: the devices must be back within about a second.
+   - Restart the page, `sudo systemctl restart midiweaver-web@$USER`: the music must not stop.
+   - Restart the Pi: once it plays, the page must find the engine by itself.
+6. In *Devices*, add a USB device that is not in the file, then a knob of it by moving it: it must be found while you play something else, without a late or a stuck note. Press *Apply*: the engine must go on with it. Report how long the music stopped.
+7. Wire a switch to a free pin, with the Pi off, then add it with *Find its pin*, while the keyboard plays: the music must not change. Do the same with an encoder. Report the model of the Pi and the pins found. Then, for another switch, press *Find its pin* on the phone and leave it so; on the computer, choose a free pin for a switch and press *Apply*: it must be accepted.
 8. Click on a wired control and on a control of a DIN keyboard, if you have one: what they send must follow.
 9. In *Patches*, copy a patch, add a node to it and play it with *Try it here* while the engine plays something else: the music must not change. Rename the copy, press *Apply*, then delete it.
 10. With headphones on the computer, press *Listen* there, then *One in each ear*, and hold two keys of an arpeggio: the rhythm must be even, and both ears together. Change *Instrument* while a key is held: the sound must change at once, in both ears. Do the same on a phone. Report how late a key is heard.
@@ -224,6 +230,8 @@ midiweaver latency "Port-0" "Port-1"
 The difference between the two results is what the engine adds. Measure once on an idle Pi and once while it is busy (for instance during `apt full-upgrade`).
 
 Then measure it with the [web page](guides/web.md): run `midiweaver web ~/examples/latency` in a third terminal, open the page and keep it in sight, and measure again. The result must be the same as without it.
+
+Measure once more while the engine looks for a control: in *Devices*, press *Add a knob or a button*, and leave it so during the measurement. It now listens to every device, and must not slow the music down.
 
 The pots and switches are not measured. Pots are read every 2 ms; switches react to their interrupt.
 
@@ -445,13 +453,13 @@ Then:
 
 For each model, please report:
 
-| Model | Examples | Stuck note | Reference p99 / max | Engine p99 / max, idle | busy | page open |
-|---|---|---|---|---|---|---|
-| Pi 3 | | | | | | |
-| Pi 3+ | | | | | | |
-| Pi 4 | | | | | | |
-| Pi 5 | | | | | | |
+| Model | Examples | Stuck note | Reference p99 / max | Engine p99 / max, idle | busy | page open | page that looks for a control |
+|---|---|---|---|---|---|---|---|
+| Pi 3 | | | | | | | |
+| Pi 3+ | | | | | | | |
+| Pi 4 | | | | | | | |
+| Pi 5 | | | | | | | |
 
 Add the output of `midiweaver bench`, which starts with the model.
 
-With a problem, send the output of `midiweaver ports`, of `midiweaver monitor` and of `run --log-events`, your TOML files, and `uname -r`.
+With a problem, send the output of `midiweaver ports`, of `midiweaver monitor` and of `run --log-events`, your TOML files, and `uname -r`. With a service or the page, also that of `journalctl -b -u midiweaver@$USER -u midiweaver-web@$USER`.

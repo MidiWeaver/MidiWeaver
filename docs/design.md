@@ -89,7 +89,7 @@ browser ──WebSocket──> midiweaver web ──Unix socket──> midiweave
 **Two processes.** `midiweaver run` stays the engine, without network code. `midiweaver web <dir>` is another command, with its own system service, off by default and with a low priority. If the UI fails, the music goes on; if the configuration is wrong, the UI is still there to correct it.
 
 **The engine.**
-- It listens on a Unix socket, one JSON object per line: state, scene, panic, reload, the live values, what is plugged in and what comes from it. The MCP server uses it too.
+- It listens on a Unix socket, one JSON object per line: state, scene, panic, reload, the live values, what is plugged in, what comes from it, and the free pins that close. The MCP server uses it too.
 - *Reload* prepares the new configuration away from the real-time thread, then swaps it. Held notes are released; the scene, the positions of the controls and the clock are kept. If `hardware.toml` has changed, the devices are opened again.
 - For the live values, the real-time thread fills in the last value of each control in a table prepared for it, only when someone asks. The UI does so about 20 times per second. Those of the nodes are not asked of the engine: `midiweaver web` tries the patch that is being edited by itself, without the devices, so the engine has nothing more to do.
 - As a service without a valid configuration, it waits for one instead of stopping.
@@ -99,7 +99,7 @@ browser ──WebSocket──> midiweaver web ──Unix socket──> midiweave
 - *Apply* checks, keeps the previous version in `history/`, writes, then reloads. If that fails, the previous version comes back. A power cut leaves the old or the new version, never a mixture.
 - If a file has changed since the draft was started, the UI says so and does not overwrite it.
 
-**MIDI learn.** The engine looks for the devices and listens to them, whether the configuration uses them or not, and even while it waits for a right one. `midiweaver web` asks it through the socket, and no longer opens any MIDI port. In the engine, a thread with the lowest priority does it, and only while a page wants it. `midiweaver web` still looks by itself for the free pin of a contact.
+**MIDI learn.** The engine looks for the devices and listens to them, whether the configuration uses them or not, and even while it waits for a right one. It also finds the free pins of the Pi where a contact closes, and lets go of them before it opens the pins of a configuration. In the engine, a thread with the lowest priority does all this, and only while a page wants it. `midiweaver web` asks it through the socket: it opens no device and no pin, and its service cannot.
 
 **The rules are in Rust, once.** Which port a device is, which message can become a control, and what an endless encoder sends: the engine, `midiweaver monitor` and the page must agree. The page sends the devices of its draft to `midiweaver web`, which says which ports they are. The engine does not know the drafts.
 
