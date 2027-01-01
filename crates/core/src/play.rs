@@ -387,7 +387,7 @@ to = \"out\"
 
 /// The name of each node, the type of what it receives here, and the nodes that
 /// make a complete flow with it.
-const NODES: [(&str, &str, &str); 34] = [
+const NODES: [(&str, &str, &str); 37] = [
     (
         "abs",
         "bipolar",
@@ -497,6 +497,11 @@ const NODES: [(&str, &str, &str); 34] = [
     ),
     ("split", "midi", r#"{ node = "split", below = 60 }"#),
     (
+        "steps",
+        "unipolar",
+        r#"{ node = "steps", count = 8 }, { node = "to_cc", cc = 74, channel = 1 }"#,
+    ),
+    (
         "sum",
         "unipolar",
         r#"{ node = "sum", with = 0.5 }, { node = "to_cc", cc = 74, channel = 1 }"#,
@@ -522,6 +527,11 @@ const NODES: [(&str, &str, &str); 34] = [
         r#"{ node = "to_note", note = 36, channel = 10, velocity = 0.8 }"#,
     ),
     (
+        "to_on_off",
+        "unipolar",
+        r#"{ node = "to_on_off" }, { node = "to_cc", cc = 74, channel = 1 }"#,
+    ),
+    (
         "to_pitchbend",
         "bipolar",
         r#"{ node = "to_pitchbend", channel = 1 }"#,
@@ -530,6 +540,11 @@ const NODES: [(&str, &str, &str); 34] = [
         "to_program",
         "selector",
         r#"{ node = "to_program", channel = 1 }"#,
+    ),
+    (
+        "to_selector",
+        "unipolar",
+        r#"{ node = "to_selector", positions = 8 }, { node = "to_program", channel = 1 }"#,
     ),
     (
         "transpose",

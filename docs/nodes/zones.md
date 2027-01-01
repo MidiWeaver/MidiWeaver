@@ -1,6 +1,6 @@
 # zones
 
-Divides the travel of a control into zones, and gives a value when the control enters another one. With a single border, it is a threshold.
+Divides the travel of a control into zones, and gives a value when the control enters another one. For a simple threshold, [`to_on_off`](to_on_off.md) is shorter.
 
 **Handles** `unipolar` and `bipolar`. **Gives** what `out` says: `selector`, `on_off`, `unipolar` or `bipolar`. Other values pass unchanged.
 
