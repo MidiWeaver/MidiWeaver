@@ -15,7 +15,6 @@ use tungstenite::Utf8Bytes;
 use super::draft::shown;
 use super::found::Devices;
 use super::load::Load;
-use super::pins::Search;
 use crate::control::Engine;
 use crate::explorer::Plugged;
 
@@ -330,10 +329,11 @@ struct Follower<'a> {
     marks: Option<Marks>,
     load: Load,
     outputs: Outputs,
-    pins: Search,
     /// Whether the engine is already listening: what it noted before that is
     /// old.
     listens: bool,
+    /// The same for the free pins.
+    searches: bool,
     /// Not to say it again and again.
     problem: Option<String>,
 }
@@ -350,8 +350,8 @@ impl<'a> Follower<'a> {
             marks: None,
             load: Load::default(),
             outputs: Outputs::default(),
-            pins: Search::default(),
             listens: false,
+            searches: false,
             problem: None,
         }
     }
@@ -376,6 +376,7 @@ impl<'a> Follower<'a> {
         let is_new = self.engine.is_some() && self.watch.lock().plugged.is_none();
         if is_new || tick.is_multiple_of(SLOW) {
             let plugged = self.ask_more("ports");
+            let plugged = plugged.and_then(Result::ok);
             self.watch.plug(plugged.as_ref().and_then(Plugged::read));
         }
     }
@@ -447,41 +448,40 @@ impl<'a> Follower<'a> {
 
     fn listen(&mut self) {
         let wanted = self.watch.lock().listening;
-        let problem = self.pins.find(wanted.pins > 0, self.dir);
-        let problem = problem.map(str::to_owned);
-        let closed = self.pins.closed();
-        let closed = closed
-            .iter()
-            .map(|pin| json!({ "type": "pin", "pin": pin }));
-        let mut heard: Vec<Value> = closed.collect();
+        let mut ask = |call, is_wanted: bool| is_wanted.then(|| self.ask_more(call)).flatten();
+        let controls = ask("listen", wanted.controls > 0).and_then(Result::ok);
+        let (pins, problem) = match ask("pins", wanted.pins > 0) {
+            Some(Ok(pins)) => (Some(pins), None),
+            Some(Err(problem)) => (None, Some(problem)),
+            None => (None, None),
+        };
+        let mut heard = Vec::new();
+        for (answer, listens) in [(controls, &mut self.listens), (pins, &mut self.searches)] {
+            let was_listening = std::mem::replace(listens, answer.is_some());
+            if let Some(Value::Array(more)) = answer
+                && was_listening
+            {
+                heard.extend(more);
+            }
+        }
         if self.problem != problem {
             heard.extend(problem.iter().map(|problem| json!({ "problem": problem })));
             self.problem = problem;
-        }
-        let from_engine = if wanted.controls > 0 {
-            self.ask_more("listen")
-        } else {
-            None
-        };
-        let was_listening = std::mem::replace(&mut self.listens, from_engine.is_some());
-        if let Some(Value::Array(more)) = from_engine
-            && was_listening
-        {
-            heard.extend(more);
         }
         self.watch.hear(heard);
     }
 
     /// What an engine may not know: it can be older than this program, until it is
-    /// started again. It is only looked for again if it does not answer.
-    fn ask_more(&mut self, call: &str) -> Option<Value> {
+    /// started again. It is only looked for again if it does not answer. `None`
+    /// without an engine.
+    fn ask_more(&mut self, call: &str) -> Option<Result<Value, String>> {
         let engine = self.engine.as_mut()?;
         let answer = engine.ask(&json!({ "call": call }));
         if engine.is_lost {
             self.engine = None;
             self.has_values = false;
         }
-        answer.ok()
+        Some(answer)
     }
 
     /// An engine that does not answer is looked for again.
@@ -608,12 +608,13 @@ mod tests {
         let folder = folder("watch");
         let folders = [folder.clone()];
         let watch = Watch::start(Path::new("/x/06-scenes"), &folders);
-        let mut page = watch.page();
+        let (mut page, finds_pins) = (watch.page(), std::cell::Cell::new(false));
         page.look_for(&json!({ "inputs": { "keys": { "type": "midi", "device": "MPK" } } }));
         // The last news of each kind: some only come once.
         let mut last = serde_json::Map::new();
         let mut wait = |name: &str, is_wanted: &dyn Fn(&Value) -> bool| {
             let start = Instant::now();
+            page.listen(false, finds_pins.get());
             while start.elapsed() < Duration::from_secs(10) {
                 for text in page.news() {
                     let news: Value = serde_json::from_str(&text).unwrap();
@@ -645,6 +646,12 @@ mod tests {
         wait("live", &|live| live["scene"] == "chorus");
         // It also says what is plugged in.
         wait("ports", &|ports| ports["inputs"]["keys"]["state"] == "here");
+        // And it finds what is wired to a free pin.
+        finds_pins.set(true);
+        wait("heard", &|heard| {
+            *heard == json!([{ "type": "pin", "pin": 17 }])
+        });
+        finds_pins.set(false);
         // This engine ends with a panic, and no longer has values.
         engine.ask(&json!({ "call": "panic" })).unwrap();
         wait("live", &Value::is_null);
