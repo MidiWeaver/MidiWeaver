@@ -39,9 +39,9 @@ To go back to the current scene after a power cut, also add [`resume = true`](sc
 | see why it does not run | `midiweaver status`, then `systemctl status midiweaver@$USER` |
 | read its messages as they come | `journalctl -fu midiweaver@$USER` |
 | stop it until the next start of the Pi | `sudo systemctl stop midiweaver@$USER` |
-| no longer start it with the Pi | `sudo systemctl disable --now midiweaver@$USER` |
+| no longer start it with the Pi | `sudo systemctl disable --now midiweaver@$USER`, and the same for `midiweaver-web@$USER` if you use [the web page](web.md), which starts it too |
 
-After installing a new version of MidiWeaver, restart the service with `sudo systemctl restart midiweaver@$USER`: until then, the old one keeps running. If you use [the web page](web.md), also restart `midiweaver-web@$USER`.
+Installing a new version of MidiWeaver restarts the services that run: the music stops for a few seconds. A `midiweaver run` of your own keeps the old version until you start it again.
 
 **Stop the service before a test**, whether you use `midiweaver run` yourself or [an assistant](assistant.md). Otherwise two MidiWeavers run at once: notes are sent twice, and the switches are already in use. `midiweaver monitor` without a folder works alongside it.
 

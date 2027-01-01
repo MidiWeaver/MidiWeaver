@@ -11,7 +11,7 @@ The page is served by another program than the one that plays: if it stops, the 
 sudo systemctl enable --now midiweaver-web@$USER
 ```
 
-It shows the folder `~/midiweaver`, like [the service that plays](start-with-the-pi.md). Turn that service on too: without it, the page shows and changes the files, but it does not see the devices.
+It shows the folder `~/midiweaver`, and also starts [the service that plays](start-with-the-pi.md), which sees the devices for it.
 
 To see another folder, or only for a while, run this instead and stop it with Ctrl-C. To see the devices, also run [`midiweaver run`](../reference/commands.md) with the same folder:
 
@@ -166,7 +166,7 @@ If the files have errors, the page shows them instead, until they are corrected:
 | the browser finds nothing | `systemctl status midiweaver-web@$USER`, and that both are on the same network |
 | *cannot use the port 8080* | another program uses it: choose another one with [`--port`](../reference/commands.md#web-and-web-code) |
 | a knob is not learned | that the engine is running, and that the knob sends something, with [`midiweaver monitor`](../reference/commands.md); some controllers keep a few buttons for themselves |
-| the page does not see the devices | that the engine is running, with `midiweaver status`; after an update, that [both services](start-with-the-pi.md#every-day) were restarted |
+| the page does not see the devices | that the engine is running, with `midiweaver status`; if you started it yourself before an update, start it again |
 | the pins cannot be read | that the configuration has no error, that this user is in the group `gpio`, and that the wiring is [as in the guide](../hardware/gpio-switches.md) |
 | *The engine is not running* | [`midiweaver status`](start-with-the-pi.md#every-day) |
 

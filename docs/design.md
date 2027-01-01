@@ -86,7 +86,7 @@ browser ──WebSocket──> midiweaver web ──Unix socket──> midiweave
                              └── writes the TOML files ──────┘ reads them
 ```
 
-**Two processes.** `midiweaver run` stays the engine, without network code. `midiweaver web <dir>` is another command, with its own system service, off by default and with a low priority. If the UI fails, the music goes on; if the configuration is wrong, the UI is still there to correct it.
+**Two processes.** `midiweaver run` stays the engine, without network code. `midiweaver web <dir>` is another command, with its own system service, off by default and with a low priority. The engine is the backend and always runs: the service of the page starts it, and never stops it. If the UI fails, the music goes on; if the configuration is wrong, the UI is still there to correct it.
 
 **The engine.**
 - It listens on a Unix socket, one JSON object per line: state, scene, panic, reload, the live values, what is plugged in, what comes from it, and the free pins that close. The MCP server uses it too.
