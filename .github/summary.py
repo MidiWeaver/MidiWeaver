@@ -124,12 +124,12 @@ def badge(text):
     """The image of the README, from the same report. It says nothing of good or bad."""
     value = f"{share(*total(run_lines(text).values()))}%"
     return f"""\
-<svg xmlns="http://www.w3.org/2000/svg" width="102" height="20" role="img" aria-label="coverage: {value}">
-  <title>coverage: {value}</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="102" height="20" role="img" aria-label="Coverage: {value}">
+  <title>Coverage: {value}</title>
   <clipPath id="a"><rect width="102" height="20" rx="3"/></clipPath>
   <g clip-path="url(#a)"><path fill="#444d56" d="M0 0h62v20H0z"/><path fill="#0366d6" d="M62 0h40v20H62z"/></g>
   <g fill="#fff" text-anchor="middle" font-family="DejaVu Sans,Verdana,sans-serif" font-size="11">
-    <text x="31" y="14" textLength="52">coverage</text><text x="82" y="14">{value}</text>
+    <text x="31" y="14" textLength="54">Coverage</text><text x="82" y="14">{value}</text>
   </g>
 </svg>
 """
