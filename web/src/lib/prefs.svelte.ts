@@ -1,10 +1,10 @@
-/** The language and the look, which each browser keeps. */
+/** The language and the look, and what else each browser keeps. */
 import { type Language, WORDS } from "./words";
 
 type Look = "light" | "dark";
 
 /** A browser can refuse to keep anything. */
-function kept(name: string): string | null {
+export function kept(name: string): string | null {
   try {
     return localStorage.getItem(name);
   } catch {
@@ -12,7 +12,7 @@ function kept(name: string): string | null {
   }
 }
 
-function keep(name: string, value: string) {
+export function keep(name: string, value: string) {
   try {
     localStorage.setItem(name, value);
   } catch {

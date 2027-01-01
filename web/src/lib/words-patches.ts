@@ -4,6 +4,7 @@ import type { Kind } from "./config";
 import type { Carried, NodeName } from "./patch";
 import type { Way } from "./patch-edit";
 import type { Unit } from "./settings";
+import type { Sound } from "./synth";
 
 type Pair = [string, string];
 type Making = Exclude<
@@ -305,6 +306,27 @@ const fr = {
     both: "Un par oreille",
   } as Record<Hearing, string>,
   bothHelp: "Avant à gauche, après à droite.",
+  instrument: "Instrument",
+  sounds: {
+    plain: "Synthé simple",
+    piano: "Piano",
+    bells: "Vibraphone, cloches",
+    organ: "Orgue",
+    guitar: "Guitare",
+    bass: "Basse",
+    strings: "Cordes",
+    ensemble: "Ensemble, chœur",
+    brass: "Cuivres",
+    reed: "Saxo, hautbois",
+    flute: "Flûtes",
+    lead: "Synthé solo",
+    pad: "Nappe",
+    effects: "Effets de synthé",
+    world: "Sitar, koto",
+    percussion: "Percussions à notes",
+    noises: "Bruitages",
+    drums: "Batterie",
+  } as Record<Sound, string>,
   volume: "Volume",
   hold: "Tenir une note",
   notes: (count: number) => `${count} notes`,
@@ -596,6 +618,27 @@ const en: PatchWords = {
   listen: "Listen",
   hearings: { before: "Before", after: "After", both: "One in each ear" },
   bothHelp: "Before left, after right.",
+  instrument: "Instrument",
+  sounds: {
+    plain: "Plain synth",
+    piano: "Piano",
+    bells: "Vibraphone, bells",
+    organ: "Organ",
+    guitar: "Guitar",
+    bass: "Bass",
+    strings: "Strings",
+    ensemble: "Ensemble, choir",
+    brass: "Brass",
+    reed: "Sax, oboe",
+    flute: "Flutes",
+    lead: "Synth lead",
+    pad: "Pad",
+    effects: "Synth effects",
+    world: "Sitar, koto",
+    percussion: "Tuned percussion",
+    noises: "Sound effects",
+    drums: "Drums",
+  },
   volume: "Volume",
   hold: "Hold a note",
   notes: (count) => `${count} notes`,

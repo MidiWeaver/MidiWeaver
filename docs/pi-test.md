@@ -126,7 +126,7 @@ With `06-scenes` in `~/midiweaver`, [turn the page on](guides/web.md) and open i
 7. Wire a switch to a free pin, with the Pi off, then add it with *Find its pin*. Do the same with an encoder. Report the model of the Pi and the pins found.
 8. Click on a wired control and on a control of a DIN keyboard, if you have one: what they send must follow.
 9. In *Patches*, copy a patch, add a node to it and play it with *Try it here* while the engine plays something else: the music must not change. Rename the copy, press *Apply*, then delete it.
-10. With headphones on the computer, press *Listen* there, then *One in each ear*, and hold two keys of an arpeggio: the rhythm must be even, and both ears together. Do the same on a phone. Report how late a key is heard.
+10. With headphones on the computer, press *Listen* there, then *One in each ear*, and hold two keys of an arpeggio: the rhythm must be even, and both ears together. Change *Instrument* while a key is held: the sound must change at once, in both ears. Do the same on a phone. Report how late a key is heard.
 11. In *Setup*, drag a cable from a knob to a patch, press *Apply* and turn the knob. Make a scene, find its button by pressing it, press *Apply*, then start it with the button.
 12. In *Settings*, tap a tempo while a device receives the clock, press *Apply*: the device must follow.
 13. In *Files*, on the phone too, add a comment and a mistake: the page must show the mistake and its line. Correct it and press *Apply*: the comment must be in the file.

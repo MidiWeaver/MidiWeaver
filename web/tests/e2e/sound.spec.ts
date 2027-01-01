@@ -1,6 +1,7 @@
 /** What is heard, measured: the browser calculates the sound without playing it. */
 import { type Page, expect, test } from "@playwright/test";
 import { build } from "vite";
+import type { Sound } from "../../src/lib/synth";
 import { Studio } from "./studio";
 
 let code = "";
@@ -23,15 +24,22 @@ interface Measured {
   crossings: number[];
 }
 
-/** One second. */
-function measure(page: Page, events: Event[], isHeld = false): Promise<Measured> {
+/** One second. `next` is chosen after `events`, for a note that is still held. */
+function measure(
+  page: Page,
+  events: Event[],
+  isHeld = false,
+  sound: Sound = "plain",
+  next?: Sound,
+): Promise<Measured> {
   return page.evaluate(
-    async ([events, isHeld]) => {
+    async ([events, isHeld, instrument, next]) => {
       const { Synth } = (window as unknown as { made: typeof import("../../src/lib/synth") }).made;
       const context = new OfflineAudioContext(2, 48000, 48000);
-      const synth = new Synth(context, context.destination);
+      const synth = new Synth(context, context.destination, instrument);
       if (isHeld) synth.hold(0);
       for (const [at, ...bytes] of events) synth.play(bytes, at);
+      if (next) synth.choose(next, 0.5);
       const sound = await context.startRendering();
       const parts = (data: Float32Array) => Array.from({ length: 10 }, (_, part) => data.slice(part * 4800, (part + 1) * 4800));
       const level = (data: Float32Array) => Math.sqrt(data.reduce((sum, each) => sum + each * each, 0) / data.length);
@@ -44,7 +52,7 @@ function measure(page: Page, events: Event[], isHeld = false): Promise<Measured>
         crossings: parts(left).map(crossings),
       };
     },
-    [events, isHeld] as const,
+    [events, isHeld, sound, next] as const,
   );
 }
 
@@ -98,6 +106,41 @@ test("the synthesizer plays notes, and follows the controls", async ({ page }) =
   const held = await measure(page, [[0.4, 0xb4, 7, 0]], true);
   expect(at(held.left, 3)).toBeGreaterThan(0.01);
   expect(at(held.left, 9)).toBeLessThan(0.0001);
+});
+
+test("an instrument is chosen, unless the patch does it", async ({ page }) => {
+  await page.goto("about:blank");
+  await page.addScriptTag({ content: code });
+  const key: Event = [0, 0x90, 69, 100];
+  const run = (sound: Sound, events: Event[], next?: Sound) => measure(page, events, false, sound, next);
+  const plain = await run("plain", [key]);
+  const bells = await run("bells", [key]);
+  expect(at(bells.left, 9)).toBeLessThan(at(plain.left, 9) / 10);
+  // The same sound as with its program.
+  expect(bells).toEqual(await run("plain", [[0, 0xc0, 11], key]));
+  expect(await run("organ", [[0, 0xc0, 11], key])).toEqual(bells);
+  expect(await run("drums", [[0, 0xc0, 11], key])).toEqual(bells);
+  // What is held is played again, except with a program.
+  const again = await run("bells", [key], "plain");
+  expect(again.left.slice(0, 5)).toEqual(bells.left.slice(0, 5));
+  expect(at(again.left, 9)).toBeGreaterThan(at(plain.left, 9) / 2);
+  expect(await run("organ", [[0, 0xc0, 11], key], "plain")).toEqual(bells);
+  const released = await run("plain", [key, [0.2, 0x80, 69, 0]], "organ");
+  expect(at(released.left, 9)).toBeLessThan(0.0001);
+
+  // The keys of the page have several drums, on any channel.
+  const hit = async (note: number, status = 0x90) =>
+    (await run("drums", [[0, status, note, 110]])).crossings.slice(0, 1);
+  expect(await hit(36)).toEqual(await hit(60));
+  const all = await Promise.all([60, 62, 65, 69].map((note) => hit(note)));
+  expect(new Set(all.flat()).size).toBe(4);
+  // A note that is held goes on with any of them, even one that fades.
+  for (const sound of ["bells", "drums"] as const) {
+    const held = await measure(page, [], true, sound);
+    expect(at(held.left, 9)).toBeGreaterThan(0.01);
+    const other = await measure(page, [], true, "plain", sound);
+    expect(at(other.left, 9)).toBeGreaterThan(0.01);
+  }
 });
 
 /** Gives access to the sound that the page makes. */
@@ -161,6 +204,17 @@ test("a patch is heard: before, after, or one in each ear", async ({ page }) => 
   await tried.getByRole("slider", { name: "Volume" }).fill("0.5");
   await expect.poll(() => heard(page)).toEqual([false, true]);
 
+  // The instrument changes at once, without trying the patch again.
+  const tries = studio.asked.filter(({ call }) => call === "try").length;
+  const instrument = tried.getByLabel("Instrument");
+  await expect(instrument).toHaveValue("plain");
+  await instrument.selectOption("Bass");
+  await expect.poll(() => heard(page)).toEqual([false, true]);
+  expect(studio.asked.filter(({ call }) => call === "try")).toHaveLength(tries);
+  await instrument.selectOption("Drums");
+  await expect.poll(() => heard(page)).toEqual([false, false]);
+  await instrument.selectOption("Organ");
+
   // Without the Pi, nothing would release the note.
   studio.close();
   await expect.poll(() => heard(page)).toEqual([false, false]);
@@ -168,6 +222,10 @@ test("a patch is heard: before, after, or one in each ear", async ({ page }) => 
   await expect.poll(() => studio.last("try")?.id).toBeGreaterThan(id);
   await tried.getByRole("button", { name: "Listen" }).click();
   await expect.poll(() => studio.last("try")).toMatchObject({ sound: false });
+  // This browser keeps it.
+  await page.reload();
+  await tried.getByRole("button", { name: "Listen" }).click();
+  await expect(instrument).toHaveValue("organ");
 });
 
 test("a note is held to hear a patch that only gives CCs", async ({ page }) => {
