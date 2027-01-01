@@ -586,7 +586,7 @@ export function sceneText(config: Config, scene: string | null, w: Words): strin
   let starts = "";
   if (by && Array.isArray(by.scenes)) {
     const places = by.scenes.flatMap((name, place) => (name === scene ? [`${place}`] : []));
-    if (places.length && by.from) starts = w.startedAt(w.and(places), String(by.from), places.length > 1);
+    if (places.length && by.from) starts = w.startedAt(w.and(places), by.from, places.length);
   } else if (by) {
     const button = (by as Record<string, string>)[scene];
     if (button) starts = w.startedBy(button);

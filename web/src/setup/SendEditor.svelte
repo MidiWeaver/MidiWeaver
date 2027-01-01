@@ -129,7 +129,7 @@
       >
     {/if}
   </div>
-  <p class="small">{send.program === undefined ? b.programNone : b.programHelp(send.program)}</p>
+  <p class="small">{send.program === undefined ? b.programNone : b.programHelp(send.program, send.program + 1)}</p>
   <div>
     <b>{b.sound}</b>
     {#each ccs as [cc, value] (cc)}

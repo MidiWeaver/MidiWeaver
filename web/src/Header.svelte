@@ -1,6 +1,7 @@
 <script lang="ts">
   import DraftBar from "./DraftBar.svelte";
   import Icon from "./Icon.svelte";
+  import Languages from "./Languages.svelte";
   import LoadMeter from "./LoadMeter.svelte";
   import type { Desk } from "./lib/desk.svelte";
   import { preferences } from "./lib/prefs.svelte";
@@ -36,12 +37,7 @@
   {/if}
   <div class="space"></div>
   {#if link.known && link.load}<LoadMeter load={link.load} config={link.config} />{/if}
-  <button
-    class="own"
-    onclick={() => preferences.nextLanguage()}
-    aria-label={w.languageLabel}
-    lang={preferences.language === "fr" ? "en" : "fr"}>{w.languageNext}</button
-  >
+  <Languages />
   <button
     class="own"
     onclick={() => preferences.nextLook()}

@@ -9,7 +9,7 @@
   import { preferences } from "../lib/prefs.svelte";
   import Icons from "./Icons.svelte";
   import NameField from "./NameField.svelte";
-  import { usesText } from "./uses";
+  import { deletedText, usesText } from "./uses";
 
   interface Props {
     desk: Desk;
@@ -61,7 +61,7 @@
       usesOf(desk.draft.doc, each, side, config),
     );
     const routes = uses.filter(({ holds }) => holds).map((use) => usesText(use, w, false));
-    return w.devices.deleted(controls.length, uses.length, [...new Set(routes)].join(" ; "));
+    return deletedText(controls.length, uses.length, routes, w);
   });
 
   function replace(event: Event & { currentTarget: HTMLSelectElement }) {

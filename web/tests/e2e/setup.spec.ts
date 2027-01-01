@@ -123,12 +123,58 @@ test("the load tells what is late", async ({ page }) => {
 
 test("a browser keeps its language and its look", async ({ page }) => {
   await new Studio(page).open();
-  await button(page, "Lire en français").click();
+  const languages = button(page, "Language");
+  await languages.click();
+  await expect(button(page, "English")).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Français")).toHaveCount(0);
+  await languages.click();
+  await button(page, "Français").click();
+  await expect(button(page, "Français")).toHaveCount(0);
   await button(page, "Passer en sombre").click();
   await page.reload();
   await expect(page.getByText("Lancée par button_1.")).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");
   await expect(page.locator("html")).toHaveAttribute("data-look", "dark");
+});
+
+test("only the language of the page is loaded, and another one when it is chosen", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const [, language] = request.url().match(/\/assets\/(en|fr)-[^/]*\.js$/) ?? [];
+    if (language) asked.push(language);
+  });
+  await new Studio(page).open();
+  await expect(button(page, "Language")).toBeVisible();
+  expect(asked).toEqual(["en"]);
+
+  // The Pi does not answer.
+  await page.route("**/assets/fr-*.js", (route) => route.abort());
+  await button(page, "Language").click();
+  await button(page, "Français").click();
+  await expect(page.getByRole("alert")).toHaveText("This language cannot be read.");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await page.unroute("**/assets/fr-*.js");
+  // With the keyboard.
+  await button(page, "Language").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(button(page, "Français")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(button(page, "Langue")).toBeFocused();
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+});
+
+test.describe("in another language", () => {
+  test.use({ locale: "fr-CA" });
+
+  test("the page speaks the language of the browser", async ({ page }) => {
+    await new Studio(page).open();
+    await expect(button(page, "Langue")).toBeVisible();
+  });
 });
 
 test.describe("on a phone", () => {

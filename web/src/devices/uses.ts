@@ -32,3 +32,16 @@ export function usesText(use: Use, w: Words, full = true): string {
       return w.devices.locks;
   }
 }
+
+/** What goes with a device or a control that is deleted. */
+export function deletedText(controls: number, links: number, routes: string[], w: Words): string {
+  const d = w.devices;
+  const all = [
+    ...(controls ? [d.controlCount(controls)] : []),
+    ...(links ? [d.linkCount(links)] : []),
+  ];
+  return [
+    ...(all.length ? [d.deletedWith(all.join(", "))] : []),
+    ...(routes.length ? [d.deletedRoutes([...new Set(routes)].join(" ; "))] : []),
+  ].join(" ");
+}

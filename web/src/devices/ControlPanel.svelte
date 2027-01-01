@@ -45,7 +45,7 @@
   import Icons from "./Icons.svelte";
   import NameField from "./NameField.svelte";
   import Steps from "./Steps.svelte";
-  import { usesText } from "./uses";
+  import { deletedText, usesText } from "./uses";
 
   const { desk, name, input }: { desk: Desk; name: string; input: Input } = $props();
   const w = $derived(preferences.words);
@@ -168,7 +168,7 @@
 
   const deleted = $derived.by(() => {
     const routes = uses.filter(({ holds }) => holds).map((use) => usesText(use, w, false));
-    return w.devices.deleted(0, uses.length, [...new Set(routes)].join(" ; "));
+    return deletedText(0, uses.length, routes, w);
   });
 </script>
 

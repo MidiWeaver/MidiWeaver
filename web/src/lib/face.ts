@@ -13,11 +13,13 @@ const signed = (value: number) => `${value}`.replace("-", "−");
 export const percent = (value: number, w: Words) =>
   w.percent(value * 100, Number.isInteger(Number((value * 100).toFixed(1))) ? 0 : 1);
 
+/** A place in a file. */
+export const placeText = (file: string, line: number | null, w: Words) =>
+  line === null ? file : w.atLine(file, line);
+
 /** A duration in seconds. */
 export function timeText(time: number, w: Words): string {
-  const short = (value: number, unit: string) =>
-    `${Number(value.toPrecision(3))}\u00a0${unit}`.replace(".", w.percent(0.5, 1).includes(",") ? "," : ".");
-  return time < 1 ? short(time * 1000, "ms") : short(time, "s");
+  return time < 1 ? `${w.number(time * 1000)}\u00a0ms` : `${w.number(time)}\u00a0s`;
 }
 
 function messageText({ type, number, value }: Messages["last"][number], w: Words): string {

@@ -1,8 +1,8 @@
-<script lang="ts" generics="Name extends keyof DeviceWords['icons'] & IconName">
+<script lang="ts" generics="Name extends keyof Words['devices']['icons'] & IconName">
   import Icon from "../Icon.svelte";
   import type { IconName } from "../lib/icons";
   import { preferences } from "../lib/prefs.svelte";
-  import type { DeviceWords } from "../lib/words-devices";
+  import type { Words } from "../lib/words";
 
   interface Props {
     icons: readonly Name[];

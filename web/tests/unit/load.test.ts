@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import { busy, processor, worst } from "../../src/lib/load";
-import { WORDS } from "../../src/lib/words";
+import { load } from "../../src/lib/words";
 
-const w = WORDS.en;
+const w = await load("en");
+const french = await load("fr");
 const free = { rate: 12, cable: null, late: null };
 const din = { rate: 40, cable: 0.31, late: 0.001 };
 const late = { rate: 900, cable: 1.02, late: 0.42 };
@@ -10,7 +11,7 @@ const late = { rate: 900, cable: 1.02, late: 0.42 };
 test("an output is on time, late, or only counted", () => {
   expect(busy("a", free, w)).toEqual({ name: "a", late: false, text: "12 messages/s", share: null });
   expect(busy("a", din, w)).toEqual({ name: "a", late: false, text: "on time", share: 31 });
-  expect(busy("a", late, WORDS.fr)).toMatchObject({ late: true, text: "0,4\u00a0s de retard", share: 100 });
+  expect(busy("a", late, french)).toMatchObject({ late: true, text: "0,4\u00a0s de retard", share: 100 });
 });
 
 test("the header shows the output to look at first", () => {
