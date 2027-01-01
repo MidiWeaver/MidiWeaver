@@ -11,7 +11,7 @@ For example, it can merge a keyboard and a controller, turn a potentiometer into
 **Status:** the first version (v0) is written, but it has not been tried on a real Raspberry Pi yet.
 
 - [Getting started](docs/getting-started.md): install MidiWeaver and run an example
-- [Documentation](docs/README.md): concepts, guides, reference and hardware
+- [Documentation](https://midiweaver.github.io/MidiWeaver/) (or [its files](docs/README.md)): concepts, guides, reference and hardware
 - [Contributing](CONTRIBUTING.md): report a problem, translate the web page or change the code
 - For developers: [design](docs/design.md) and [v0 specification](docs/spec-v0.md)
 
