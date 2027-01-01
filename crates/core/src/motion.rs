@@ -1,4 +1,5 @@
-//! A value that moves with time: what an `envelope` or an `lfo` node remembers.
+//! A value that moves with time: what an `envelope`, an `lfo` or a `smooth` node
+//! remembers.
 //! The flow is cut in two after this node, and the second part reads the value
 //! as a control.
 
@@ -11,6 +12,7 @@ use crate::lfo::Lfo;
 use crate::node::Signal;
 use crate::notes::Source;
 use crate::router::PortId;
+use crate::smooth::Smooth;
 use crate::tempo::Tempo;
 use crate::value::Value;
 
@@ -29,7 +31,10 @@ pub(crate) struct Motion {
     bipolar: bool,
     /// It has been stopped, and what reads it does not know yet.
     pub halted: bool,
-    /// What starts it. Always empty for an `lfo` that runs by itself.
+    /// The same for a `smooth`: what its value holds must be released.
+    lost: bool,
+    /// What starts it. Always empty for an `lfo` that runs by itself, and for a
+    /// `smooth`.
     keys: Keys,
     kind: Kind,
 }
@@ -38,6 +43,7 @@ pub(crate) struct Motion {
 enum Kind {
     Envelope(Envelope),
     Lfo(Lfo),
+    Smooth(Smooth),
 }
 
 impl Motion {
@@ -50,6 +56,7 @@ impl Motion {
                 let lfo = Lfo::new(settings, active);
                 (Kind::Lfo(lfo), settings.bipolar)
             }
+            Node::Smooth { bipolar, .. } => (Kind::Smooth(Smooth::new()), *bipolar),
             _ => return None,
         };
         Some(Self {
@@ -58,6 +65,7 @@ impl Motion {
             port,
             bipolar,
             halted: false,
+            lost: false,
             keys: Keys::new(),
             kind,
         })
@@ -68,13 +76,23 @@ impl Motion {
         match node {
             Node::Envelope(settings) => Some(settings.id),
             Node::Lfo(settings) => Some(settings.id),
+            Node::Smooth { id, .. } => Some(*id),
             _ => None,
         }
     }
 
-    /// The value when nothing moves it.
-    pub const fn rest(&self) -> Value {
-        self.value(0.0)
+    /// The value when nothing moves it. `None` for a `smooth`, which stays where it
+    /// is.
+    pub const fn rest(&self) -> Option<Value> {
+        if self.is_smooth() {
+            return None;
+        }
+        Some(self.value(0.0))
+    }
+
+    /// Whether any value moves it, and not the keys.
+    pub const fn is_smooth(&self) -> bool {
+        matches!(self.kind, Kind::Smooth(_))
     }
 
     const fn value(&self, level: f64) -> Value {
@@ -85,8 +103,18 @@ impl Motion {
         }
     }
 
-    /// A key goes down.
+    /// A key goes down, or a value comes.
     pub fn take(&mut self, source: Source, signal: &Signal<'_>) {
+        if let Kind::Smooth(smooth) = &mut self.kind {
+            let value = match signal {
+                Signal::Bipolar(value) => Some(*value),
+                signal => signal.number(),
+            };
+            if let Some(value) = value {
+                smooth.take(source.input, value);
+            }
+            return;
+        }
         self.keys.take(source, signal);
     }
 
@@ -98,6 +126,9 @@ impl Motion {
     /// The device of `input` is unplugged. Returns whether its keys were the
     /// last ones: the value must then go to rest.
     pub fn forget(&mut self, input: PortId) -> bool {
+        if let Kind::Smooth(smooth) = &self.kind {
+            return smooth.comes_from(input);
+        }
         self.keys.forget(input)
     }
 
@@ -133,12 +164,23 @@ impl Motion {
         match &mut self.kind {
             Kind::Envelope(envelope) => envelope.stop(),
             Kind::Lfo(lfo) => lfo.stop(),
+            Kind::Smooth(smooth) => smooth.stop(),
         }
     }
 
     /// Goes to rest, for a motion that others may accompany.
     pub const fn halt(&mut self) {
-        self.halted |= self.stop();
+        let was_elsewhere = self.stop();
+        if self.is_smooth() {
+            self.lost |= was_elsewhere;
+        } else {
+            self.halted |= was_elsewhere;
+        }
+    }
+
+    /// The input that stands for a `smooth` that has just been halted.
+    pub fn take_lost(&mut self) -> Option<PortId> {
+        std::mem::take(&mut self.lost).then_some(self.port)
     }
 
     /// When [`Self::advance`] must next be called. `node` has the settings.
@@ -148,6 +190,7 @@ impl Motion {
                 envelope.next(settings, &self.keys)
             }
             (Kind::Lfo(lfo), _) => lfo.next(&self.keys),
+            (Kind::Smooth(smooth), _) => smooth.next(),
             _ => None,
         }
     }
@@ -161,6 +204,7 @@ impl Motion {
         let next = match &mut self.kind {
             Kind::Envelope(envelope) => &mut envelope.next,
             Kind::Lfo(lfo) => &mut lfo.next,
+            Kind::Smooth(smooth) => &mut smooth.next,
         };
         if next.saturating_add(STEP) < now {
             *next = now;
@@ -176,6 +220,9 @@ impl Motion {
             (Kind::Lfo(lfo), Node::Lfo(settings)) => {
                 lfo.advance(settings, &mut self.keys, tempo, now)
             }
+            (Kind::Smooth(smooth), Node::Smooth { time, .. }) => {
+                smooth.advance(time.at(tempo.beat), now)
+            }
             _ => None,
         };
         level.map(|level| self.value(level))
@@ -190,6 +237,7 @@ impl Motion {
             let level = match &self.kind {
                 Kind::Envelope(envelope) => envelope.level(),
                 Kind::Lfo(lfo) => lfo.level(),
+                Kind::Smooth(_) => return None,
             };
             struck.then(|| self.value(level))
         })

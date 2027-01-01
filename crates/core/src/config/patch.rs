@@ -468,6 +468,7 @@ impl Patch {
         let mut arpeggiated = false;
         let mut enveloped = false;
         let mut oscillates = false;
+        let mut smoothed = false;
         let mut combined = false;
         let mut reads_messages = false;
         for raw in &flow.through {
@@ -520,7 +521,7 @@ impl Patch {
                 problems.warn(span.clone(), reason);
             }
             used_inputs.extend(node.with().map(str::to_owned));
-            let moves = enveloped || oscillates;
+            let moves = enveloped || oscillates || smoothed;
             let needs_source = !has_source;
             has_source = true;
             let reason = match (&node, self.target(flow)) {
@@ -546,12 +547,17 @@ impl Patch {
                 (Node::Delay { .. }, _) if enveloped => {
                     Some("must come before `envelope`: it then delays the whole movement")
                 }
+                (Node::Delay { .. }, _) if smoothed => {
+                    Some("must come before `smooth`: it then delays the whole movement")
+                }
                 (node, _) if delayed && !moves && node.with().next().is_some() => {
                     Some("must come before `delay`, because it reads other inputs")
                 }
-                (Node::Arpeggiator(_) | Node::Envelope(_) | Node::Lfo(_), _)
-                    if (combined || moves)
-                        && types.is_some_and(|t| !t.intersection(node.accepts()).is_empty()) =>
+                (
+                    Node::Arpeggiator(_) | Node::Envelope(_) | Node::Lfo(_) | Node::Smooth { .. },
+                    _,
+                ) if (combined || moves)
+                    && types.is_some_and(|t| !t.intersection(node.accepts()).is_empty()) =>
                 {
                     Some(
                         "cannot come after a movement or a calculation with other inputs: put the result in a signal, from which another flow begins",
@@ -569,6 +575,7 @@ impl Patch {
             arpeggiated |= matches!(node, Node::Arpeggiator(_));
             enveloped |= matches!(node, Node::Envelope(_));
             oscillates |= matches!(node, Node::Lfo(_));
+            smoothed |= matches!(node, Node::Smooth { .. });
             if let Err(reason) = node.connect(types.unwrap_or_default(), |name| self.source(name)) {
                 problems.add(span, format!("node `{name}`: {reason}"));
                 types = None;

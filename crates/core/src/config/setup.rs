@@ -141,7 +141,7 @@ impl Flow {
             || self.through.iter().any(|node| {
                 let is_beats = |time: &Time| matches!(time, Time::Beats(_));
                 match node {
-                    Node::Delay { time } => is_beats(time),
+                    Node::Delay { time } | Node::Smooth { time, .. } => is_beats(time),
                     Node::Arpeggiator(Arpeggio { step, .. }) => is_beats(step),
                     Node::Lfo(Oscillation { period, .. }) => is_beats(period),
                     Node::Envelope(Adsr {
@@ -156,10 +156,14 @@ impl Flow {
     }
 
     /// Whether `pickup` on the input `name` has an effect here. A calculation
-    /// also depends on other controls, which have no reason to wait.
+    /// also depends on other controls, which have no reason to wait, and `smooth`
+    /// does not jump.
     pub(super) fn picks_up(&self, name: &str) -> bool {
         matches!(&self.from, Some(Control::Input(from)) if from == name)
-            && !self.through.iter().any(Node::is_combined)
+            && !self
+                .through
+                .iter()
+                .any(|n| n.is_combined() || matches!(n, Node::Smooth { .. }))
             && self.through.iter().any(|n| matches!(n, Node::ToCc { .. }))
     }
 }
@@ -874,6 +878,7 @@ fn route(
             match node {
                 Node::Arpeggiator(settings) => settings.id = id,
                 Node::Envelope(settings) => settings.id = id,
+                Node::Smooth { id: own, .. } => *own = id,
                 Node::Lfo(settings) => {
                     settings.id = id;
                     settings.by_keys = flow.from.is_some();
@@ -956,7 +961,8 @@ fn single_controls(
             let with = flow.through.iter().flat_map(Node::with);
             // An envelope or an LFO can have several keyboards.
             let mut nodes = flow.through.iter();
-            let shared = nodes.any(|node| matches!(node, Node::Envelope(_) | Node::Lfo(_)));
+            let shared = nodes
+                .any(|node| matches!(node, Node::Envelope(_) | Node::Lfo(_) | Node::Smooth { .. }));
             with.chain(flow.from.filter(|_| !shared))
         })
         .collect();

@@ -381,6 +381,12 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
         // The router holds the signal back, or gives the note to the arpeggiator.
         // When nothing is to be sent, it goes straight through.
         Node::Delay { .. } | Node::Arpeggiator(_) => next(signal),
+        // Only values reach it.
+        Node::Smooth { .. } => {
+            if !matches!(signal, Signal::Midi(_)) {
+                next(signal);
+            }
+        }
         // Only what the envelope takes reaches it.
         Node::Envelope(_) | Node::Lfo(_) => match &signal {
             Signal::Midi(message)
