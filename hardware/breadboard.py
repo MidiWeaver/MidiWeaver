@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the breadboard layouts of this folder, one SVG per schematic.
+"""Draws the breadboard layouts, one SVG next to each schematic.
 
 Before writing a drawing, it compares its connections with those of the KiCad
 schematic of the same name, and stops if they differ or if a hole is used twice.
@@ -17,6 +17,12 @@ from html import escape
 from pathlib import Path
 
 FOLDER = Path(__file__).parent
+
+
+def file_of(name, end):
+    """Each circuit has its folder: `hardware/midi-din-in/midi-din-in.pdf`."""
+    return FOLDER / name / f"{name}{end}"
+
 
 # Drawing units: a hole every 20.
 STEP = 20
@@ -92,7 +98,7 @@ def netlist(name):
     # KiCad writes its own files next to the ones it opens: it gets a copy.
     with tempfile.TemporaryDirectory() as folder:
         source, out = Path(folder) / f"{name}.kicad_sch", Path(folder) / "net.xml"
-        source.write_bytes((FOLDER / source.name).read_bytes())
+        source.write_bytes(file_of(name, ".kicad_sch").read_bytes())
         subprocess.run(
             ["kicad-cli", "sch", "export", "netlist", "--format", "kicadxml", "-o", out, source],
             check=True,
@@ -107,7 +113,7 @@ class Board:
         self.below, self.above = [], []
         self.low = 660
         self.legs, self.points, self.wires, self.parts = {}, {}, [], []
-        self.file = FOLDER / f"{name}-breadboard.svg"
+        self.file = file_of(name, "-breadboard.svg")
 
     # Parts
 

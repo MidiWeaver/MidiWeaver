@@ -211,8 +211,8 @@ They are independent: build one or both. **MidiWeaver does not support them yet*
 |---|---|---|
 | Accepts | 0 to 5 V | 5 to 10 V |
 | Gives | 0 to 3.21 V, on channel 7 of an MCP3008 | GPIO27 (pin 13), low while the gate is on |
-| Schematic | [KiCad](../hardware/cv-input.kicad_sch), [PDF](../hardware/cv-input.pdf) | [KiCad](../hardware/gate-input.kicad_sch), [PDF](../hardware/gate-input.pdf) |
-| Breadboard | [SVG](../hardware/cv-input-breadboard.svg) | [SVG](../hardware/gate-input-breadboard.svg) |
+| Schematic | [KiCad](../hardware/cv-input/cv-input.kicad_sch), [PDF](../hardware/cv-input/cv-input.pdf) | [KiCad](../hardware/gate-input/gate-input.kicad_sch), [PDF](../hardware/gate-input/gate-input.pdf) |
+| Breadboard | [SVG](../hardware/cv-input/cv-input-breadboard.svg) | [SVG](../hardware/gate-input/gate-input-breadboard.svg) |
 
 **CV.** R5 and R6 divide the voltage: 5 V × 180 / (100 + 180) = 3.21 V. D2 and D3 limit what is above 3.3 V or below 0 V. One half of the MCP6002 follows the voltage, so that the MCP3008 does not disturb it. The other half is not used.
 

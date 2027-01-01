@@ -2,17 +2,21 @@
 
 Untested: nothing here has been built yet.
 
-One schematic per hardware component, each with a PDF of the same drawing to read without KiCad (version 7 or later), and a layout for a breadboard:
+Each hardware component has its folder, with the same files:
 
-| Component | Schematic | PDF | Breadboard |
+- `<name>.kicad_sch` and `<name>.kicad_pro`: the schematic, for KiCad 7 or later. It is the reference for the parts and the connections.
+- `<name>.pdf`: the same drawing, to read without KiCad.
+- `<name>-breadboard.svg`: a layout for a breadboard.
+
+| Component | Folder | PDF | Breadboard |
 |---|---|---|---|
-| MIDI DIN output (serial port) | `midi-din-out.kicad_sch` | [PDF](midi-din-out.pdf) | [SVG](midi-din-out-breadboard.svg) |
-| MIDI DIN input (serial port) | `midi-din-in.kicad_sch` | [PDF](midi-din-in.pdf) | [SVG](midi-din-in-breadboard.svg) |
-| Potentiometers on an MCP3008 (SPI) | `mcp3008-potentiometers.kicad_sch` | [PDF](mcp3008-potentiometers.pdf) | [SVG](mcp3008-potentiometers-breadboard.svg) |
-| Switches on an MCP23017 (I2C) | `mcp23017-switches.kicad_sch` | [PDF](mcp23017-switches.pdf) | [SVG](mcp23017-switches-breadboard.svg) |
-| Encoders on an MCP23017 (I2C) | `mcp23017-encoders.kicad_sch` | [PDF](mcp23017-encoders.pdf) | [SVG](mcp23017-encoders-breadboard.svg) |
-| Switches on the Pi (GPIO) | `gpio-switches.kicad_sch` | [PDF](gpio-switches.pdf) | [SVG](gpio-switches-breadboard.svg) |
-| Encoders on the Pi (GPIO) | `gpio-encoders.kicad_sch` | [PDF](gpio-encoders.pdf) | [SVG](gpio-encoders-breadboard.svg) |
+| MIDI DIN output (serial port) | [midi-din-out](midi-din-out) | [PDF](midi-din-out/midi-din-out.pdf) | [SVG](midi-din-out/midi-din-out-breadboard.svg) |
+| MIDI DIN input (serial port) | [midi-din-in](midi-din-in) | [PDF](midi-din-in/midi-din-in.pdf) | [SVG](midi-din-in/midi-din-in-breadboard.svg) |
+| Potentiometers on an MCP3008 (SPI) | [mcp3008-potentiometers](mcp3008-potentiometers) | [PDF](mcp3008-potentiometers/mcp3008-potentiometers.pdf) | [SVG](mcp3008-potentiometers/mcp3008-potentiometers-breadboard.svg) |
+| Switches on an MCP23017 (I2C) | [mcp23017-switches](mcp23017-switches) | [PDF](mcp23017-switches/mcp23017-switches.pdf) | [SVG](mcp23017-switches/mcp23017-switches-breadboard.svg) |
+| Encoders on an MCP23017 (I2C) | [mcp23017-encoders](mcp23017-encoders) | [PDF](mcp23017-encoders/mcp23017-encoders.pdf) | [SVG](mcp23017-encoders/mcp23017-encoders-breadboard.svg) |
+| Switches on the Pi (GPIO) | [gpio-switches](gpio-switches) | [PDF](gpio-switches/gpio-switches.pdf) | [SVG](gpio-switches/gpio-switches-breadboard.svg) |
+| Encoders on the Pi (GPIO) | [gpio-encoders](gpio-encoders) | [PDF](gpio-encoders/gpio-encoders.pdf) | [SVG](gpio-encoders/gpio-encoders-breadboard.svg) |
 
 Build those you need. Several drawings use the same 3.3 V and ground pins: pins 17 and 14 are the same supply. Of the identical parts, the first and the last are drawn, such as CH0 and CH7; the others are wired the same way. `examples/02-gpio` and `examples/14-wired-encoder` use the first ones. The switches and the encoders share the pins of the Pi or of the chip: to mix them, change the pins of some.
 
@@ -20,10 +24,10 @@ The chips are in DIP packages and the other parts are through-hole, to [suit a b
 
 These are designs for [after v1](../docs/design.md#cv-and-gate), which MidiWeaver does not support yet:
 
-| Component | Schematic | PDF | Breadboard |
+| Component | Folder | PDF | Breadboard |
 |---|---|---|---|
-| CV input, 0 to 5 V (MCP6002 and MCP3008, SPI) | `cv-input.kicad_sch` | [PDF](cv-input.pdf) | [SVG](cv-input-breadboard.svg) |
-| Gate input (GPIO) | `gate-input.kicad_sch` | [PDF](gate-input.pdf) | [SVG](gate-input-breadboard.svg) |
+| CV input, 0 to 5 V (MCP6002 and MCP3008, SPI) | [cv-input](cv-input) | [PDF](cv-input/cv-input.pdf) | [SVG](cv-input/cv-input-breadboard.svg) |
+| Gate input (GPIO) | [gate-input](gate-input) | [PDF](gate-input/gate-input.pdf) | [SVG](gate-input/gate-input-breadboard.svg) |
 
 ## Change a schematic
 The breadboard layouts are drawn by [breadboard.py](breadboard.py): change the layout there. Then draw the PDFs and the layouts again, and check everything:
@@ -40,6 +44,7 @@ hardware/kicad.sh python3 hardware/check.py --write
 |---|---|
 | Schematics | the electrical rules of KiCad (ERC), with an exact list of the pins left open for the parts that are not drawn |
 | Parts | the pins are those of the KiCad library; DIP or through-hole packages only |
+| Files | each circuit has its folder, with all its files |
 | Drawings | the PDFs and the layouts are up to date; a layout has the connections of its schematic |
 | Guides | wiring tables, pin names and numbers, lists of parts, colours of the resistors |
 | Rules | no 5 V from the Pi, 100 nF for each chip; the pins, buses and addresses of the examples are those of the schematics |
