@@ -84,7 +84,7 @@ groups
 
 Every device plugged in should be listed, with its `usb_` lines. `midiweaver monitor` must show what each one sends: try a key, a knob, a pad and the wheels. Stop it with Ctrl-C.
 
-To test a newer version later, install its package in the same way, then restart the services that are on: `sudo systemctl restart midiweaver@$USER midiweaver-web@$USER`. Until then, the old version keeps running. Report the version: `dpkg-query -W midiweaver`.
+To test a newer version later, install its package in the same way: the services that run are restarted with it. Report the version: `dpkg-query -W midiweaver`.
 
 Copy the examples to work on them:
 
@@ -170,7 +170,7 @@ Put an example that works in `~/midiweaver` and [turn the service on](guides/sta
 8. Do steps 5 and 6 again with `midiweaver run` started by hand, the service being stopped.
 
 ### 6. The web page
-With `06-scenes` in `~/midiweaver`, turn on [the engine](guides/start-with-the-pi.md) and [the page](guides/web.md): both services are needed, since the engine finds the devices and the pins for the page. Open the page on a computer and on a phone.
+With `06-scenes` in `~/midiweaver`, turn [the page](guides/web.md) on: it must also start the engine, which finds the devices and the pins for it. Check it with `midiweaver status`, then open the page on a computer and on a phone.
 
 Steps 7 and 8 and the end of step 14 need wiring: do them after [part C](#c-the-circuits-one-by-one).
 
@@ -183,6 +183,7 @@ Steps 7 and 8 and the end of step 14 need wiring: do them after [part C](#c-the-
    - Start it, `sudo systemctl start midiweaver@$USER`: the devices must be back within about a second.
    - Restart the page, `sudo systemctl restart midiweaver-web@$USER`: the music must not stop.
    - Restart the Pi: once it plays, the page must find the engine by itself.
+   - Install the package again, `sudo apt install --reinstall ./midiweaver_*_arm64.deb`: the music must come back by itself, and the page too. Report how long it stopped.
 6. In *Devices*, add a USB device that is not in the file, then a knob of it by moving it: it must be found while you play something else, without a late or a stuck note. Press *Apply*: the engine must go on with it. Report how long the music stopped.
 7. Wire a switch to a free pin, with the Pi off, then add it with *Find its pin*, while the keyboard plays: the music must not change. Do the same with an encoder. Report the model of the Pi and the pins found. Then, for another switch, press *Find its pin* on the phone and leave it so; on the computer, choose a free pin for a switch and press *Apply*: it must be accepted.
 8. Click on a wired control and on a control of a DIN keyboard, if you have one: what they send must follow.

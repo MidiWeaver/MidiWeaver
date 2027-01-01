@@ -5,7 +5,10 @@
 [Unit]
 Description=The web page of MidiWeaver, with the configuration of %i
 Documentation=file:///usr/share/doc/midiweaver/docs/guides/web.md
-After=network.target
+# The engine is what the page shows and sets: it starts with it. If the page
+# stops, the music goes on.
+Wants=midiweaver@%i.service
+After=network.target midiweaver@%i.service
 
 [Service]
 User=%i
