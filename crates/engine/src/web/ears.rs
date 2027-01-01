@@ -268,7 +268,7 @@ mod tests {
         assert_eq!(
             ears.heard(),
             [
-                json!({ "type": "cc", "channel": 1, "cc": 16, "value": 90, "port": "MPK mini" }),
+                json!({ "type": "cc", "channel": 1, "cc": 16, "value": 90, "control": { "type": "cc", "channel": 1, "cc": 16 }, "port": "MPK mini" }),
                 json!({ "type": "note", "channel": 10, "note": 36, "value": 0, "port": "Pads" }),
             ]
         );

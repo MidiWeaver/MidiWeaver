@@ -147,6 +147,12 @@ impl Relative {
         })
     }
 
+    /// The values that one click the other way can give, if `click` is what one
+    /// click gives. None if it cannot be that of an encoder.
+    pub fn opposites(click: u8) -> impl Iterator<Item = u8> {
+        (0..=127).filter(move |other| Self::new(click, *other, 1).is_some())
+    }
+
     /// The clicks in a value of the CC, positive to the right.
     #[must_use]
     pub fn clicks(self, value: u8) -> i16 {
@@ -173,6 +179,42 @@ pub enum ControlMessage {
 }
 
 impl ControlMessage {
+    /// The control that a message can come from, and its channel. `None` for the
+    /// release of a key: it comes after a press.
+    #[must_use]
+    pub const fn of(message: &Message) -> Option<(u8, Self)> {
+        Some(match *message {
+            Message::ControlChange {
+                channel, number, ..
+            } => (channel, Self::Cc(number)),
+            Message::NoteOn {
+                channel,
+                note,
+                velocity: 1..,
+            } => (
+                channel,
+                Self::Note {
+                    note,
+                    release_to_zero: false,
+                },
+            ),
+            Message::PitchBend { channel, .. } => (channel, Self::PitchBend),
+            Message::ChannelPressure { channel, .. } => (channel, Self::Aftertouch),
+            Message::ProgramChange { channel, .. } => (channel, Self::Program),
+            _ => return None,
+        })
+    }
+
+    /// Whether it can be named without saying how it is read. A few CCs are
+    /// commands: they are not the position of a control.
+    #[must_use]
+    pub const fn is_usual(self) -> bool {
+        match self {
+            Self::Cc(cc) => default_reads(cc).is_ok(),
+            _ => true,
+        }
+    }
+
     /// What `as` accepts.
     pub(super) const fn allowed(self) -> &'static [Reads] {
         match self {
