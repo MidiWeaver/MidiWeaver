@@ -101,7 +101,7 @@ impl Memory {
 
     pub(crate) fn mode(&self) -> Recall {
         let mode = self.mode.load(Relaxed);
-        let mut all = [Recall::Again, Recall::Probe].into_iter();
+        let mut all = [Recall::Still, Recall::Again, Recall::Probe].into_iter();
         all.find(|recall| *recall as u8 == mode).unwrap_or_default()
     }
 
@@ -141,6 +141,9 @@ pub(crate) enum Recall {
     /// It is new.
     #[default]
     New,
+    /// It is new, but nobody has pressed anything for it: the control was there
+    /// before, or the scene is not active.
+    Still,
     /// Something has changed further in the flow, which needs the result again.
     Again,
     /// To know what it would give: nothing must be remembered.
@@ -198,6 +201,9 @@ pub(super) const OCTAVES: std::ops::RangeInclusive<i64> = 1..=4;
 pub(super) const STEPS: std::ops::RangeInclusive<i64> = 1..=32;
 pub(super) const HITS: std::ops::RangeInclusive<i64> = 0..=32;
 pub(super) const OFFSET: std::ops::RangeInclusive<i64> = 0..=31;
+
+/// How many positions or values a control can be divided into.
+pub(super) const COUNT: std::ops::RangeInclusive<i64> = 2..=128;
 
 /// Which steps of an arpeggiator play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -437,6 +443,27 @@ pub enum Node {
         margin: f64,
         memory: Memory,
     },
+    /// On from a threshold, off below.
+    ToOnOff {
+        threshold: f64,
+        /// How far from the threshold the state changes.
+        margin: f64,
+        memory: Memory,
+    },
+    /// Chooses a position.
+    ToSelector {
+        /// 2 to 128.
+        positions: u8,
+        /// Each press gives the next position, instead of a value its own.
+        next: bool,
+        memory: Memory,
+    },
+    /// The value moves by regular steps.
+    Steps {
+        /// How many values there are, 2 to 128, with both ends.
+        count: u8,
+        memory: Memory,
+    },
     /// Calculates with the value received, other inputs and constants.
     Combine {
         operation: Operation,
@@ -611,6 +638,9 @@ pub enum Slot {
     Symmetry,
     Depth,
     Phase,
+    Threshold,
+    Margin,
+    Count,
     Out(usize),
     Channels(usize),
     Ccs(usize),
@@ -655,6 +685,9 @@ impl Slot {
             ("symmetry", None) => Self::Symmetry,
             ("depth", None) => Self::Depth,
             ("phase", None) => Self::Phase,
+            ("threshold", None) => Self::Threshold,
+            ("margin", None) => Self::Margin,
+            ("count", None) => Self::Count,
             ("out", Some(i)) => Self::Out(i),
             ("channels", Some(i)) => Self::Channels(i),
             ("cc", Some(i)) => Self::Ccs(i),
@@ -750,6 +783,13 @@ impl Node {
             (Setting::Number(number), Slot::Velocity, Self::ToNote { velocity, .. }) => {
                 *velocity = *number;
             }
+            (Setting::Number(number), Slot::Threshold, Self::ToOnOff { threshold, .. }) => {
+                *threshold = *number;
+            }
+            (Setting::Number(number), Slot::Margin, Self::ToOnOff { margin, .. }) => {
+                *margin = *number;
+            }
+            (Setting::Id(new), Slot::Count, Self::Steps { count, .. }) => *count = *new,
             (Setting::Number(number), Slot::Out(i), Self::Range { out }) => out[i] = *number,
             (
                 Setting::Number(number),
@@ -886,15 +926,19 @@ impl Node {
             | Self::ToPitchBend { .. } => NUMERIC,
             // Subtracting from a unipolar can make it negative. A switch has no
             // zones: `map` is for it.
-            Self::Abs | Self::Zones { .. } => {
-                TypeSet::of(&[ValueType::Unipolar, ValueType::Bipolar])
-            }
+            Self::Abs
+            | Self::Zones { .. }
+            | Self::ToOnOff { .. }
+            | Self::ToSelector { next: false, .. }
+            | Self::Steps { .. } => TypeSet::of(&[ValueType::Unipolar, ValueType::Bipolar]),
             // They have no centre, so half of a bipolar value would be lost.
             Self::ToAftertouch { .. } | Self::ToDuration { .. } => {
                 TypeSet::of(&[ValueType::OnOff, ValueType::Unipolar])
             }
             Self::ToProgram { .. } => SELECTOR,
-            Self::ToNote { .. } => TypeSet::of(&[ValueType::OnOff]),
+            Self::ToNote { .. } | Self::ToSelector { next: true, .. } => {
+                TypeSet::of(&[ValueType::OnOff])
+            }
             Self::Invert { .. } => NUMERIC.union(SELECTOR),
             Self::Map { from, .. } => type_of(from),
             Self::Chord { .. }
@@ -950,8 +994,11 @@ impl Node {
             | Self::Envelope(_)
             | Self::Lfo(_)
             | Self::Invert { .. }
+            | Self::Steps { .. }
             | Self::Delay { .. }
             | Self::Tap(_) => accepted,
+            Self::ToOnOff { .. } => TypeSet::of(&[ValueType::OnOff]),
+            Self::ToSelector { .. } => SELECTOR,
             Self::Map { out, .. } | Self::Zones { out, .. } => type_of(out),
             Self::ToDuration { .. } => TypeSet::of(&[ValueType::Duration]),
             // The other messages go on.
@@ -1001,7 +1048,7 @@ pub(crate) fn names() -> Vec<&'static str> {
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 34] = [
+const NODES: [(&str, Read); 37] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -1046,6 +1093,7 @@ const NODES: [(&str, Read); 34] = [
     ("invert", |_, _| Some(Node::Invert { positions: None })),
     ("map", |fields, _| map(fields)),
     ("zones", |fields, _| zones(fields)),
+    ("steps", |fields, _| steps(fields)),
     ("sum", |fields, _| combine(fields, Operation::Sum)),
     ("diff", |fields, _| combine(fields, Operation::Diff)),
     ("avg", |fields, _| combine(fields, Operation::Avg)),
@@ -1061,6 +1109,8 @@ const NODES: [(&str, Read); 34] = [
         channel(fields).map(|channel| Node::ToAftertouch { channel })
     }),
     ("to_program", |fields, _| to_program(fields)),
+    ("to_on_off", |fields, _| to_on_off(fields)),
+    ("to_selector", |fields, _| to_selector(fields)),
     ("to_duration", |fields, _| to_duration(fields)),
 ];
 
@@ -1115,7 +1165,7 @@ impl Node {
     pub(crate) const fn remakes_presses(&self) -> bool {
         matches!(
             self,
-            Self::Invert { .. } | Self::Map { .. } | Self::Zones { .. }
+            Self::Invert { .. } | Self::Map { .. } | Self::Zones { .. } | Self::ToOnOff { .. }
         )
     }
 
@@ -1134,7 +1184,11 @@ impl Node {
     /// What it remembers, if it does.
     pub(crate) const fn memory(&self) -> Option<&Memory> {
         match self {
-            Self::Map { memory, .. } | Self::Zones { memory, .. } => Some(memory),
+            Self::Map { memory, .. }
+            | Self::Zones { memory, .. }
+            | Self::ToOnOff { memory, .. }
+            | Self::ToSelector { memory, .. }
+            | Self::Steps { memory, .. } => Some(memory),
             Self::Tap(tap) => Some(&tap.memory),
             _ => None,
         }
@@ -1142,7 +1196,27 @@ impl Node {
 
     /// Whether it chooses the position of a selector itself.
     pub(crate) fn chooses(&self) -> bool {
-        matches!(self, Self::Map { out, .. } | Self::Zones { out, .. } if last_position(out).is_some())
+        match self {
+            Self::Map { out, .. } | Self::Zones { out, .. } => last_position(out).is_some(),
+            Self::ToSelector { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// Whether it gives a value only when it enters another part of the travel.
+    pub(crate) const fn has_borders(&self) -> bool {
+        matches!(
+            self,
+            Self::Zones { .. }
+                | Self::ToOnOff { .. }
+                | Self::ToSelector { next: false, .. }
+                | Self::Steps { .. }
+        )
+    }
+
+    /// Whether each press makes it go to its next position.
+    pub(crate) const fn counts(&self) -> bool {
+        matches!(self, Self::ToSelector { next: true, .. })
     }
 
     /// Takes the number of positions of the selector it receives, if this is
@@ -1156,6 +1230,7 @@ impl Node {
             Self::Map { out, .. } | Self::Zones { out, .. } => {
                 last_position(out).map(|last| last + 1)
             }
+            Self::ToSelector { positions, .. } => Some(*positions),
             _ => received,
         }
     }
@@ -1827,6 +1902,55 @@ fn zones(fields: &mut Fields) -> Option<Node> {
         at,
         out,
         margin,
+        memory: Memory::default(),
+    })
+}
+
+fn to_on_off(fields: &mut Fields) -> Option<Node> {
+    let threshold = match fields.optional("threshold") {
+        None => Some(0.5),
+        Some(value) => {
+            let threshold = signed_unit(value.get_ref());
+            if threshold.is_none() {
+                fields.error(value.span(), "`threshold` must be a number from -1 to 1");
+            }
+            threshold
+        }
+    };
+    let margin = share(fields, "margin", 0.02);
+    Some(Node::ToOnOff {
+        threshold: threshold?,
+        margin: margin?,
+        memory: Memory::default(),
+    })
+}
+
+fn to_selector(fields: &mut Fields) -> Option<Node> {
+    let positions = fields.required("positions");
+    let positions = fields.integer("positions", positions, COUNT);
+    let next = match fields.optional("mode") {
+        None => Some(false),
+        Some(value) => match value.get_ref().as_str() {
+            Some("value") => Some(false),
+            Some("next") => Some(true),
+            _ => {
+                fields.error(value.span(), "`mode` must be value or next");
+                None
+            }
+        },
+    };
+    Some(Node::ToSelector {
+        positions: positions?,
+        next: next?,
+        memory: Memory::default(),
+    })
+}
+
+fn steps(fields: &mut Fields) -> Option<Node> {
+    let count = fields.required("count");
+    let count = fields.integer("count", count, COUNT)?;
+    Some(Node::Steps {
+        count,
         memory: Memory::default(),
     })
 }

@@ -1307,16 +1307,25 @@ impl Flow {
 
     /// Before it calculates again: the nodes that nothing has changed since must
     /// give their result again, even if it is not new for them.
-    fn recall(&mut self) {
+    /// `still` if nobody has pressed anything for it, as for [`Recall::Still`].
+    fn recall(&mut self, still: bool) {
         let changed = std::mem::take(&mut self.changed);
+        let new = if still { Recall::Still } else { Recall::New };
         for (i, node) in self.through.iter().enumerate() {
             if let Some(memory) = node.memory() {
-                memory.set_mode(if i < changed {
-                    Recall::Again
-                } else {
-                    Recall::New
-                });
+                memory.set_mode(if i < changed { Recall::Again } else { new });
             }
+        }
+    }
+
+    /// Before something runs through the nodes: whether they can take it for a
+    /// press.
+    fn press(&self, still: bool) {
+        if self.through.iter().any(Node::counts) {
+            set_mode(
+                &self.through,
+                if still { Recall::Still } else { Recall::New },
+            );
         }
     }
 
@@ -1338,9 +1347,9 @@ impl Flow {
     }
 
     /// Calculates the value of the variable that the flow sets. Returns whether
-    /// it is new.
-    fn set(&mut self, variable: &mut Variable) -> bool {
-        self.recall();
+    /// it is new. `still` is for [`Self::recall`].
+    fn set(&mut self, variable: &mut Variable, still: bool) -> bool {
+        self.recall(still);
         let first = self.combined.as_ref().and_then(|combined| combined.first);
         let mut is_new = false;
         calculate(&self.through[self.head..], first, &mut |signal| {
@@ -1416,7 +1425,7 @@ impl Flow {
             key: self.origin.key(),
             press: 0,
         };
-        self.recall();
+        self.recall(!active || shared.first);
         let delay = self.next_delay(0, beat);
         let first = self.combined.as_ref().and_then(|combined| combined.first);
         let place = delay.map(|(node, time)| Place::new(source, node, agenda.now, time));
@@ -1458,18 +1467,9 @@ impl Flow {
         let moved = self.origin.seek(|signal| {
             let mut found = None;
             run(through, signal, &mut |message| {
-                let (value, target) = match *message {
-                    Message::ControlChange {
-                        channel,
-                        number,
-                        value,
-                    } => (value, tracker.controller(to, channel, number)),
-                    Message::ProgramChange { channel, number } => {
-                        (number, tracker.program(to, channel))
-                    }
-                    _ => return,
-                };
-                found = target.map(|target| value.abs_diff(target).into());
+                if let Some((value, target)) = in_use(tracker, to, message) {
+                    found = target.map(|target| value.abs_diff(target).into());
+                }
             });
             found
         });
@@ -1498,6 +1498,36 @@ impl Flow {
         drop(probe);
         if moved {
             self.settle();
+        }
+    }
+
+    /// Makes the node that goes to its next position start from the one in use,
+    /// wherever it came from. `is_used` tells what comes out of the flow for it.
+    /// If there is none, it goes on from its own.
+    fn align_next(&self, mut is_used: impl FnMut(Signal<'_>) -> bool) {
+        let Some(place) = self.through.iter().position(Node::counts) else {
+            return;
+        };
+        let Node::ToSelector {
+            positions, memory, ..
+        } = &self.through[place]
+        else {
+            return;
+        };
+        let after = &self.through[place + 1..];
+        let _probe = Probe::new(after);
+        let mut gives = |position: u8| {
+            let mut found = false;
+            pass(after, Signal::Position(position), &mut |signal| {
+                found = is_used(signal);
+            });
+            found
+        };
+        if memory.last().is_some_and(&mut gives) {
+            return;
+        }
+        if let Some(position) = (0..*positions).find(|position| gives(*position)) {
+            memory.set_last(Some(position));
         }
     }
 
@@ -2146,6 +2176,10 @@ impl Flows {
             }
             // The same for a toggle: the variable may have changed since.
             setter.align_toggle(variable);
+            // A new configuration has not got its values yet.
+            if variable.known && !self.silent {
+                setter.align_next(|signal| variable.read(&signal) == variable.value);
+            }
             let mut change = Change::Nothing;
             setter.changed = 0;
             for (id, event) in changed {
@@ -2161,7 +2195,10 @@ impl Flows {
                 Change::Settings if !variable.is_signal && variable.mover == Some(index) => {}
                 _ => continue,
             }
-            if setter.set(variable) {
+            // The state of a switch at startup is not a press.
+            let was_there =
+                |(_, event): (_, Event)| event.is_first() || matches!(event, Event::Initial(_));
+            if setter.set(variable, !active || given.is_some_and(was_there)) {
                 self.changed.push((setter.to, Event::Set(variable.value)));
             }
         }
@@ -2184,7 +2221,7 @@ impl Flows {
             }
             let variable = &mut self.variables.list[setter.to.0 - self.variables.first];
             // A parameter starts from the value of the route.
-            if variable.is_signal && setter.set(variable) {
+            if variable.is_signal && setter.set(variable, true) {
                 variable.moves = true;
                 variable.mover = Some(index);
                 self.changed.push((setter.to, Event::Set(variable.value)));
@@ -2614,6 +2651,15 @@ impl Flows {
             crate::cost::add();
             let flow = &mut self.list[index];
             let active = active(flow.scene);
+            // What it has just sent may not have come out yet.
+            if active && !agenda.is_busy(index) {
+                let to = flow.to;
+                flow.align_next(|signal| match signal {
+                    Signal::Midi(message) => in_use(tracker, to, &message)
+                        .is_some_and(|(value, target)| target == Some(value)),
+                    _ => false,
+                });
+            }
             let mut moved = false;
             flow.changed = 0;
             for (id, event) in given.iter().chain(changed) {
@@ -2664,14 +2710,15 @@ impl Flows {
                 }
             }
             // Noise must not fill the agenda, nor cross a border again and again.
-            let zones = |node: &Node| matches!(node, Node::Zones { .. });
-            if (delay.is_some() || flow.through.iter().any(zones)) && !flow.origin.has_moved(event)
+            if (delay.is_some() || flow.through.iter().any(Node::has_borders))
+                && !flow.origin.has_moved(event)
             {
                 continue;
             }
             let Some(signal) = flow.origin.signal(event) else {
                 continue;
             };
+            flow.press(!active || first);
             let converted = flow.convert(&signal);
             let is_value = matches!(converted, Converted::Value(_));
             // Only what becomes a value can become a press.
@@ -2832,6 +2879,7 @@ impl Flows {
             }
         }
         let source = place.source;
+        flow.press(stale);
         let next = flow
             .next_delay(place.node + 1, self.tempo.beat)
             .map(|(node, time)| Place {
@@ -3152,6 +3200,19 @@ impl<'a> Probe<'a> {
 impl Drop for Probe<'_> {
     fn drop(&mut self) {
         set_mode(self.0, Recall::New);
+    }
+}
+
+/// The value of a message that leaves one in use on an output, and this one.
+fn in_use(tracker: &Tracker, to: PortId, message: &Message) -> Option<(u8, Option<u8>)> {
+    match *message {
+        Message::ControlChange {
+            channel,
+            number,
+            value,
+        } => Some((value, tracker.controller(to, channel, number))),
+        Message::ProgramChange { channel, number } => Some((number, tracker.program(to, channel))),
+        _ => None,
     }
 }
 

@@ -520,8 +520,22 @@ struct Chain {
 
 /// The nodes that can change what a control gives. The others need several
 /// inputs, or make messages.
-const CONTROL_NODES: [&str; 12] = [
-    "range", "curve", "abs", "invert", "map", "zones", "sum", "diff", "avg", "mul", "min", "max",
+const CONTROL_NODES: [&str; 15] = [
+    "range",
+    "curve",
+    "abs",
+    "invert",
+    "map",
+    "zones",
+    "steps",
+    "sum",
+    "diff",
+    "avg",
+    "mul",
+    "min",
+    "max",
+    "to_on_off",
+    "to_selector",
 ];
 
 impl Chain {
@@ -564,6 +578,13 @@ impl Chain {
                 let reason = format!(
                     "node `{name}`: `with` can only have numbers here, not `{other}`: use a patch to combine controls"
                 );
+                fields.error(span, reason);
+                return None;
+            }
+            // What reads the control may have been moved by something else.
+            if node.counts() {
+                let reason =
+                    format!("node `{name}`: `mode` cannot be next here: put the node in a patch");
                 fields.error(span, reason);
                 return None;
             }

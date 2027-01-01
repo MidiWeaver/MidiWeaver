@@ -26,6 +26,7 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`invert`](invert.md) | turns a control the other way round | `unipolar`, `bipolar`, `on_off`, `selector` | the type received |
 | [`map`](map.md) | gives a value for each position, or for on and off | `selector` or `on_off` | what you choose: `selector`, `on_off`, `unipolar` or `bipolar` |
 | [`zones`](zones.md) | thresholds: gives a value for each part of the travel | `unipolar`, `bipolar` | what you choose: `selector`, `on_off`, `unipolar` or `bipolar` |
+| [`steps`](steps.md) | makes a value move by regular steps | `unipolar`, `bipolar` | the type received |
 | [`sum`](sum.md) | adds other inputs | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` if one of the values is |
 | [`diff`](diff.md) | subtracts other inputs | the same | the same |
 | [`avg`](avg.md) | makes the average with other inputs | the same | the same |
@@ -37,9 +38,11 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`to_pitchbend`](to_pitchbend.md) | makes a pitch bend | `unipolar`, `on_off`, `bipolar` | `midi` |
 | [`to_aftertouch`](to_aftertouch.md) | makes a channel aftertouch | `unipolar`, `on_off` | `midi` |
 | [`to_program`](to_program.md) | makes a program change | `selector` | `midi` |
+| [`to_on_off`](to_on_off.md) | makes a switch: on from a threshold | `unipolar`, `bipolar` | `on_off` |
+| [`to_selector`](to_selector.md) | chooses a position, from a value or at each press | `unipolar`, `bipolar`, or `on_off` | `selector` |
 | [`to_duration`](to_duration.md) | makes a duration, for a parameter | `unipolar`, `on_off` | `duration` |
 
-A flow that goes to an output must end with MIDI: a control goes through one of the `to_` nodes, except `to_duration`. The `from_` nodes do the reverse: they take a value out of the messages that they name, and let the others through. In a flow that goes to a parameter or to a signal with a value, these others stop at the end.
+A flow that goes to an output must end with MIDI: a control goes through one of the `to_` nodes, except `to_on_off`, `to_selector` and `to_duration`, whose results are for other nodes or for parameters. The `from_` nodes do the reverse: they take a value out of the messages that they name, and let the others through. In a flow that goes to a parameter or to a signal with a value, these others stop at the end.
 
 `sum` to `max` calculate with several inputs of the patch, or with numbers: see [Combine several controls](../guides/combine-controls.md).
 

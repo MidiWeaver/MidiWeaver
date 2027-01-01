@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::time::Duration;
 
 use crate::config::{
-    CurveType, Degrees, MessageType, Node, Operand, Operation, Outside, Recall, Selection,
+    CurveType, Degrees, Memory, MessageType, Node, Operand, Operation, Outside, Recall, Selection,
 };
 use crate::midi::{Message, RealTime};
 use crate::value::{Time, Value};
@@ -137,7 +137,7 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             let found = found.and_then(|place| u8::try_from(place).ok());
             let place = match memory.mode() {
                 Recall::Probe => found,
-                Recall::New => {
+                Recall::New | Recall::Still => {
                     memory.set_last(found.or(memory.last()));
                     found
                 }
@@ -157,10 +157,8 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             margin,
             memory,
         } => {
-            let (value, lowest) = match (signal.number(), &signal) {
-                (_, Signal::Bipolar(value)) => (*value, -1.0),
-                (Some(value), _) => (value, 0.0),
-                (None, _) => return next(signal),
+            let Some((value, lowest)) = travel(&signal) else {
+                return next(signal);
             };
             let last = memory.last().filter(|_| memory.mode() != Recall::Probe);
             let zone = enter(at, last, value, *margin, lowest);
@@ -171,6 +169,64 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             let same = last.is_some_and(|last| out[usize::from(last)] == result);
             if !same || memory.mode() == Recall::Again {
                 next(result.into());
+            }
+        }
+        Node::ToOnOff {
+            threshold,
+            margin,
+            memory,
+        } => {
+            let Some((value, lowest)) = travel(&signal) else {
+                return next(signal);
+            };
+            let last = memory.last().filter(|_| memory.mode() != Recall::Probe);
+            let zone = enter(&[*threshold], last, value, *margin, lowest);
+            if remember(memory, zone) {
+                next(Signal::OnOff(zone > 0));
+            }
+        }
+        Node::ToSelector {
+            positions,
+            next: false,
+            memory,
+        } => {
+            let Some(travel) = travel(&signal) else {
+                return next(signal);
+            };
+            let position = part(travel, *positions);
+            if remember(memory, position) {
+                next(Signal::Position(position));
+            }
+        }
+        Node::ToSelector {
+            positions, memory, ..
+        } => {
+            let Signal::OnOff(on) = signal else {
+                return next(signal);
+            };
+            match memory.mode() {
+                Recall::New if on => {
+                    let position = memory.last().map_or(0, |last| (last + 1) % positions);
+                    memory.set_last(Some(position));
+                    next(Signal::Position(position));
+                }
+                Recall::Again => {
+                    if let Some(position) = memory.last() {
+                        next(Signal::Position(position));
+                    }
+                }
+                Recall::New | Recall::Still | Recall::Probe => {}
+            }
+        }
+        Node::Steps { count, memory } => {
+            let Some((value, lowest)) = travel(&signal) else {
+                return next(signal);
+            };
+            let step = part((value, lowest), *count);
+            if remember(memory, step) {
+                let share = f64::from(step) / f64::from(count - 1);
+                let value = lowest + share * (1.0 - lowest);
+                next(Signal::numeric(value, lowest < 0.0));
             }
         }
         Node::Combine {
@@ -441,6 +497,35 @@ fn interpolate(points: &[f64], out: &[f64], value: f64) -> f64 {
     let start = points[next - 1];
     let progress = (value - start) / (points[next] - start);
     out[next - 1] + progress * (out[next] - out[next - 1])
+}
+
+/// A value, with the lowest one of its type. `None` for what is not one. A switch
+/// has no travel: the nodes that divide it never receive one.
+fn travel(signal: &Signal<'_>) -> Option<(f64, f64)> {
+    match signal {
+        Signal::Bipolar(value) => Some((*value, -1.0)),
+        Signal::Number(value) => Some((*value, 0.0)),
+        _ => None,
+    }
+}
+
+/// The place of a value when its travel is divided into `count` equal parts.
+fn part((value, lowest): (f64, f64), count: u8) -> u8 {
+    let place = (value - lowest) / (1.0 - lowest) * f64::from(count);
+    // A conversion stops at 0, and the last part has the end of the travel.
+    (place as u8).min(count - 1)
+}
+
+/// Takes the place that the last value led to. Returns whether what it gives is
+/// wanted.
+fn remember(memory: &Memory, place: u8) -> bool {
+    let mode = memory.mode();
+    if mode == Recall::Probe {
+        return true;
+    }
+    let last = memory.last();
+    memory.set_last(Some(place));
+    last != Some(place) || mode == Recall::Again
 }
 
 /// The zone between these borders where `value` is, when it was in `last`. Both

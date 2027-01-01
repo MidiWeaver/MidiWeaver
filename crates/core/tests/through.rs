@@ -540,7 +540,7 @@ fn mistakes() {
         (
             KNOB,
             vec![r#"{ node = "to_cc", cc = 1, channel = 1 }"#],
-            "input `control`: node `to_cc` cannot be used here (expected range, curve, abs, invert, map, zones, sum, diff, avg, mul, min, max): put it in a patch",
+            "input `control`: node `to_cc` cannot be used here (expected range, curve, abs, invert, map, zones, steps, sum, diff, avg, mul, min, max, to_on_off, to_selector): put it in a patch",
         ),
         (
             KNOB,

@@ -189,7 +189,7 @@ type = "cc"
 source = "controller"
 channel = 1
 cc = 4
-through = [{ node = "zones", at = [0.4], out = [false, true] }]
+through = [{ node = "to_on_off", threshold = 0.4 }]
 
 [inputs.volume]
 type = "adc"
@@ -207,7 +207,9 @@ through = [
 | the other way round | [`invert`](../nodes/invert.md) |
 | another travel or another feel | [`range`](../nodes/range.md), [`curve`](../nodes/curve.md) |
 | the distance from the centre | [`abs`](../nodes/abs.md) |
-| a threshold, or unequal zones | [`zones`](../nodes/zones.md) |
+| a threshold | [`to_on_off`](../nodes/to_on_off.md) |
+| regular steps, or positions | [`steps`](../nodes/steps.md), [`to_selector`](../nodes/to_selector.md) |
+| unequal zones | [`zones`](../nodes/zones.md) |
 | the positions of a selector in another order | [`map`](../nodes/map.md) |
 | a calculation with fixed numbers | [`sum`](../nodes/sum.md), [`diff`](../nodes/diff.md), [`avg`](../nodes/avg.md), [`mul`](../nodes/mul.md), [`min`](../nodes/min.md), [`max`](../nodes/max.md) |
 

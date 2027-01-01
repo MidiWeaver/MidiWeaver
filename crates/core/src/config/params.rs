@@ -6,7 +6,9 @@ use std::time::Duration;
 use toml::{Spanned, Value};
 
 use super::fields::{Fields, Problems, RawTable, table};
-use super::node::{HITS, OCTAVES, OFFSET, ORDERS, Order, SHAPES, STEPS, Setting, Shape, Slot};
+use super::node::{
+    COUNT, HITS, OCTAVES, OFFSET, ORDERS, Order, SHAPES, STEPS, Setting, Shape, Slot,
+};
 use super::patch::PortType;
 use crate::value::{self, Time, TypeSet, ValueType};
 
@@ -32,6 +34,7 @@ pub(super) enum Kind {
     Hits,
     Steps,
     Offset,
+    Count,
 }
 
 impl Kind {
@@ -67,6 +70,7 @@ impl Kind {
             Self::Hits => "a selector of numbers from 0 to 32",
             Self::Steps => "a selector of numbers from 1 to 32",
             Self::Offset => "a selector of numbers from 0 to 31",
+            Self::Count => "a selector of numbers from 2 to 128",
         }
     }
 
@@ -88,6 +92,7 @@ impl Kind {
             Self::Hits => "an integer from 0 to 32",
             Self::Steps => "an integer from 1 to 32",
             Self::Offset => "an integer from 0 to 31",
+            Self::Count => "an integer from 2 to 128",
         }
     }
 
@@ -118,6 +123,7 @@ impl Kind {
             Self::Hits => integer(value, *HITS.start(), *HITS.end()),
             Self::Steps => integer(value, *STEPS.start(), *STEPS.end()),
             Self::Offset => integer(value, *OFFSET.start(), *OFFSET.end()),
+            Self::Count => integer(value, *COUNT.start(), *COUNT.end()),
         }
     }
 
@@ -132,9 +138,10 @@ impl Kind {
             | Slot::Sustain
             | Slot::Symmetry
             | Slot::Depth
-            | Slot::Phase => Self::Unipolar,
+            | Slot::Phase
+            | Slot::Margin => Self::Unipolar,
             Slot::Hold | Slot::Retrigger | Slot::OneShot => Self::OnOff,
-            Slot::Out(_) | Slot::With(_) => Self::Number,
+            Slot::Out(_) | Slot::With(_) | Slot::Threshold => Self::Number,
             Slot::Semitones => Self::Semitones,
             Slot::Intervals => Self::Intervals,
             Slot::Bank => Self::Bank,
@@ -147,6 +154,7 @@ impl Kind {
             Slot::Hits => Self::Hits,
             Slot::Steps => Self::Steps,
             Slot::Offset => Self::Offset,
+            Slot::Count => Self::Count,
         }
     }
 
@@ -167,7 +175,8 @@ impl Kind {
             | Self::Octaves
             | Self::Hits
             | Self::Steps
-            | Self::Offset => {
+            | Self::Offset
+            | Self::Count => {
                 let id = value.as_integer()?.try_into().ok()?;
                 Some(Setting::Id(id))
             }

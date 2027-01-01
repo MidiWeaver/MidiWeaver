@@ -4,14 +4,14 @@
 //! What a control does may have changed, so where it is matters more than what
 //! it had given. The last event of each control goes through the new
 //! configuration, in the order in which they moved, and nothing is sent. An
-//! encoder or a toggle has no position of its own: the new one takes it from
-//! the flow that had the same place.
+//! encoder, a toggle or a node that goes to its next position has none of its own:
+//! the new one takes it from the flow that had the same place.
 
 use super::{
     ControlMessage, Encoder, Event, Flow, Flows, Kind, Message, Origin, PortId, RealTime, Router,
     Selector, Signal, Value, set, value,
 };
-use crate::config::{Config, Input};
+use crate::config::{Config, Input, Node};
 
 /// Where the controls are, and which one moved last.
 #[derive(Debug)]
@@ -219,6 +219,7 @@ impl Flow {
         {
             combined.first = value(&signal);
         }
+        self.resume_next(other);
         for (new, old) in live {
             let live = &mut self.live[*new];
             if let Some(signal) = live.origin.resume(&other.live[*old].origin) {
@@ -229,8 +230,42 @@ impl Flow {
         self.update_ends();
     }
 
-    /// Whether an encoder or a toggle that somebody has moved takes part in it.
+    /// Takes the position that the presses have led to.
+    fn resume_next(&mut self, other: &Self) {
+        let find = |flow: &Self| {
+            let mut nodes = flow.through.iter();
+            nodes.find_map(|node| match node {
+                Node::ToSelector {
+                    positions,
+                    next: true,
+                    memory,
+                } => Some((*positions, memory.last())),
+                _ => None,
+            })
+        };
+        let (Some((positions, _)), Some((_, Some(last)))) = (find(self), find(other)) else {
+            return;
+        };
+        let nodes = self.through.iter().filter(|node| node.counts());
+        for memory in nodes.filter_map(Node::memory) {
+            memory.set_last(Some(last).filter(|last| *last < positions));
+        }
+        if let (Some(own), Some(other)) = (&mut self.combined, &other.combined) {
+            own.first = own.first.or(other.first);
+        }
+    }
+
+    /// Whether an encoder, a toggle or a node that goes to its next position takes
+    /// part in it, and somebody has moved it.
     fn is_by_hand(&self) -> bool {
+        let has_gone = |node: &Node| node.memory().is_some_and(|memory| memory.last().is_some());
+        if self
+            .through
+            .iter()
+            .any(|node| node.counts() && has_gone(node))
+        {
+            return true;
+        }
         let live = self.live.iter().map(|live| &live.origin);
         live.chain([&self.origin])
             .any(|origin| origin.moved && origin.is_by_hand())
@@ -274,7 +309,7 @@ impl Flows {
             variable.mover = Some(*new);
             // Its nodes must give their result, even if they already have.
             setter.changed = setter.through.len();
-            if setter.set(variable) {
+            if setter.set(variable, true) {
                 self.changed.push((setter.to, Event::Set(variable.value)));
             }
         }
