@@ -11,7 +11,9 @@ The page is served by another program than the one that plays: if it stops, the 
 sudo systemctl enable --now midiweaver-web@$USER
 ```
 
-It shows the folder `~/midiweaver`, like [the service that plays](start-with-the-pi.md). To see another folder, or only for a while, run this instead and stop it with Ctrl-C:
+It shows the folder `~/midiweaver`, like [the service that plays](start-with-the-pi.md). Turn that service on too: without it, the page shows and changes the files, but it does not see the devices.
+
+To see another folder, or only for a while, run this instead and stop it with Ctrl-C. To see the devices, also run [`midiweaver run`](../reference/commands.md) with the same folder:
 
 ```sh
 midiweaver web ~/examples/06-scenes
@@ -96,7 +98,7 @@ What this page sets is written in [`hardware.toml`](../reference/hardware-toml.m
 - **To set one**, click on it: how it is [read](../reference/hardware-toml.md), what it [goes through](../reference/hardware-toml.md#change-what-a-control-gives-through), what it is linked to. What it sends, and what MidiWeaver makes of it, follow while you move it.
 - **A new name** follows everywhere it is used. Before you delete something, the page says which links and routes go with it.
 
-What comes from a DIN socket or from the pins already in use is heard through the engine, which must be running. USB devices and free pins are heard without it.
+The engine sees the devices and hears what they send: it must be [running](start-with-the-pi.md), even if its configuration still has errors. Only the free pins are found without it.
 
 ## Settings: tempo, startup, Panic
 ![The tempo and what follows it, the first scene, and what the devices receive at startup](web-settings.png)
@@ -163,7 +165,7 @@ If the files have errors, the page shows them instead, until they are corrected:
 |---|---|
 | the browser finds nothing | `systemctl status midiweaver-web@$USER`, and that both are on the same network |
 | *cannot use the port 8080* | another program uses it: choose another one with [`--port`](../reference/commands.md#web-and-web-code) |
-| a knob is not learned | that it sends something, with [`midiweaver monitor`](../reference/commands.md); some controllers keep a few buttons for themselves |
+| a knob is not learned | that the engine is running, and that the knob sends something, with [`midiweaver monitor`](../reference/commands.md); some controllers keep a few buttons for themselves |
 | the pins cannot be read | that this user is in the group `gpio`, and that the wiring is [as in the guide](../hardware/gpio-switches.md) |
 | *The engine is not running* | [`midiweaver status`](start-with-the-pi.md#every-day) |
 

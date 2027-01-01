@@ -56,7 +56,13 @@
       </span>
     </button>
   {:else}
-    <b>{w.nothingNew}</b>
+    <b>
+      {!desk.link.engine?.runs
+        ? w.engineSees
+        : desk.link.ports === null
+          ? w.engineSilent
+          : w.nothingNew}
+    </b>
   {/each}
   <div>
     <button class="quiet" onclick={() => (isAbsent = true)}>{w.prepare}</button>

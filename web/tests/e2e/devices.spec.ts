@@ -30,6 +30,14 @@ test("the page shows what is plugged in", async ({ page }) => {
 
   studio.live({ values: { chord_knob: 1 } });
   await expect(row(page, "chord_knob")).toContainText("minor (1)");
+  // Without an engine, nothing can tell.
+  studio.tell({ ports: null });
+  await expect(page.getByText("The engine does not say what is plugged in.")).toBeVisible();
+  studio.tell({ engine: { runs: false, problem: null } });
+  await expect(page.getByText("The engine has to run to see what is plugged in.")).toBeVisible();
+  await expect(keyboard).toHaveText(/^\s*keyboard\s*KeyStep\s*$/);
+  await inputs(page).getByRole("button", { name: "Add a knob or a button" }).first().click();
+  await expect(page.getByText("The engine has to run to hear it.")).toBeVisible();
   // The other page is one click away, with Back too.
   await page.goBack();
   await expect(page.getByRole("button", { name: /^moving-filter/ })).toBeVisible();

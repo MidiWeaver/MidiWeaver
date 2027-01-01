@@ -54,7 +54,7 @@
   {:else}
     <b>{w.move}</b>
     <p class="small">
-      {isDin && !desk.link.engine?.runs ? w.needsEngine : w.moveHelp}
+      {desk.link.engine?.runs ? w.moveHelp : isDin ? w.needsEngine : w.engineHears}
     </p>
     <button class="plain" onclick={onend}>{w.cancel}</button>
   {/if}

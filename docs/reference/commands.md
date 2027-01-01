@@ -137,7 +137,7 @@ Other programs can use the same socket, `<process number>.sock` in `/run/midiwea
 ## web and web-code
 See [See and set MidiWeaver in a browser](../guides/web.md).
 
-- `midiweaver web <folder>` runs until Ctrl-C, next to `run`, which it does not need. It writes the files only when someone presses *Apply* in the page.
+- `midiweaver web <folder>` runs until Ctrl-C, next to `run`, which it needs to see the devices and what they send. It writes the files only when someone presses *Apply* in the page.
 - `--port 8000`, after the folder, uses this port instead of 8080.
 - `--page <folder>`, after the folder, takes the files of the page there instead of in `/usr/share/midiweaver/web`, where the package puts them.
 - `midiweaver web-code` shows the code of the user who runs it, which must be the one who runs `web`. It is kept in `~/.local/state/midiweaver`, which only this user can read. `--new` makes another one: every browser has to give it.
