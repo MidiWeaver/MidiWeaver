@@ -7,7 +7,6 @@ mod draft;
 mod found;
 mod http;
 mod load;
-mod pins;
 mod trial;
 mod watch;
 

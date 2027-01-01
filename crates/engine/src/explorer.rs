@@ -1,5 +1,6 @@
 //! What is plugged in, and what comes from it while someone wants to find a
-//! control: every device, whether the configuration uses it or not.
+//! control: every device, whether the configuration uses it or not, and the pins
+//! of the Pi that it does not use.
 //!
 //! The thread does nothing until a client of the socket asks, and the music goes
 //! first.
@@ -7,14 +8,17 @@
 use std::fs;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use midiweaver_core::config::Hardware;
 use midiweaver_io::midi::{Alsa, Backend, Port};
 use midiweaver_io::usb::Usb;
 use serde_json::{Value, json};
 
 use crate::listen::{Heard, Listener, described};
+use crate::pins::{self, Search};
 
 /// Who looks at the ports asks each second, and who listens much more often:
 /// after this long, nobody does any more.
@@ -104,25 +108,39 @@ impl Plugged {
     }
 }
 
+type Answer = Sender<Result<Value, String>>;
+
 enum Request {
-    Ports(Sender<Value>),
-    Listen(Sender<Value>),
+    Ports(Answer),
+    Listen(Answer),
+    Pins(Answer),
 }
 
 /// Cloning gives another handle on the same thread, which ends with the last one.
 #[derive(Clone)]
-pub struct Explorer(Sender<Request>);
+pub struct Explorer {
+    requests: Sender<Request>,
+    pins: Arc<Mutex<Search>>,
+}
 
 impl Explorer {
-    pub fn start<B: Backend + 'static>(open: Open<B>) -> Self {
+    pub fn start<B: Backend + 'static>(open: Open<B>, open_pins: pins::Open) -> Self {
         let (requests, received) = mpsc::channel();
+        let pins = Arc::new(Mutex::new(Search::new(open_pins)));
+        let searched = Arc::clone(&pins);
         thread::spawn(move || {
             // For Linux, only of this thread and of those that it starts, which
             // read the ports.
             let _ = rustix::process::nice(NICE);
-            serve(&mut Ears::new(open), &received);
+            serve(&mut Ears::new(open), &searched, &received);
         });
-        Self(requests)
+        Self { requests, pins }
+    }
+
+    /// To be called before the pins of `hardware` are opened. Those that were
+    /// watched are free when it returns.
+    pub fn reserve(&self, hardware: &Hardware) {
+        lock(&self.pins).reserve(hardware);
     }
 
     /// What is plugged in, as [`Plugged::write`] gives it.
@@ -136,29 +154,56 @@ impl Explorer {
         self.ask(Request::Listen)
     }
 
-    fn ask(&self, request: fn(Sender<Value>) -> Request) -> Result<Value, String> {
+    /// The pins that have closed since the last call, among those that nothing
+    /// uses, as a list. The first one only begins to watch them.
+    pub fn pins(&self) -> Result<Value, String> {
+        self.ask(Request::Pins)
+    }
+
+    fn ask(&self, request: fn(Answer) -> Request) -> Result<Value, String> {
         let (answer, answered) = mpsc::channel();
-        let sent = self.0.send(request(answer)).ok();
+        let sent = self.requests.send(request(answer)).ok();
         let answer = sent.and_then(|()| answered.recv_timeout(PATIENCE).ok());
-        answer.ok_or_else(|| "the devices cannot be looked for".into())
+        answer.unwrap_or_else(|| Err("the devices cannot be looked for".into()))
     }
 }
 
-fn serve<B: Backend>(ears: &mut Ears<B>, requests: &Receiver<Request>) {
+fn lock(pins: &Mutex<Search>) -> MutexGuard<'_, Search> {
+    pins.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn serve<B: Backend>(ears: &mut Ears<B>, pins: &Mutex<Search>, requests: &Receiver<Request>) {
+    // When someone last asked for the pins.
+    let mut asked = Instant::now();
     loop {
-        let request = if ears.is_resting() {
+        let request = if ears.is_resting() && lock(pins).is_resting() {
             requests.recv().map_err(|_| RecvTimeoutError::Disconnected)
         } else {
             requests.recv_timeout(REST)
         };
         // A client that no longer waits is no problem.
         match request {
-            Ok(Request::Ports(answer)) => drop(answer.send(ears.ports().write())),
-            Ok(Request::Listen(answer)) => drop(answer.send(ears.heard(Instant::now()).into())),
+            Ok(Request::Ports(answer)) => drop(answer.send(Ok(ears.ports().write()))),
+            Ok(Request::Listen(answer)) => {
+                let _ = answer.send(Ok(ears.heard(Instant::now()).into()));
+            }
+            Ok(Request::Pins(answer)) => {
+                asked = Instant::now();
+                let closed = lock(pins).closed().map(|closed| {
+                    let closed = closed.iter();
+                    closed
+                        .map(|pin| json!({ "type": "pin", "pin": pin }))
+                        .collect()
+                });
+                let _ = answer.send(closed);
+            }
             Err(RecvTimeoutError::Timeout) => ears.close(),
             Err(RecvTimeoutError::Disconnected) => return,
         }
         ears.rest(Instant::now());
+        if asked.elapsed() >= REST {
+            lock(pins).close();
+        }
     }
 }
 
@@ -277,7 +322,7 @@ pub mod tests {
     use std::cell::RefCell;
 
     use super::*;
-    use crate::test_support::FakeBackend;
+    use crate::test_support::{FakeBackend, config};
 
     thread_local! {
         static PLUGGED: RefCell<Option<FakeBackend>> = const { RefCell::new(None) };
@@ -349,11 +394,19 @@ pub mod tests {
 
     #[test]
     fn a_client_receives_what_is_plugged_in() {
-        let explorer = Explorer::start(one_keyboard);
+        let explorer = Explorer::start(one_keyboard, pins::tests::pins);
         let ports = Plugged::read(&explorer.ports().unwrap()).unwrap();
         assert_eq!(ports.midi.len(), 1);
         assert_eq!(ports.midi[0].port.name, "MPK mini");
         assert_eq!(explorer.listen().unwrap(), json!([]));
+        // Not before the configuration is known.
+        assert!(explorer.pins().is_err());
+        explorer.reserve(&config("03-chord").hardware);
+        assert_eq!(explorer.pins().unwrap(), json!([]));
+        assert_eq!(
+            explorer.pins().unwrap(),
+            json!([{ "type": "pin", "pin": 17 }])
+        );
     }
 
     #[test]

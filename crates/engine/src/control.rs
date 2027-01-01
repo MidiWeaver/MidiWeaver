@@ -169,6 +169,7 @@ impl Control {
             Some("live") => self.live(),
             Some("ports") => self.explorer.ports(),
             Some("listen") => self.listen(),
+            Some("pins") => self.explorer.pins(),
             Some(call) => Err(format!("unknown call `{call}`")),
             None => Err("`call` must be a text".into()),
         }
@@ -689,6 +690,7 @@ pub mod tests {
     use super::*;
     use crate::engine;
     use crate::explorer::tests::one_keyboard;
+    use crate::pins::tests::pins;
     use crate::test_support::config;
 
     /// `name` must be unique, because tests run in parallel.
@@ -726,8 +728,9 @@ pub mod tests {
             links: links.clone(),
             events,
             orders,
-            explorer: Explorer::start(one_keyboard),
+            explorer: Explorer::start(one_keyboard, pins),
         };
+        control.explorer.reserve(&config.hardware);
         thread::spawn(move || {
             let answers = [Ok(json!({ "warnings": ["a", "b"] })), Err("wrong".into())];
             for (order, answer) in ordered.iter().zip(answers) {
@@ -768,7 +771,7 @@ pub mod tests {
                 links: Links::default(),
                 events: events.clone(),
                 orders: mpsc::channel().0,
-                explorer: Explorer::start(one_keyboard),
+                explorer: Explorer::start(one_keyboard, pins),
             };
             let outputs = config.hardware.outputs.len();
             thread::spawn(move || {
@@ -820,7 +823,7 @@ pub mod tests {
             links: Links::default(),
             events: mpsc::channel().0,
             orders: mpsc::channel().0,
-            explorer: Explorer::start(one_keyboard),
+            explorer: Explorer::start(one_keyboard, pins),
         };
         let socket = listen(&folder, control).unwrap();
         let mut engine = only(std::slice::from_ref(&folder)).unwrap();
@@ -828,6 +831,7 @@ pub mod tests {
         let ports = ask("ports").unwrap();
         assert_eq!(ports["midi"][0]["name"], "MPK mini");
         assert_eq!(ask("listen"), Ok(json!([])));
+        assert!(ask("pins").unwrap_err().contains("has errors"));
         // It answers, even if it refuses.
         assert_eq!(ask("other").unwrap_err(), "unknown call `other`");
         assert!(!engine.is_lost);

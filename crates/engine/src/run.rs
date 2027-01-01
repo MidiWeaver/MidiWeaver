@@ -17,6 +17,7 @@ use crate::devices::Notice;
 use crate::engine::{Engine, Event, Load, Log, Output};
 use crate::explorer::{self, Explorer};
 use crate::monitor::{Clock, Movement, direction, reading, state};
+use crate::pins;
 use crate::rig::{self, Opened, Rig};
 use crate::state::{SharedScene, State};
 
@@ -96,6 +97,7 @@ struct Session<Open> {
     active: SharedScene,
     links: Links,
     view: Arc<Mutex<View>>,
+    explorer: Explorer,
     /// `None` while there is no valid configuration.
     running: Option<Running>,
 }
@@ -126,6 +128,7 @@ where
             active: SharedScene::default(),
             links: Links::default(),
             view: Arc::default(),
+            explorer: Explorer::start(explorer::alsa, pins::header),
             running: None,
         }
     }
@@ -150,7 +153,7 @@ where
             links: self.links.clone(),
             events: self.events.clone(),
             orders,
-            explorer: Explorer::start(explorer::alsa),
+            explorer: self.explorer.clone(),
         });
         if let Err(problem) = &socket {
             eprintln!(
@@ -245,6 +248,7 @@ where
         let start = config.setup.start.unwrap_or(0);
         self.active.store(start, Ordering::Relaxed);
         let router = Router::new(&config);
+        self.explorer.reserve(&config.hardware);
         let (rig, notices) = match (self.open)(&config, &router, &self.events) {
             Ok(opened) => opened,
             Err(problem) => {
@@ -383,6 +387,7 @@ where
         let Some(running) = &mut self.running else {
             return Ok(Ok(()));
         };
+        self.explorer.reserve(&running.config.hardware);
         let (rig, notices) = match (self.open)(&running.config, &router, &self.events) {
             Ok(opened) => opened,
             Err(problem) => return Ok(Err(problem)),
@@ -531,7 +536,7 @@ fn print(mut names: Names) -> (SyncSender<Log>, JoinHandle<()>) {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, OnceCell, RefCell};
     use std::fs;
     use std::rc::Rc;
 
@@ -539,6 +544,8 @@ mod tests {
 
     use super::*;
     use crate::devices::Devices;
+    use crate::explorer::tests::one_keyboard;
+    use crate::pins::tests::pins;
     use crate::test_support::{FakeBackend, FakeSink, config, copy};
 
     struct FakeRig(Devices<FakeBackend>);
@@ -559,6 +566,9 @@ mod tests {
         opened: Rc<Cell<usize>>,
         /// The first and the last rigs that cannot be opened, counted from 1.
         broken: Rc<Cell<(usize, usize)>>,
+        /// Looks for GPIO17 each time a rig is opened, and notes if it finds it.
+        explorer: Rc<OnceCell<Explorer>>,
+        found: Rc<RefCell<Vec<bool>>>,
     }
 
     impl Studio {
@@ -569,6 +579,11 @@ mod tests {
             events: &Sender<Event>,
         ) -> Result<Opened, String> {
             self.opened.set(self.opened.get() + 1);
+            if let Some(explorer) = self.explorer.get() {
+                // The first time only begins.
+                let found = [(); 2].map(|()| explorer.pins().unwrap() != json!([]));
+                self.found.borrow_mut().push(found[1]);
+            }
             let mut rig = Devices::new(self.backend.clone(), config, router, events.clone());
             let notices = rig.scan();
             let (first, last) = self.broken.get();
@@ -770,6 +785,23 @@ mod tests {
         assert_eq!(session.reload(), Ok(Vec::new()));
         studio.backend.receive("1", &[0x90, 62, 100]);
         assert_eq!(heard(&other, 1), [[0x90, 62, 100]]);
+        session.end();
+    }
+
+    #[test]
+    fn a_search_gives_its_pins_back_before_they_are_opened() {
+        let (mut session, studio) = session("00-passthrough", "pins");
+        session.explorer = Explorer::start(one_keyboard, pins);
+        assert!(studio.explorer.set(session.explorer.clone()).is_ok());
+        session.begin();
+        session.edit("hardware.toml", |text| {
+            text + "\n[inputs.button]\ntype = \"switch\"\npin = \"GPIO17\"\n"
+        });
+        // The devices of before come back, without the button, then it is there.
+        studio.broken.set((2, 2));
+        assert!(session.reload().is_err());
+        assert!(session.reload().is_ok());
+        assert_eq!(*studio.found.borrow(), [true, false, true, false]);
         session.end();
     }
 

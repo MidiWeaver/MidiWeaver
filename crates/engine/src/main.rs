@@ -10,6 +10,7 @@ mod latency;
 mod listen;
 mod mcp;
 mod monitor;
+mod pins;
 mod pots;
 mod rig;
 mod run;
