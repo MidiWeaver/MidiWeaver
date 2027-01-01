@@ -58,5 +58,4 @@ You describe this in a few text files, without programming.
 - [Design](design.md) and long-term direction
 - [From a key to a sound](pipeline.md): the path of each event through the engine
 - [v0 specification](spec-v0.md)
-- [Build, install and test on a Pi](pi-test.md)
 - [The web page](../web/README.md): how to build it and test it

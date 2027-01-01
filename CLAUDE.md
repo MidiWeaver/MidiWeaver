@@ -43,5 +43,6 @@ Cargo workspace:
 - `cargo test --workspace`
 - `cargo deny check`
 - `hardware/kicad.sh python3 hardware/check.py`, after changing `hardware/`, the connection guides or the hardware of an example (needs Docker)
+- `python3 site/build.py`, after changing `docs/` (needs mdBook)
 
 Work in small steps, each with tests and its own commit.

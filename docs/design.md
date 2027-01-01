@@ -64,7 +64,7 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
    - [Web UI](#web-ui) gives its architecture and its steps.
 5. **Installation.**
    - Permanent releases on tags and an SD image (`pi-gen`), built on demand, once v0 has been validated on a real Pi. In the image, the boot partition holds `midiweaver/` config, cloud-init handles user and network. The `.deb` is built from v0 on.
-   - Documentation site from `docs/`: shopping list, quick start, tutorials, wiring, troubleshooting, reference.
+   - Documentation site from `docs/`, made by mdBook and published by GitHub Pages: shopping list, quick start, tutorials, wiring, troubleshooting, reference. Done.
 
 ## After v1
 - [CV and gate inputs](#cv-and-gate).

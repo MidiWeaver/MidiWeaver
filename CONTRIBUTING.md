@@ -87,6 +87,18 @@ cargo llvm-cov --workspace --continuous-mode --open
 - Do not copy code from other projects.
 - Say what was tested on real hardware, and on which Raspberry Pi.
 
+## Change the documentation
+The pages are in `docs/`. They are read on GitHub, on the [site](https://midiweaver.github.io/MidiWeaver/) and in the package, so links go from file to file. A new page must be in one of the lists of [`docs/README.md`](docs/README.md), or for a node in the table of [`docs/nodes/README.md`](docs/nodes/README.md): they make the menu of the site.
+
+To see the site, and check its links:
+
+```sh
+cargo install mdbook --version 0.5.4 --locked
+python3 site/build.py --open
+```
+
+It is published each time `main` changes.
+
 ## Merging
 Changes reach `main` through the merge queue, once the CI checks pass, discussions are resolved and the pull request is approved.
 

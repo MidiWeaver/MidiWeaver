@@ -1,0 +1,48 @@
+/* The colours of the web page of MidiWeaver (web/src/app.css), for the light
+   theme of mdBook and for its dark one. */
+:root {
+  --content-max-width: 900px;
+}
+
+.light {
+  --bg: #ffffff;
+  --fg: #1d1d1b;
+  --sidebar-bg: #f6f6f3;
+  --sidebar-fg: #1d1d1b;
+  --sidebar-active: #a53a06;
+  --links: #a53a06;
+  --inline-code-color: #1d1d1b;
+  --table-border-color: #d2d2cc;
+  --table-header-bg: #e3e3df;
+  --table-alternate-bg: #f6f6f3;
+}
+
+.navy {
+  --bg: #1c1c1a;
+  --fg: #f1f1ec;
+  --sidebar-bg: #0d0d0c;
+  --sidebar-fg: #f1f1ec;
+  --sidebar-active: #ff9c63;
+  --links: #ff9c63;
+  --inline-code-color: #f1f1ec;
+  --table-border-color: #4b4b47;
+  --table-header-bg: #333331;
+  --table-alternate-bg: #232320;
+}
+
+/* Only these two themes have them. */
+#mdbook-theme-rust,
+#mdbook-theme-coal,
+#mdbook-theme-ayu {
+  display: none;
+}
+
+/* The drawings have black lines. */
+.content img {
+  background: #ffffff;
+}
+
+/* A wide table moves in its own place, not the whole page. */
+.content .table-wrapper {
+  overflow-x: auto;
+}

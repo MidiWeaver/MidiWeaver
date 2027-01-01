@@ -1,0 +1,26 @@
+# Read by mdBook, in the copy that build.py makes.
+[book]
+title = "MidiWeaver"
+description = "Combines and transforms MIDI streams and physical controls, on a Raspberry Pi"
+language = "en"
+src = "docs"
+
+[build]
+build-dir = "html"
+create-missing = false
+
+[output.html]
+site-url = "/MidiWeaver/"
+git-repository-url = "https://github.com/MidiWeaver/MidiWeaver"
+edit-url-template = "https://github.com/MidiWeaver/MidiWeaver/edit/main/{path}"
+default-theme = "light"
+preferred-dark-theme = "navy"
+additional-css = ["site.css"]
+no-section-label = true
+
+[output.html.fold]
+enable = true
+level = 0
+
+[output.html.print]
+enable = false
