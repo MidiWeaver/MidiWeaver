@@ -404,7 +404,13 @@
       "to_pitchbend": ["Pitch bend", "Fabrique un pitch bend."],
       "to_aftertouch": ["Aftertouch", "Fabrique un aftertouch."],
       "to_program": ["Programme", "Fabrique un changement de programme."],
-      "to_duration": ["Durée", "Fabrique une durée, pour un réglage."]
+      "to_duration": ["Durée", "Fabrique une durée, pour un réglage."],
+      "from_velocity": ["Vélocité", "Prend la force de chaque note, comme une valeur."],
+      "from_note": ["Note", "Prend la hauteur de chaque note, comme une valeur."],
+      "from_cc": ["CC", "Prend la valeur d’un CC."],
+      "from_pitchbend": ["Pitch bend", "Prend la position de la molette."],
+      "from_aftertouch": ["Aftertouch", "Prend la pression sur les touches."],
+      "smooth": ["Glissement", "La valeur glisse au lieu de sauter."]
     },
     "calc": ["Calcul", "Ajoute, multiplie… avec une autre entrée ou un nombre."],
     "calculations": {
@@ -452,9 +458,14 @@
       "phase": "Départ dans le cycle",
       "cc": "Numéro de CC",
       "note": "Note",
-      "bank": "Banque"
+      "bank": "Banque",
+      "threshold": "On à partir de",
+      "margin": "Marge",
+      "positions": "Nombre de choix",
+      "count": "Nombre de valeurs"
     },
     "ofNode": {
+      "smooth time": "Arrive au bout de",
       "envelope velocity": "Effet de la force",
       "velocity out 0": "Note la plus douce",
       "velocity out 1": "Note la plus forte",
@@ -515,6 +526,9 @@
     "coarse": "MSB (CC 0)",
     "fine": "LSB (CC 32)",
     "sendBank": "Envoyer aussi une banque",
+    "oneChannel": "Un seul canal",
+    "eachPress": "suivant à chaque appui",
+    "positions": "choix",
     "messages": "Messages",
     "channels": "Canaux",
     "ccs": "Numéros de CC",
@@ -820,6 +834,9 @@
       "range": ["Limites", "Une partie de la course seulement"],
       "curve": ["Courbe", "Plus doux au début ou à la fin"],
       "abs": ["Distance au centre", "Des deux côtés, elle augmente"],
+      "to_on_off": ["On / off", "On à partir d’un seuil, off en dessous"],
+      "to_selector": ["Choix", "Une position : selon la course, ou la suivante à chaque appui"],
+      "steps": ["Paliers", "Saute d’une valeur régulière à la suivante"],
       "zones": ["Zones", "Un seuil, ou un résultat par partie de la course"],
       "map": ["Remplacer", "Un résultat pour chaque position"],
       "calc": ["Calcul", "Avec un nombre fixe"]
@@ -851,6 +868,9 @@
     "joinZone": "Retirer la dernière",
     "margin": "Marge",
     "marginHelp": "Augmentez si le résultat hésite entre deux zones.",
+    "threshold": "On à partir de",
+    "positions": "Nombre de choix",
+    "count": "Nombre de valeurs",
     "links": "Relié à",
     "noLinks": "Rien pour l’instant",
     "starts": "Lance {scene}",

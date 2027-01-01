@@ -4,6 +4,7 @@
   import { type NodeName, NODES, type Offer, offers } from "../lib/patch";
   import { putNode } from "../lib/patch-edit";
   import { preferences } from "../lib/prefs.svelte";
+  import NodeTitle from "./NodeTitle.svelte";
   import { kindText, wordsOf } from "./words";
 
   const { bench, line, place }: { bench: Bench; line: number; place: number } = $props();
@@ -17,9 +18,7 @@
   const ends = $derived(all.filter(({ ends }) => ends));
   const others = $derived(all.filter(({ ends }) => !ends));
   const refused = $derived(
-    NODES.filter((name) => !all.some((offer) => offer.name === name)).map(
-      (name) => wordsOf(name, w)[0],
-    ),
+    NODES.filter((name) => !all.some((offer) => offer.name === name)),
   );
   const wanted = $derived(
     now?.state === "open" ? w.and([...new Set(now.target.wants.map((each) => p.wanted[each]))]) : "",
@@ -36,7 +35,7 @@
   {#each offers as offer (offer.name)}
     {const [title, help] = $derived(wordsOf(offer.name as NodeName, w))}
     <button class="offer" onclick={() => put(offer)}>
-      <b>{title}</b><span class="small">{help}</span>
+      <b><NodeTitle name={offer.name} {title} /></b><span class="small">{help}</span>
     </button>
   {/each}
 {/snippet}
@@ -73,7 +72,12 @@
   {#if all.length && refused.length}
     <section>
       <h3>{p.refuses}</h3>
-      <p class="small">{refused.join(", ")}</p>
+      <p class="small">
+        {#each refused as name, at (name)}{at ? ", " : ""}<NodeTitle
+            {name}
+            title={wordsOf(name, w)[0]}
+          />{/each}
+      </p>
     </section>
   {/if}
 {/if}

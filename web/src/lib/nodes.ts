@@ -9,8 +9,19 @@ export interface Given {
 }
 
 /** The six calculations are shown as one step. */
-export type Step = "invert" | "range" | "curve" | "abs" | "zones" | "map" | "calc";
-export const STEPS: Step[] = ["invert", "range", "curve", "abs", "zones", "map", "calc"];
+export const STEPS = [
+  "invert",
+  "range",
+  "curve",
+  "abs",
+  "to_on_off",
+  "to_selector",
+  "zones",
+  "steps",
+  "map",
+  "calc",
+] as const;
+export type Step = (typeof STEPS)[number];
 export const CALCULATIONS = ["sum", "diff", "mul", "avg", "min", "max"] as const;
 export type Calculation = (typeof CALCULATIONS)[number];
 
@@ -21,7 +32,7 @@ export const isCalculation = (name: string): name is Calculation =>
 export const stepOf = (node: NodeFile): Step | null =>
   isCalculation(node.node)
     ? "calc"
-    : ((STEPS as string[]).includes(node.node) ? (node.node as Step) : null);
+    : ((STEPS as readonly string[]).includes(node.node) ? (node.node as Step) : null);
 
 const NUMBERS: Kind[] = ["on_off", "unipolar", "bipolar"];
 
@@ -30,8 +41,12 @@ export function takes(node: NodeFile): Kind[] {
   switch (stepOf(node)) {
     case "invert":
       return ["on_off", "unipolar", "bipolar", "selector"];
+    case "to_selector":
+      return node.mode === "next" ? ["on_off"] : ["unipolar", "bipolar"];
     case "abs":
     case "zones":
+    case "steps":
+    case "to_on_off":
       return ["unipolar", "bipolar"];
     case "map":
       return typeof node.in?.[0] === "boolean" ? ["on_off"] : ["selector"];
@@ -53,7 +68,12 @@ export function gives(node: NodeFile, kind: Kind): Kind {
     case "zones":
       return resultKind(node);
     case "invert":
+    case "steps":
       return kind;
+    case "to_on_off":
+      return "on_off";
+    case "to_selector":
+      return "selector";
     case "abs":
       return "unipolar";
     case "curve":
@@ -106,6 +126,16 @@ function calculate(node: NodeFile, value: number): number {
   }
 }
 
+/** What `to_on_off` uses when nothing is written. */
+export const THRESHOLD = 0.5;
+export const MARGIN = 0.02;
+
+/** The place of a value when its travel is divided into `count` equal parts. */
+function part(kind: Kind, value: number, count: number): number {
+  const place = kind === "bipolar" ? (value + 1) / 2 : value;
+  return Math.min(count - 1, Math.max(0, Math.floor(place * count)));
+}
+
 /** What a step makes of a value. `null` if it gives nothing. */
 function through(node: NodeFile, { kind, value, size }: Given): Given | null {
   const to = gives(node, kind);
@@ -126,6 +156,17 @@ function through(node: NodeFile, { kind, value, size }: Given): Given | null {
       return { kind: to, value: curve(node, value), size };
     case "abs":
       return { kind: to, value: Math.abs(value), size };
+    case "to_on_off":
+      return { kind: to, value: Number(value >= (node.threshold ?? THRESHOLD)), size };
+    case "to_selector": {
+      const count = node.positions ?? 2;
+      return { kind: to, value: part(kind, value, count), size: count };
+    }
+    case "steps": {
+      const count = node.count ?? 2;
+      const place = part(kind, value, count) / (count - 1);
+      return { kind: to, value: kind === "bipolar" ? place * 2 - 1 : place, size };
+    }
     case "zones": {
       const zone = (node.at ?? []).filter((border) => border <= value).length;
       return { kind: to, value: out[zone] ?? 0, size: highest };
@@ -187,6 +228,10 @@ export function fresh(step: Step, kind: Kind, size: number): NodeFile {
     case "map":
       if (kind === "on_off") return { node: "map", in: [false, true], out: [0, 1] };
       return { node: "map", in: places(size), out: places(size) };
+    case "steps":
+      return { node: "steps", count: 5 };
+    case "to_selector":
+      return { node: "to_selector", positions: 4 };
     case "calc":
       return { node: "mul", with: 0.5 };
     default:

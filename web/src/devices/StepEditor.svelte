@@ -3,6 +3,8 @@
   import {
     BENDS,
     CALCULATIONS,
+    MARGIN,
+    THRESHOLD,
     type Calculation,
     type Passed,
     bendOf,
@@ -102,6 +104,43 @@
   {/if}
 {/snippet}
 
+{#snippet share(key: "margin" | "threshold", usual: number, least: number)}
+  {const label = $derived(key === "margin" ? w.devices.margin : w.devices.threshold)}
+  <div class="setting">
+    <span>
+      {label}
+      {#if key === "margin"}<span class="small">{w.devices.marginHelp}</span>{/if}
+    </span>
+    <Percent
+      value={node[key] ?? usual}
+      {label}
+      onvalue={(typed) => {
+        const value = Math.min(1, Math.max(least, typed));
+        const { [key]: _, ...rest } = node;
+        onnode(value === usual ? rest : { ...rest, [key]: value });
+      }}
+    />
+  </div>
+{/snippet}
+
+{#snippet amount(key: "count" | "positions", label: string)}
+  <label class="setting">
+    {label}
+    <input
+      class="entry"
+      type="number"
+      min="2"
+      max="128"
+      value={node[key]}
+      onchange={({ currentTarget }) => {
+        const typed = currentTarget.valueAsNumber;
+        if (Number.isInteger(typed) && typed >= 2 && typed <= 128) onnode({ ...node, [key]: typed });
+        else currentTarget.value = `${node[key]}`;
+      }}
+    />
+  </label>
+{/snippet}
+
 {#if step === null}
   <p class="small">{w.devices.byHand}</p>
 {:else if step === "range"}
@@ -147,17 +186,14 @@
       <button class="quiet" onclick={() => onnode(join(node))}>{w.devices.joinZone}</button>
     {/if}
   </div>
-  <div class="setting">
-    <span>{w.devices.margin}<span class="small">{w.devices.marginHelp}</span></span>
-    <Percent
-      value={node.margin ?? 0}
-      label={w.devices.margin}
-      onvalue={(margin) => {
-        const { margin: _, ...rest } = node;
-        onnode(margin ? { ...rest, margin } : rest);
-      }}
-    />
-  </div>
+  {@render share("margin", 0, 0)}
+{:else if step === "to_on_off"}
+  {@render share("threshold", THRESHOLD, lowest)}
+  {@render share("margin", MARGIN, 0)}
+{:else if step === "to_selector"}
+  {@render amount("positions", w.devices.positions)}
+{:else if step === "steps"}
+  {@render amount("count", w.devices.count)}
 {:else if step === "map"}
   {@render results()}
   {#each node.in ?? [] as at, place (place)}

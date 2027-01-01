@@ -3,11 +3,12 @@
   import type { Bench } from "../lib/bench.svelte";
   import type { Kind, NodeFile, PatchNode } from "../lib/config";
   import { type NodeName, lineOf, nameOf, plugIn, readable } from "../lib/patch";
-  import { bankPair, dropNode, moveNode, setRhythm } from "../lib/patch-edit";
+  import { dropNode, moveNode, setRhythm } from "../lib/patch-edit";
   import { preferences } from "../lib/prefs.svelte";
   import { type Setting, hasRhythm, settingsOf } from "../lib/settings";
   import CalcEditor from "./CalcEditor.svelte";
   import FilterEditor from "./FilterEditor.svelte";
+  import NodeTitle from "./NodeTitle.svelte";
   import PointsEditor from "./PointsEditor.svelte";
   import SettingRow from "./SettingRow.svelte";
   import { nodeWords } from "./words";
@@ -26,7 +27,7 @@
   const name = $derived(node ? nameOf(node) : null);
   const kind = $derived(now?.kinds[place] ?? null);
   const words = $derived(node ? nodeWords(node, w) : ["", ""]);
-  const settings = $derived(node ? settingsOf(node, flow?.from !== undefined) : []);
+  const settings = $derived(node ? settingsOf(node, kind) : []);
   /** Those that follow points. */
   const POINTS: (NodeName | null)[] = ["curve", "velocity"];
 
@@ -63,7 +64,7 @@
 
 {#if node && flow && now}
   <div>
-    <h2>{words[0]} <code>{node.node}</code></h2>
+    <h2><NodeTitle name={node.node} title={words[0] ?? ""} /> <code>{node.node}</code></h2>
     <p>{words[1]}</p>
   </div>
   {#if now.broken === place}
@@ -92,24 +93,24 @@
   {#if settings.length}
     <div class="settings">
       {#each settings as setting (`${setting.key} ${setting.at}`)}
-        {#if setting.key === "bank" && node.bank === undefined}
+        {#if setting.first !== undefined && node[setting.key] === undefined}
           <label class="setting">
             <input
               type="checkbox"
               checked={false}
-              onchange={() => put({ ...node, bank: bankPair(0) })}
+              onchange={() => put({ ...node, [setting.key]: setting.first })}
             />
-            {p.sendBank}
+            {setting.key === "bank" ? p.sendBank : p.oneChannel}
           </label>
         {:else}
           <SettingRow {bench} {flow} {line} {place} {node} {setting} label={labelOf(node, setting)} />
-          {#if setting.key === "bank"}
+          {#if setting.first !== undefined}
             <button
               class="quiet"
               onclick={() => {
-                const { bank: _, ...rest } = node;
+                const { [setting.key]: _, ...rest } = node;
                 put(rest as PatchNode);
-              }}>{p.takeOut} ({p.settings.bank})</button
+              }}>{p.takeOut} ({p.settings[setting.key]})</button
             >
           {/if}
         {/if}

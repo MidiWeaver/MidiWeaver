@@ -116,6 +116,10 @@ export interface NodeFile {
   at?: number[];
   as?: "unipolar" | "bipolar";
   margin?: number;
+  threshold?: number;
+  count?: number;
+  positions?: number;
+  mode?: "value" | "next";
   with?: number | number[];
 }
 

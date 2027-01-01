@@ -404,7 +404,13 @@
       "to_pitchbend": ["Pitch bend", "Makes a pitch bend."],
       "to_aftertouch": ["Aftertouch", "Makes an aftertouch."],
       "to_program": ["Program", "Makes a program change."],
-      "to_duration": ["Duration", "Makes a duration, for a setting."]
+      "to_duration": ["Duration", "Makes a duration, for a setting."],
+      "from_velocity": ["Velocity", "Takes how hard each note is played, as a value."],
+      "from_note": ["Note", "Takes how high each note is, as a value."],
+      "from_cc": ["CC", "Takes the value of a CC."],
+      "from_pitchbend": ["Pitch bend", "Takes the position of the wheel."],
+      "from_aftertouch": ["Aftertouch", "Takes the pressure on the keys."],
+      "smooth": ["Glide", "Makes the value glide instead of jumping."]
     },
     "calc": ["Calculation", "Adds, multiplies… with another input or a number."],
     "calculations": {
@@ -452,9 +458,14 @@
       "phase": "Start in the cycle",
       "cc": "CC number",
       "note": "Note",
-      "bank": "Bank"
+      "bank": "Bank",
+      "threshold": "On from",
+      "margin": "Margin",
+      "positions": "How many choices",
+      "count": "How many values"
     },
     "ofNode": {
+      "smooth time": "It arrives after",
       "envelope velocity": "Effect of the force",
       "velocity out 0": "Softest note",
       "velocity out 1": "Hardest note",
@@ -515,6 +526,9 @@
     "coarse": "MSB (CC 0)",
     "fine": "LSB (CC 32)",
     "sendBank": "Also send a bank",
+    "oneChannel": "Only one channel",
+    "eachPress": "next one at each press",
+    "positions": "choices",
     "messages": "Messages",
     "channels": "Channels",
     "ccs": "CC numbers",
@@ -817,6 +831,9 @@
       "range": ["Limits", "Only a part of the travel"],
       "curve": ["Curve", "Smoother at the start or at the end"],
       "abs": ["Distance from the centre", "It goes up on both sides"],
+      "to_on_off": ["On / off", "On from a threshold, off below"],
+      "to_selector": ["Choice", "A position: where the control is, or the next one at each press"],
+      "steps": ["Steps", "Jumps from one regular value to the next"],
       "zones": ["Zones", "A threshold, or a result for each part of the travel"],
       "map": ["Replace", "A result for each position"],
       "calc": ["Calculation", "With a fixed number"]
@@ -848,6 +865,9 @@
     "joinZone": "Remove the last one",
     "margin": "Margin",
     "marginHelp": "Raise it if the result hesitates between two zones.",
+    "threshold": "On from",
+    "positions": "How many choices",
+    "count": "How many values",
     "links": "Linked to",
     "noLinks": "Nothing yet",
     "starts": "Starts {scene}",

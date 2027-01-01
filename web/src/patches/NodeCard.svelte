@@ -3,6 +3,7 @@
   import { beatsOf, drawingOf, faceOf } from "../lib/face";
   import { type Point, boundIn, operands } from "../lib/patch";
   import { preferences } from "../lib/prefs.svelte";
+  import NodeTitle from "./NodeTitle.svelte";
   import { nodeWords } from "./words";
 
   interface Props {
@@ -30,7 +31,7 @@
 </script>
 
 <button class={{ chosen: isChosen, broken: isBroken }} aria-pressed={isChosen} onclick={onpick}>
-  <b>{title}</b>
+  <b><NodeTitle name={node.node} {title} /></b>
   <span class="file">{node.node}</span>
   {#if beats}
     <span class="beats" aria-hidden="true">

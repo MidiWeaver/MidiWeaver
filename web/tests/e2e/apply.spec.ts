@@ -160,7 +160,8 @@ function madePatches(): PatchFile[] {
     for (const [place, node] of (file.flows?.[0]?.through ?? []).entries()) {
       const rhythms = node.node === "arpeggiator" && !hasRhythm(node) ? [{ hits: 3, steps: 8 }] : [];
       const banks = node.node === "to_program" ? [{ bank: [1, 2] }] : [];
-      for (const more of [{}, ...rhythms, ...banks]) {
+      const channels = node.node.startsWith("from_") ? [{ channel: 2 }] : [];
+      for (const more of [{}, ...rhythms, ...banks, ...channels]) {
         for (const setting of placesOf({ ...node, ...more })) {
           const now = { ...node, ...more };
           // Those that the page shows.

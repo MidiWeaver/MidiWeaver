@@ -193,6 +193,24 @@ test("on a phone, the panel takes the place of the patch", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
+test("messages give a value", async ({ page }) => {
+  const studio = new Studio(page);
+  await studio.open([], "#patches");
+  await button(page, "New patch").click();
+  await button(page, /^MIDI messages/).click();
+  // The same name as the node that makes a CC, whose triangle is before it.
+  const offer = panel(page).getByRole("button", { name: /^CC Takes/ });
+  await expect(offer.locator(".name > :last-child")).toHaveJSProperty("tagName", "svg");
+  await offer.click();
+  await expect(page.getByRole("status")).toHaveText("1 line to finish");
+  await page.getByLabel("Only one channel").click();
+  await expect.poll(() => patchOf(studio, "patch")?.flows?.[0]?.through?.at(-1)).toEqual({
+    node: "from_cc",
+    cc: 1,
+    channel: 1,
+  });
+});
+
 /** Each node with its panel: what it shows must not fail. */
 test("every node opens", async ({ page }) => {
   const failed: string[] = [];
@@ -211,6 +229,11 @@ test("every node opens", async ({ page }) => {
       { through: [{ node: "chord", intervals: [0, 5] }, { node: "delay", time: "1/4t" }], to: "out" },
       { through: [{ node: "arpeggiator", step: "8Hz", hits: 3, steps: 8 }], to: "out" },
       { through: [{ node: "lfo", period: "1s", shape: "saw" }, { node: "to_aftertouch", channel }], to: "out" },
+      { through: [{ node: "from_velocity" }, { node: "to_on_off", threshold: 0.9 }, { node: "to_cc", cc: 1, channel }], to: "out" },
+      { through: [{ node: "from_note" }, { node: "steps", count: 5 }, { node: "to_cc", cc: 1, channel }], to: "out" },
+      { through: [{ node: "from_cc", cc: 1, channel }, { node: "smooth", time: "50ms" }, { node: "to_cc", cc: 2, channel }], to: "out" },
+      { through: [{ node: "from_pitchbend" }, { node: "to_selector", positions: 5 }, { node: "to_program", channel }], to: "out" },
+      { through: [{ node: "from_aftertouch" }, { node: "to_cc", cc: 1, channel }], to: "out" },
     ],
     u: [
       { through: [{ node: "curve", in: [0, 1], out: [1, 0], as: "bipolar" }, { node: "to_pitchbend", channel }], to: "out" },
@@ -218,7 +241,10 @@ test("every node opens", async ({ page }) => {
       { through: [{ node: "unheard" }], to: "out" },
     ],
     b: [{ through: [{ node: "abs" }, { node: "avg", with: ["u", 0.5] }, { node: "to_cc", cc: 1, channel }], to: "out" }],
-    o: [{ through: [{ node: "invert" }, { node: "to_note", note: 60, channel }], to: "out" }],
+    o: [
+      { through: [{ node: "invert" }, { node: "to_note", note: 60, channel }], to: "out" },
+      { through: [{ node: "to_selector", positions: 3, mode: "next" }, { node: "to_program", channel }], to: "out" },
+    ],
     s: [{ through: [{ node: "map", in: [0, 1, 2], out: [2, 1, 0] }, { node: "to_program", channel, bank: 300 }], to: "out" }],
   };
   const all = Object.entries(flows).flatMap(([from, some]) => (some ?? []).map((flow) => ({ from, ...flow })));
@@ -232,6 +258,6 @@ test("every node opens", async ({ page }) => {
       count++;
     }
   }
-  expect(count).toBe(22);
+  expect(count).toBe(38);
   expect(failed).toEqual([]);
 });
