@@ -17,12 +17,12 @@ ROOT = Path(__file__).resolve().parent.parent
 MISTAKES = {
     # Electrical rules
     "a wire is missing": (
-        "midi-din-in", "hardware/midi-din-in.kicad_sch",
+        "midi-din-in", "hardware/midi-din-in/midi-din-in.kicad_sch",
         "(wire (pts (xy 134.62 96.52) (xy 153.67 96.52))", "(wire (pts (xy 140 96.52) (xy 153.67 96.52))",
         "midi-din-in: Pin not connected: Symbol U3 Pin 1",
     ),
     "a supply symbol is missing": (
-        "midi-din-out", "hardware/midi-din-out.kicad_sch",
+        "midi-din-out", "hardware/midi-din-out/midi-din-out.kicad_sch",
         '(symbol (lib_id "power:PWR_FLAG") (at 63.5 152.4 90)', '(symbol (lib_id "power:PWR_FLAG") (at 20 20 90)',
         "not driven by any Output Power pins",
     ),
@@ -33,33 +33,33 @@ MISTAKES = {
     ),
     # Parts
     "a surface-mount footprint": (
-        "midi-din-out", "hardware/midi-din-out.kicad_sch",
+        "midi-din-out", "hardware/midi-din-out/midi-din-out.kicad_sch",
         "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", "Resistor_SMD:R_0805_2012Metric",
         "R_0805_2012Metric is not through-hole",
     ),
     "a footprint with other pins": (
-        "midi-din-in", "hardware/midi-din-in.kicad_sch",
+        "midi-din-in", "hardware/midi-din-in/midi-din-in.kicad_sch",
         "DIP-6_W7.62mm", "DIP-8_W7.62mm",
         "U3: Package_DIP:DIP-8_W7.62mm has not the pins of its symbol",
     ),
     "a footprint that does not exist": (
-        "midi-din-in", "hardware/midi-din-in.kicad_sch",
+        "midi-din-in", "hardware/midi-din-in/midi-din-in.kicad_sch",
         "DIP-6_W7.62mm", "DIP-6_W7.63mm",
         "DIP-6_W7.63mm is not in the KiCad library",
     ),
     "two pins of a symbol exchanged": (
-        "mcp3008-potentiometers", "hardware/mcp3008-potentiometers.kicad_sch",
+        "mcp3008-potentiometers", "hardware/mcp3008-potentiometers/mcp3008-potentiometers.kicad_sch",
         '(name "CH3"', '(name "CH4"',
         "Analog_ADC:MCP3008 has not the pins of the KiCad library",
     ),
     "a chip without its package": (
-        "midi-din-in", "hardware/midi-din-in.kicad_sch",
+        "midi-din-in", "hardware/midi-din-in/midi-din-in.kicad_sch",
         "H11L1M (DIP-6)", "H11L1M",
         "does not give a DIP package",
     ),
     # Drawings
     "a PDF of another drawing": (
-        "midi-din-out", "hardware/midi-din-out.kicad_sch",
+        "midi-din-out", "hardware/midi-din-out/midi-din-out.kicad_sch",
         "MIDI output on GPIO14 (pin 8)", "MIDI output on GPIO14, pin 8",
         "midi-din-out: the PDF is not up to date",
     ),
@@ -139,14 +139,20 @@ MISTAKES = {
         "`H11L1M`, DIP-6", "`H11L1SM`, DIP-6",
         "H11L1M (DIP-6) is not in the table of the chips",
     ),
+    # Files
+    "a circuit that the list does not link": (
+        "midi-din-in", "hardware/README.md",
+        "(midi-din-in/midi-din-in.pdf)", "(midi-din-in.pdf)",
+        "(midi-din-in/midi-din-in.pdf) is missing",
+    ),
     # Rules
     "5 V instead of 3.3 V": (
-        "midi-din-out", "hardware/midi-din-out.kicad_sch",
+        "midi-din-out", "hardware/midi-din-out/midi-din-out.kicad_sch",
         "(wire (pts (xy 68.58 73.66) (xy 68.58 58.42))", "(wire (pts (xy 58.42 73.66) (xy 68.58 58.42))",
         "midi-din-out: 5 V of the Pi is used",
     ),
     "no capacitor for a chip": (
-        "midi-din-in", "hardware/midi-din-in.kicad_sch",
+        "midi-din-in", "hardware/midi-din-in/midi-din-in.kicad_sch",
         '"100 nF"', '"10 nF"',
         "a chip has no 100 nF capacitor",
     ),

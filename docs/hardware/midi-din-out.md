@@ -12,9 +12,9 @@ A round 5-pin MIDI OUT socket wired to the Pi. It sends to a synthesizer, a drum
 These are the values of the MIDI specification for 3.3 V. Most drawings on the web are for 5 V, with two resistors of 220 Ω: they do not suit the Pi.
 
 ## Wiring
-Read [Before wiring](README.md#before-wiring) first. Schematic: [PDF](../../hardware/midi-din-out.pdf). On a [breadboard](README.md#breadboard-layouts):
+Read [Before wiring](README.md#before-wiring) first. Schematic: [PDF](../../hardware/midi-din-out/midi-din-out.pdf). On a [breadboard](README.md#breadboard-layouts):
 
-![MIDI DIN output on a breadboard](../../hardware/midi-din-out-breadboard.svg)
+![MIDI DIN output on a breadboard](../../hardware/midi-din-out/midi-din-out-breadboard.svg)
 
 | DIN socket | Through | Pi 3, 3+, 4 and 5 |
 |---|---|---|

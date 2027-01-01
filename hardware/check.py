@@ -23,7 +23,7 @@ from functools import cache
 from pathlib import Path
 
 import breadboard
-from breadboard import BANDS, SUPPLY, bands, merged
+from breadboard import BANDS, SUPPLY, bands, file_of, merged
 
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER = ROOT / "hardware"
@@ -123,7 +123,7 @@ def library_pins(name):
 
 class Schematic:
     def __init__(self, name):
-        self.name, self.file = name, FOLDER / f"{name}.kicad_sch"
+        self.name, self.file = name, file_of(name, ".kicad_sch")
         self.tree = tree(self.file.read_text(encoding="utf-8"))
         self.netlist = breadboard.netlist(name)
         self.parts = {
@@ -259,7 +259,7 @@ def parts(schematic, problems):
 def export(name, out):
     with tempfile.TemporaryDirectory() as folder:
         source = Path(folder) / f"{name}.kicad_sch"
-        source.write_bytes((FOLDER / source.name).read_bytes())
+        source.write_bytes(file_of(name, ".kicad_sch").read_bytes())
         subprocess.run(["kicad-cli", "sch", "export", "pdf", "-o", out, source], check=True, stdout=subprocess.DEVNULL)
 
 
@@ -270,7 +270,7 @@ def undated(pdf):
 def drawings(schematic, write, problems):
     """The PDF, and the breadboard layout."""
     name = schematic.name
-    kept = FOLDER / f"{name}.pdf"
+    kept = file_of(name, ".pdf")
     with tempfile.TemporaryDirectory() as folder:
         fresh = Path(folder) / kept.name
         export(name, fresh)
@@ -301,21 +301,28 @@ def drawings(schematic, write, problems):
             problems.add(name, f"{ref} is not a {core(value)} on the breadboard")
 
 
+def circuits():
+    """The names of the schematics, which are those of their folders."""
+    return {folder.name for folder in FOLDER.iterdir() if file_of(folder.name, ".kicad_sch").exists()}
+
+
 def files(problems):
-    """Every schematic has its other files, and its line in the README."""
+    """Every schematic has its folder, its other files, and its line in the README."""
     readme = (FOLDER / "README.md").read_text(encoding="utf-8")
-    names = {file.stem for file in FOLDER.glob("*.kicad_sch")}
+    names = circuits()
     for name in sorted(names):
-        for text in (f"`{name}.kicad_sch`", f"({name}.pdf)", f"({name}-breadboard.svg)"):
+        for text in (f"[{name}]({name})", f"({name}/{name}.pdf)", f"({name}/{name}-breadboard.svg)"):
             if text not in readme:
                 problems.add("hardware/README.md", f"{text} is missing")
-        if not (FOLDER / f"{name}.kicad_pro").exists():
+        if not file_of(name, ".kicad_pro").exists():
             problems.add(name, "no .kicad_pro file")
         if name not in GUIDED and name not in AFTER_V1:
             problems.add(name, "no guide: add it to GUIDED in check.py")
-    for file in [*FOLDER.glob("*.pdf"), *FOLDER.glob("*-breadboard.svg")]:
-        if file.stem.removesuffix("-breadboard") not in names:
-            problems.add(file.name, "no schematic of that name")
+    for end in (".kicad_sch", ".kicad_pro", ".pdf", ".svg"):
+        for file in FOLDER.rglob(f"*{end}"):
+            name = file.stem.removesuffix("-breadboard")
+            if name not in names or file.parent != FOLDER / name:
+                problems.add(file.relative_to(ROOT), "not in the folder of a schematic of that name")
 
 
 # 4. Guides
@@ -669,7 +676,7 @@ def main():
     for layout in breadboard.LAYOUTS:
         board = layout()
         LAYOUT[board.name] = board
-    every = sorted(file.stem for file in FOLDER.glob("*.kicad_sch"))
+    every = sorted(circuits())
     if unknown := set(options.names) - set(every):
         sys.exit(f"no schematic named {', '.join(sorted(unknown))}")
 

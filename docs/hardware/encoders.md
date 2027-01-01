@@ -8,7 +8,7 @@ There are two ways to wire them:
 
 | | Directly on the Pi | On an MCP23017 |
 |---|---|---|
-| Schematic | [PDF](../../hardware/gpio-encoders.pdf) | [PDF](../../hardware/mcp23017-encoders.pdf) |
+| Schematic | [PDF](../../hardware/gpio-encoders/gpio-encoders.pdf) | [PDF](../../hardware/mcp23017-encoders/mcp23017-encoders.pdf) |
 | Extra parts | none | the [MCP23017](mcp23017.md) and its capacitor |
 | Encoders with a button | up to 5 | up to 4 per chip |
 | When turned quickly | every change is seen | may miss some: better for settings that move slowly |
@@ -44,7 +44,7 @@ Ground is on pins 6, 9, 14, 20, 25, 30, 34 and 39. Any other [free pin](gpio-swi
 
 On a [breadboard](README.md#breadboard-layouts):
 
-![Encoders of the Pi on a breadboard](../../hardware/gpio-encoders-breadboard.svg)
+![Encoders of the Pi on a breadboard](../../hardware/gpio-encoders/gpio-encoders-breadboard.svg)
 
 ```toml
 [inputs.encoder]
@@ -72,7 +72,7 @@ Keep A and B of an encoder on the same side, GPA or GPB: they are then read toge
 
 On a [breadboard](README.md#breadboard-layouts), **with the notch of the chip on the right**:
 
-![MCP23017 and encoders on a breadboard](../../hardware/mcp23017-encoders-breadboard.svg)
+![MCP23017 and encoders on a breadboard](../../hardware/mcp23017-encoders/mcp23017-encoders-breadboard.svg)
 
 ```toml
 [inputs.encoder]

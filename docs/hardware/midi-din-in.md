@@ -17,9 +17,9 @@ The optocoupler passes the signal as light: no current flows between the device 
 These values were calculated, not measured. **Check the pins and the limits of the H11L1 against its datasheet before wiring.**
 
 ## Wiring
-Read [Before wiring](README.md#before-wiring) first. Schematic: [PDF](../../hardware/midi-din-in.pdf). On a [breadboard](README.md#breadboard-layouts):
+Read [Before wiring](README.md#before-wiring) first. Schematic: [PDF](../../hardware/midi-din-in/midi-din-in.pdf). On a [breadboard](README.md#breadboard-layouts):
 
-![MIDI DIN input on a breadboard](../../hardware/midi-din-in-breadboard.svg)
+![MIDI DIN input on a breadboard](../../hardware/midi-din-in/midi-din-in-breadboard.svg)
 
 From the socket to the optocoupler:
 
