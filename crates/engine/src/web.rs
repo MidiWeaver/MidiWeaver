@@ -26,7 +26,7 @@ use tungstenite::protocol::{Role, WebSocketConfig};
 use tungstenite::{Error, Message, WebSocket};
 
 use self::access::Access;
-use self::http::{Failure, Request, respond};
+use self::http::{Failure, Request, Steady, respond};
 use self::trial::Tries;
 use self::watch::{Page, Watch};
 use crate::control::{self, Engine};
@@ -185,10 +185,11 @@ struct Server {
 }
 
 impl Server {
-    fn serve(&self, mut stream: TcpStream) -> io::Result<()> {
+    fn serve(&self, stream: TcpStream) -> io::Result<()> {
         stream.set_read_timeout(Some(PATIENCE))?;
         stream.set_write_timeout(Some(PATIENCE))?;
         stream.set_nodelay(true)?;
+        let mut stream = Steady(stream);
         let request = match Request::read(&mut stream, |request| {
             let has_draft = matches!(&*request.path, "/api/check" | "/api/apply");
             if has_draft && self.is_known(request) {
@@ -239,7 +240,7 @@ impl Server {
         Ok(())
     }
 
-    fn send_file(&self, path: &str, stream: &mut TcpStream) -> io::Result<()> {
+    fn send_file(&self, path: &str, stream: &mut Steady) -> io::Result<()> {
         let path = if path == "/" { INDEX } else { path };
         let Some((kind, content)) = self.page.get(path) else {
             return respond(stream, 404, "", b"");
@@ -262,7 +263,7 @@ impl Server {
     }
 
     /// A browser gives the code, and receives the key.
-    fn open(&self, request: &Request, stream: &mut TcpStream) -> io::Result<()> {
+    fn open(&self, request: &Request, stream: &mut Steady) -> io::Result<()> {
         if !request.is_from_here() {
             return respond(stream, 403, "", b"");
         }
@@ -293,7 +294,7 @@ impl Server {
     fn answer(
         &self,
         request: &Request,
-        stream: &mut TcpStream,
+        stream: &mut Steady,
         answer: impl FnOnce(&[u8]) -> Result<String, String>,
     ) -> io::Result<()> {
         if !request.is_from_here() {
@@ -311,7 +312,7 @@ impl Server {
     }
 
     /// Keeps a page up to date until it is closed.
-    fn follow(&self, request: &Request, mut stream: TcpStream) -> io::Result<()> {
+    fn follow(&self, request: &Request, mut stream: Steady) -> io::Result<()> {
         if !request.is_from_here() {
             return respond(&mut stream, 403, "", b"");
         }
@@ -332,7 +333,7 @@ impl Server {
         );
         respond(&mut stream, 101, &headers, b"")?;
         // This is also how often the page receives something new.
-        stream.set_read_timeout(Some(watch::TICK))?;
+        stream.0.set_read_timeout(Some(watch::TICK))?;
         let limits = WebSocketConfig::default()
             .read_buffer_size(4096)
             .write_buffer_size(0)
@@ -352,7 +353,7 @@ impl Server {
         &self,
         request: &Request,
         page: &mut Page,
-        socket: &mut WebSocket<TcpStream>,
+        socket: &mut WebSocket<Steady>,
     ) -> Result<(), Error> {
         let mut heard = Instant::now();
         let mut pinged = Instant::now();
@@ -363,7 +364,7 @@ impl Server {
             let next = tries.rest(watch::TICK);
             if next != rest {
                 rest = next;
-                socket.get_ref().set_read_timeout(Some(rest))?;
+                socket.get_ref().0.set_read_timeout(Some(rest))?;
             }
             if self.watch.is_on_stage() {
                 tries = Tries::new();

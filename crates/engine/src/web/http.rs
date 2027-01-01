@@ -1,6 +1,7 @@
 //! Just enough HTTP for the browsers: one request for each connection.
 
-use std::io::{self, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 /// The longest request without its body, in bytes.
@@ -129,6 +130,36 @@ impl Request {
         });
         let host = self.header("host").filter(|host| !host.is_empty());
         host.is_some_and(|host| from.is_some_and(|from| from.eq_ignore_ascii_case(host)))
+    }
+}
+
+/// A connection that goes on when the system interrupts it, for example because
+/// it froze this program for a while. With a time limit, it does not do so by
+/// itself.
+pub struct Steady(pub TcpStream);
+
+fn again<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    loop {
+        match attempt() {
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            result => return result,
+        }
+    }
+}
+
+impl Read for Steady {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        again(|| self.0.read(buffer))
+    }
+}
+
+impl Write for Steady {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        again(|| self.0.write(bytes))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
     }
 }
 
