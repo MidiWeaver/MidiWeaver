@@ -30,6 +30,8 @@ These are designs for [after v1](../docs/design.md#cv-and-gate), which MidiWeave
 | Gate input (GPIO) | [gate-input](gate-input) | [PDF](gate-input/gate-input.pdf) | [SVG](gate-input/gate-input-breadboard.svg) |
 
 ## Change a schematic
+The steps to add a circuit, and the conventions, are in [midiweaver-circuit](../.claude/skills/midiweaver-circuit/SKILL.md), a skill for Claude Code that can also be read as a guide.
+
 The breadboard layouts are drawn by [breadboard.py](breadboard.py): change the layout there. Then draw the PDFs and the layouts again, and check everything:
 
 ```sh
