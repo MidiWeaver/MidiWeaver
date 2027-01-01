@@ -76,6 +76,9 @@ jobs:
         working-directory: web
       - run: npm audit
         working-directory: web
+      # Each package comes from the registry as it was published there.
+      - run: npm audit signatures
+        working-directory: web
       - run: npm run check
         working-directory: web
       - run: npm test 2>&1 | tee tests.txt
