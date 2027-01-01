@@ -2,7 +2,7 @@
 
 MidiWeaver is at an early stage, and there are several ways to help:
 
-- **Say what does not work**, or what is hard to understand: [open an issue](https://github.com/MidiWeaver/MidiWeaver/issues). Say which Raspberry Pi and which devices you have.
+- **Say what does not work**, or what is hard to understand: [open an issue](https://github.com/MidiWeaver/MidiWeaver/issues/new/choose). A security problem is [told in private](SECURITY.md).
 - **[Translate the web page](#translate-the-web-page)**: you do not need to know how to program, nor to install anything.
 - **[Change the code](#change-the-code)** or the documentation. Please open an issue before a large change.
 
