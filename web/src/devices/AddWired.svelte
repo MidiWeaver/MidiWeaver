@@ -180,7 +180,9 @@
 {#if onPi && pins.length < need}
   <div class="find" role="status">
     <b>{need === 2 ? w.turn : w.press}</b>
-    {#if finding}
+    {#if !desk.link.engine?.runs}
+      <p>{w.engineFinds}</p>
+    {:else if finding}
       <p>{w.finding}</p>
       <button class="plain" onclick={() => (finding = false)}>{w.cancel}</button>
     {:else}
