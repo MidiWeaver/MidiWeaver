@@ -101,6 +101,8 @@ browser ──WebSocket──> midiweaver web ──Unix socket──> midiweave
 
 **MIDI learn.** `midiweaver web` listens to USB devices by itself. The engine does it for what is wired to the Pi and for the DIN sockets, which only one process can use.
 
+**The rules are in Rust, once.** Which port a device is, which message can become a control, and what an endless encoder sends: the engine, `midiweaver monitor` and the page must agree. The page sends the devices of its draft to `midiweaver web`, which says which ports they are. The engine does not know the drafts.
+
 **Access.** On the local network, with a code asked once per browser, shown by a command on the Pi. Requests from other sites are refused. There is no HTTPS: someone on the same Wi-Fi could read the code, so a public Wi-Fi is not safe.
 
 **Languages.** One JSON file each, in `web/src/languages`: adding a file adds the language. The browser only loads the one that it shows, completed with English when the page is built, and writes the numbers, the lists and the plurals itself. The errors of the engine stay in English.

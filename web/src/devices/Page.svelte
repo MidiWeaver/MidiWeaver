@@ -4,7 +4,6 @@
   import Icon from "../Icon.svelte";
   import type { Desk } from "../lib/desk.svelte";
   import { isDevice, isWired } from "../lib/doc";
-  import { shortName } from "../lib/ports";
   import { preferences } from "../lib/prefs.svelte";
   import AddUsb from "./AddUsb.svelte";
   import AddWired from "./AddWired.svelte";
@@ -54,7 +53,7 @@
         <section class="fresh" aria-label={w.devices.fresh}>
           <b>{desk.fresh.length > 1 ? w.devices.fresh : w.devices.freshOne}</b>
           {#each desk.fresh as port, place (place)}
-            {const name = $derived(shortName(desk.link.ports?.midi ?? [], port))}
+            {const name = $derived(port.device)}
             <span class="one">
               <Icon name="usb" />
               <span>{name}</span>

@@ -5,6 +5,7 @@
 mod access;
 mod draft;
 mod ears;
+mod found;
 mod http;
 mod load;
 mod trial;
@@ -403,12 +404,16 @@ impl Server {
         }
     }
 
-    /// What a page asks: to hear what comes from the devices, to go on stage or
-    /// leave it, to try a patch, or something of the engine.
+    /// What a page asks: to hear what comes from the devices, to find those of its
+    /// draft, to go on stage or leave it, to try a patch, or something of the engine.
     fn call(&self, text: &str, page: &mut Page, tries: &mut Tries) -> Result<(), String> {
         let request: Value = serde_json::from_str(text).map_err(|_| "this is not JSON")?;
         if request["call"] == "listen" {
             page.listen(request["controls"] == true, request["pins"] == true);
+            return Ok(());
+        }
+        if request["call"] == "devices" {
+            page.look_for(&request);
             return Ok(());
         }
         if request["call"] == "stage" {

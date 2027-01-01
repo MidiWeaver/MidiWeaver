@@ -7,7 +7,6 @@ const choose = (page: Page, name: string) => row(page, name).getByRole("button")
 const panel = (page: Page) => page.getByRole("complementary");
 const inputs = (page: Page) => page.getByRole("region", { name: "Inputs" });
 const inputsOf = (studio: Studio) => studio.drafts.at(-1)?.files["hardware.toml"]?.inputs;
-const cc = (cc: number, value: number) => ({ type: "cc", channel: 1, cc, value });
 
 test("the page shows what is plugged in", async ({ page }) => {
   const studio = new Studio(page);
@@ -18,8 +17,13 @@ test("the page shows what is plugged in", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^synth/ })).toHaveText(/^\s*synth\s*DIN\s*$/);
   await expect(page.getByRole("region", { name: "Plugged in" })).toContainText("Launchpad Mini");
 
-  const midi = PORTS.midi.filter(({ name }) => !/KeyStep|Launchpad/.test(name));
-  studio.tell({ ports: { ...PORTS, midi } });
+  // The server is told what to look for.
+  await expect.poll(() => studio.last("devices")?.inputs).toEqual({
+    controller: { type: "midi", device: "nanoKONTROL" },
+    keyboard: { type: "midi", device: "KeyStep" },
+  });
+  const away = { ...PORTS.inputs, keyboard: { state: "away", ports: [] } };
+  studio.tell({ ports: { ...PORTS, inputs: away, fresh: [] } });
   await expect(keyboard).toHaveText(/unplugged/);
   await expect(page.getByRole("link", { name: "Devices , 1 unplugged" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Plugged in" })).toHaveCount(0);
@@ -58,12 +62,12 @@ test("a knob is learned when it moves", async ({ page }) => {
   await expect.poll(() => studio.asked).toContainEqual({ call: "listen", controls: true, pins: false });
 
   // That of another device changes nothing, and a known one is recognised.
-  studio.hear("KeyStep", cc(20, 5));
-  studio.hear("nanoKONTROL", cc(16, 5));
+  studio.hear("KeyStep", 20, 5);
+  studio.hear("nanoKONTROL", 16, 5);
   await expect(page.getByText("This is filter_knob, which already has a name.")).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
   await inputs(page).getByRole("button", { name: "Add a knob or a button" }).first().click();
-  studio.hear("nanoKONTROL", cc(20, 64));
+  studio.hear("nanoKONTROL", 20, 64);
   await expect(panel(page).getByRole("heading", { name: "knob" })).toBeVisible();
   await expect.poll(() => inputsOf(studio)?.knob).toEqual({
     type: "cc",
@@ -73,18 +77,18 @@ test("a knob is learned when it moves", async ({ page }) => {
     exclusive: true,
   });
 
-  studio.hear("nanoKONTROL", cc(20, 127));
+  studio.hear("nanoKONTROL", 20, 127);
   await expect(panel(page)).toContainText("CC 20 = 127");
   await expect(panel(page).getByRole("button", { name: /^Knob or pedal/ })).toContainText("100%");
   await expect(panel(page).getByRole("button", { name: /^Switch on/ })).toContainText("on");
 
   // It is in fact an encoder.
   await page.getByRole("checkbox", { name: /^Endless encoder/ }).check();
-  studio.hear("nanoKONTROL", cc(20, 1));
+  studio.hear("nanoKONTROL", 20, 1, [65, 127]);
   await expect(page.getByText("To the right, it sends 1.")).toBeVisible();
-  studio.hear("nanoKONTROL", cc(20, 127));
+  studio.hear("nanoKONTROL", 20, 127);
   await expect(page.getByText("1 to the right, 127 to the left")).toBeVisible();
-  studio.hear("nanoKONTROL", cc(20, 3));
+  studio.hear("nanoKONTROL", 20, 3);
   await expect(page.getByText("Counted: 0 to the left, 3 to the right")).toBeVisible();
   await expect.poll(() => inputsOf(studio)?.knob).toMatchObject({ right: 1, left: 127 });
 });
@@ -132,7 +136,7 @@ test("a pedal becomes a switch at a threshold", async ({ page }) => {
   await page.getByRole("button", { name: /^Zones/ }).click();
   await panel(page).getByRole("spinbutton", { name: "from 50%" }).fill("40");
   await panel(page).getByRole("spinbutton", { name: "from 50%" }).press("Enter");
-  studio.hear("KeyStep", cc(11, 60));
+  studio.hear("KeyStep", 11, 60);
   await expect(panel(page)).toContainText(/Once transformed\s*on/);
   await page.getByRole("checkbox", { name: /^Every other press/ }).check();
   const pedal = { through: [{ node: "zones", at: [0.4], out: [false, true] }], toggle: true };
@@ -154,6 +158,9 @@ test("a device is added, then deleted", async ({ page }) => {
   const device = { type: "midi", device: "Launchpad Mini", icon: "controller" };
   await expect.poll(() => inputsOf(studio)?.launchpad).toEqual(device);
   await expect(page.getByRole("button", { name: /^launchpad/ })).toHaveCount(2);
+  await expect
+    .poll(() => studio.last("devices"))
+    .toMatchObject({ inputs: { launchpad: { type: "midi", device: "Launchpad Mini" } } });
   expect(studio.drafts.at(-1)?.files["hardware.toml"]?.outputs?.launchpad).toEqual(device);
 
   await page.getByRole("button", { name: /^drums/ }).click();

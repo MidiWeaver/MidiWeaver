@@ -9,9 +9,10 @@ use std::time::Duration;
 
 use midiweaver_core::config::{self, Input, Pins};
 use midiweaver_io::gpio::{self, Contacts};
-use midiweaver_io::midi::{Alsa, Backend, Port};
+use midiweaver_io::midi::{Alsa, Backend};
 use serde_json::{Value, json};
 
+use super::found::{Plug, Plugged};
 use crate::listen::{Heard, Listener, described};
 
 /// The GPIOs where a contact is looked for. A sound card or a bus may use the
@@ -49,29 +50,21 @@ impl<B: Backend> Ears<B> {
         }
     }
 
-    /// The MIDI ports, each given once, and the serial ports. `problem` says why
-    /// there is no MIDI.
-    pub fn ports(&mut self) -> Value {
-        let (ports, problem) = match self.backend.get_or_insert_with(self.open) {
+    /// The MIDI ports, each given once, and the serial ports.
+    pub fn ports(&mut self) -> Plugged {
+        let (midi, problem) = match self.backend.get_or_insert_with(self.open) {
             Ok(backend) => (ports(backend), None),
             Err(error) => (Vec::new(), Some(error.clone())),
         };
-        let ports = ports.iter().map(|(port, sends, receives)| {
-            let usb = port
-                .usb
-                .as_ref()
-                .map(|usb| json!({ "id": usb.id, "serial": usb.serial, "path": usb.path }));
-            json!({ "name": port.name, "usb": usb, "sends": sends, "receives": receives })
-        });
         // Those that have just been plugged in are heard too.
         if let Some(listening) = &mut self.listening {
             listening.listener.scan();
         }
-        json!({
-            "midi": ports.collect::<Vec<_>>(),
-            "serial": serial_ports(Path::new("/dev")),
-            "problem": problem,
-        })
+        Plugged {
+            midi,
+            serial: serial_ports(Path::new("/dev")),
+            problem,
+        }
     }
 
     /// Listens to every device, or to none any more.
@@ -121,17 +114,21 @@ impl<B: Backend> Ears<B> {
     }
 }
 
-/// With whether each one sends and receives.
-fn ports(backend: &mut impl Backend) -> Vec<(Port, bool, bool)> {
-    let inputs = backend.inputs();
-    let mut ports: Vec<_> = inputs.into_iter().map(|port| (port, true, false)).collect();
+fn ports(backend: &mut impl Backend) -> Vec<Plug> {
+    let plug = |port, sends| Plug {
+        port,
+        sends,
+        receives: !sends,
+    };
+    let inputs = backend.inputs().into_iter();
+    let mut plugs: Vec<Plug> = inputs.map(|port| plug(port, true)).collect();
     for output in backend.outputs() {
-        match ports.iter_mut().find(|(port, ..)| port.id == output.id) {
-            Some((_, _, receives)) => *receives = true,
-            None => ports.push((output, false, true)),
+        match plugs.iter_mut().find(|plug| plug.port.id == output.id) {
+            Some(plug) => plug.receives = true,
+            None => plugs.push(plug(output, false)),
         }
     }
-    ports
+    plugs
 }
 
 /// Those where a DIN socket can be wired.
@@ -238,7 +235,7 @@ mod tests {
     #[test]
     fn devices_are_shown_and_heard() {
         let mut ears = Ears::new(open);
-        assert_eq!(ears.ports()["problem"], "no sequencer");
+        assert_eq!(ears.ports().problem.as_deref(), Some("no sequencer"));
         ears.listen(true);
         assert_eq!(ears.heard(), [Value::Null; 0]);
 
@@ -250,14 +247,18 @@ mod tests {
         fake.plug_input("2", "Pads");
         fake.plug_output("3", "Synth");
         let ports = ears.ports();
-        assert_eq!(ports["problem"], Value::Null);
-        let port = |name: &str, sends: bool, receives: bool| json!({ "name": name, "usb": null, "sends": sends, "receives": receives });
+        assert_eq!(ports.problem, None);
+        let ports: Vec<_> = ports
+            .midi
+            .iter()
+            .map(|plug| (plug.port.name.as_str(), plug.sends, plug.receives))
+            .collect();
         let expected = [
-            port("MPK mini", true, true),
-            port("Pads", true, false),
-            port("Synth", false, true),
+            ("MPK mini", true, true),
+            ("Pads", true, false),
+            ("Synth", false, true),
         ];
-        assert_eq!(ports["midi"], json!(expected));
+        assert_eq!(ports, expected);
         // Looking is not listening.
         assert!(!fake.is_open("1"));
 

@@ -1,10 +1,10 @@
 <script lang="ts">
   import Icon from "../Icon.svelte";
-  import type { Output } from "../lib/config";
+  import type { Output, State } from "../lib/config";
   import type { Desk } from "../lib/desk.svelte";
   import { type Side, controlsOf } from "../lib/doc";
   import { isIcon } from "../lib/icons";
-  import { type State, designate, matching, portsFor } from "../lib/ports";
+  import { designate } from "../lib/ports";
   import { preferences } from "../lib/prefs.svelte";
   import ControlRow from "./ControlRow.svelte";
   import Learn from "./Learn.svelte";
@@ -22,9 +22,7 @@
   const isDin = $derived(device.type === "midi_din");
   const isBad = $derived(now === "away" || now === "several");
   const controls = $derived(side === "inputs" ? controlsOf(desk.hardware, name) : []);
-  const found = $derived(
-    desk.link.ports ? matching(portsFor(desk.link.ports, side === "outputs"), device) : [],
-  );
+  const found = $derived(desk.link.ports?.[side][name]?.ports ?? []);
   let learning = $state(false);
 
   const help = $derived.by(() => {

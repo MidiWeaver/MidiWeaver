@@ -81,7 +81,8 @@ test("the page follows the scene, and can change it", async ({ page }) => {
   await scene("chorus").click();
   await button(page, "Switch to chorus").click();
   await button(page, "Panic").click();
-  await expect.poll(() => studio.asked).toEqual([{ call: "scene", name: "chorus" }, { call: "panic" }]);
+  const asked = () => studio.asked.filter(({ call }) => call !== "devices");
+  await expect.poll(asked).toEqual([{ call: "scene", name: "chorus" }, { call: "panic" }]);
   studio.tell({ failed: "MidiWeaver is stopping" });
   await expect(page.getByRole("alert")).toContainText("MidiWeaver is stopping");
 });

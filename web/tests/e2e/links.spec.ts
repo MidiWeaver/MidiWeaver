@@ -126,7 +126,7 @@ test("buttons choose together", async ({ page }) => {
   await expect.poll(() => setupOf(studio)?.selectors?.chord_choice_2).toEqual({ hold: 0 });
   // The group is open. Its buttons are found by pressing them.
   await button(page, "Find it by pressing it").click();
-  studio.hear("nanoKONTROL", { type: "cc", channel: 1, cc: 35, value: 127 });
+  studio.hear("nanoKONTROL", 35, 127);
   await expect(page.getByLabel("Position of button_1")).toHaveValue("1");
   await page.getByLabel("Position of button_1").selectOption({ label: "seventh (2)" });
   await expect

@@ -1,17 +1,7 @@
 import { expect, test } from "vitest";
-import type { Config, Hardware, Port, Ports } from "../../src/lib/config";
+import type { Config, Hardware, Port } from "../../src/lib/config";
 import type { Doc } from "../../src/lib/doc";
-import {
-  designate,
-  fresh,
-  isFrom,
-  isOf,
-  matching,
-  nameFor,
-  shortName,
-  stateOf,
-  wayOf,
-} from "../../src/lib/ports";
+import { designate, isFrom, isOf, nameFor, wayOf } from "../../src/lib/ports";
 import {
   HEADER,
   chipPin,
@@ -26,40 +16,17 @@ import {
 import demo from "../demo.json";
 
 const hardware = (demo as unknown as Config).files["hardware.toml"];
-const port = (name: string, path: string, id = "1111:0001"): Port => ({
-  name,
-  usb: { id, serial: null, path },
-  sends: true,
-  receives: true,
-});
-const midi = [
-  port("nanoKONTROL:nanoKONTROL MIDI 1", "1-1.1"),
-  port("BeatStep:BeatStep MIDI 1", "1-1.3"),
-  port("Launchpad Mini:Launchpad Mini MIDI 1", "1-1.4"),
-  { ...port("Midi Through:Midi Through Port-0", ""), usb: null },
-];
-const ports: Ports = { midi, serial: ["ttyAMA0"], problem: null };
-
-test("the devices of the file are found among the ports", () => {
-  const device = (name: string) => ({ type: "midi", device: name });
-  expect(stateOf(ports, device("nanokontrol"), false)).toBe("here");
-  expect(stateOf(ports, device("KeyStep"), false)).toBe("away");
-  expect(stateOf({ ...ports, midi: [...midi, port("BeatStep:x", "1-1.2")] }, device("BeatStep"), true)).toBe("several");
-  expect(stateOf({ ...ports, midi: [], problem: "no ALSA" }, device("KeyStep"), false)).toBe(null);
-  expect(stateOf(ports, { type: "midi_din" }, true)).toBe(null);
-  expect(stateOf(ports, { type: "midi_din", port: "ttyAMA3" }, true)).toBe("away");
-  // The whole name wins over a part of it.
-  const two = [port("Pads", "1"), port("Pads 2", "2")];
-  expect(matching(two, device("pads"))).toEqual([two[0]]);
-  expect(fresh(ports, hardware).map(({ name }) => name)).toEqual([midi[2]?.name]);
-});
 
 test("a device is designated by its name, or more precisely", () => {
-  const [, , mini = midi[0] as Port] = midi;
-  expect([shortName(midi, mini), nameFor(mini)]).toEqual(["Launchpad Mini", "launchpad"]);
-  const twice = [mini, { ...mini, name: "Launchpad Mini:Launchpad Mini MIDI 2" }];
-  expect(shortName(twice, mini)).toBe(mini.name);
-  const device = { type: "midi", device: "Launchpad Mini", usb_id: "x" };
+  const mini: Port = {
+    name: "Launchpad Mini:Launchpad Mini MIDI 1",
+    device: "Launchpad Mini",
+    usb: { id: "1111:0001", serial: null, path: "1-1.4" },
+    sends: true,
+    receives: true,
+  };
+  expect(nameFor(mini)).toBe("launchpad");
+  const device = { type: "midi", device: mini.device, usb_id: "x" };
   designate(device, "socket", mini.usb);
   expect([wayOf(device), device]).toEqual([
     "socket",
@@ -76,11 +43,13 @@ test("what is heard is that of a control", () => {
   draft.inputs.level = draft.inputs.volume ?? { type: "" };
   delete draft.inputs.volume;
   const cc = { type: "cc", channel: 1, cc: 16, value: 3 };
-  const name = midi[0]?.name;
-  expect(isFrom({ ...cc, port: name }, "controller", doc, hardware, ports)).toBe(true);
-  expect(isFrom({ ...cc, port: name }, "keyboard", doc, hardware, ports)).toBe(false);
-  expect(isFrom({ type: "adc", input: "volume" }, "level", doc, hardware, ports)).toBe(true);
-  expect(isFrom({ type: "adc", input: "volume" }, "hold", doc, hardware, ports)).toBe(false);
+  const from = ["controller"];
+  expect(isFrom({ ...cc, from }, "controller", doc, hardware)).toBe(true);
+  expect(isFrom({ ...cc, from }, "keyboard", doc, hardware)).toBe(false);
+  // The port of no device.
+  expect(isFrom({ ...cc, port: "x", from: [] }, "controller", doc, hardware)).toBe(false);
+  expect(isFrom({ type: "adc", input: "volume" }, "level", doc, hardware)).toBe(true);
+  expect(isFrom({ type: "adc", input: "volume" }, "hold", doc, hardware)).toBe(false);
   const knob = draft.inputs.filter_knob ?? { type: "" };
   expect([isOf(cc, knob), isOf({ ...cc, cc: 17 }, knob)]).toEqual([true, false]);
 });

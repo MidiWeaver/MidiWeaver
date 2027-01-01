@@ -15,6 +15,7 @@ use tungstenite::Utf8Bytes;
 
 use super::draft::shown;
 use super::ears::{self, Ears};
+use super::found::{Devices, Plugged};
 use super::load::Load;
 use crate::control::Engine;
 
@@ -42,11 +43,9 @@ enum Topic {
     Live,
     /// `load`: how busy the processor and the outputs are.
     Load,
-    /// `ports`: what is plugged in.
-    Ports,
 }
 
-const TOPICS: usize = 6;
+const TOPICS: usize = 5;
 
 #[derive(Clone, Default)]
 struct Topical {
@@ -69,6 +68,8 @@ struct Shared {
     topics: [Topical; TOPICS],
     pages: usize,
     stage: Stage,
+    /// `None` until someone has looked.
+    plugged: Option<Arc<Plugged>>,
     /// How many of them listen.
     listening: Wanted,
     /// What was heard last. The first one has this number.
@@ -95,6 +96,12 @@ pub struct Page {
     wanted: Wanted,
     /// The number of the next thing to hear.
     next: u64,
+    /// Those of its draft. `None` until it has sent them.
+    devices: Option<Devices>,
+    /// What was last compared with them. `None` if they have changed.
+    plugged: Option<Arc<Plugged>>,
+    /// What it was last told of them.
+    found: String,
 }
 
 impl Watch {
@@ -130,6 +137,9 @@ impl Watch {
             seen: [0; TOPICS],
             wanted: Wanted::default(),
             next: 0,
+            devices: None,
+            plugged: None,
+            found: String::new(),
         }
     }
 
@@ -144,6 +154,7 @@ impl Watch {
         for topic in &mut shared.topics {
             topic.text = Utf8Bytes::default();
         }
+        shared.plugged = None;
     }
 
     fn tell(&self, topic: Topic, name: &str, content: &str) {
@@ -165,6 +176,13 @@ impl Watch {
         let Stage { switch, .. } = &shared.stage;
         let stage = json!({ "on": shared.stage.is_on(), "switch": switch });
         shared.tell(Topic::Stage, "stage", &stage.to_string());
+    }
+
+    fn plug(&self, plugged: Plugged) {
+        let mut shared = self.lock();
+        if shared.plugged.as_deref() != Some(&plugged) {
+            shared.plugged = Some(Arc::new(plugged));
+        }
     }
 
     fn hear(&self, heard: Vec<Value>) {
@@ -213,16 +231,64 @@ impl Page {
             })
         });
         let mut news: Vec<Utf8Bytes> = news.collect();
+        let plugged = shared.plugged.clone();
+        let mut heard = Vec::new();
         if self.wanted != Wanted::default() {
             let old = self.next.saturating_sub(shared.first);
             let old = usize::try_from(old).unwrap_or(usize::MAX);
-            let heard: Vec<_> = shared.heard.iter().skip(old).collect();
-            if !heard.is_empty() {
-                news.push(json!({ "heard": heard }).to_string().into());
-            }
+            heard.extend(shared.heard.iter().skip(old).cloned());
             self.next = shared.first + shared.heard.len() as u64;
         }
+        // The other pages do not wait for this one.
+        drop(shared);
+        news.extend(self.find(plugged.as_ref()));
+        if !heard.is_empty() {
+            self.name(&mut heard, plugged.as_deref());
+            news.push(json!({ "heard": heard }).to_string().into());
+        }
         news
+    }
+
+    /// The devices of its draft are now those of these tables `inputs` and
+    /// `outputs`.
+    pub fn look_for(&mut self, hardware: &Value) {
+        let devices = Some(Devices::read(hardware));
+        if self.devices != devices {
+            self.devices = devices;
+            self.plugged = None;
+        }
+    }
+
+    /// `ports`: what is plugged in, and which device of the draft it is.
+    fn find(&mut self, plugged: Option<&Arc<Plugged>>) -> Option<Utf8Bytes> {
+        let (devices, plugged) = (self.devices.as_ref()?, plugged?);
+        let is_same = |last: &Arc<Plugged>| Arc::ptr_eq(last, plugged);
+        if self.plugged.as_ref().is_some_and(is_same) {
+            return None;
+        }
+        self.plugged = Some(Arc::clone(plugged));
+        let text = json!({ "ports": devices.shown(plugged) }).to_string();
+        (text != self.found).then(|| {
+            self.found.clone_from(&text);
+            text.into()
+        })
+    }
+
+    /// Adds to what comes from a port the inputs of the draft that it is: `from`.
+    fn name(&self, heard: &mut [Value], plugged: Option<&Plugged>) {
+        let (Some(devices), Some(plugged)) = (&self.devices, plugged) else {
+            return;
+        };
+        let mut known = BTreeMap::new();
+        for one in heard {
+            let Some(port) = one["port"].as_str() else {
+                continue;
+            };
+            let from = known
+                .entry(port.to_owned())
+                .or_insert_with(|| json!(devices.of_port(plugged, port)));
+            one["from"] = from.clone();
+        }
     }
 
     /// Begins or stops to receive what comes from the devices.
@@ -303,8 +369,7 @@ impl<'a> Follower<'a> {
             let cpu = self.load.measure(engine);
             let load = json!({ "cpu": cpu, "outputs": self.outputs.shares });
             self.watch.tell(Topic::Load, "load", &load.to_string());
-            let ports = self.ears.ports();
-            self.watch.tell(Topic::Ports, "ports", &ports.to_string());
+            self.watch.plug(self.ears.ports());
         }
     }
 
@@ -458,10 +523,12 @@ fn marks(dir: &Path) -> Marks {
 #[cfg(test)]
 mod tests {
     use midiweaver_core::router::Router;
+    use midiweaver_io::midi::Port;
 
     use crate::control::tests::{folder, on_stage, run, run_config};
     use crate::engine::Event;
 
+    use super::super::found::Plug;
     use super::*;
 
     #[test]
@@ -605,6 +672,61 @@ mod tests {
         page.listen(false, false);
         drop(other);
         assert_eq!(watch.lock().listening, one(0, 0));
+    }
+
+    #[test]
+    fn each_page_finds_the_devices_of_its_draft() {
+        let port = |name: &str| Plug {
+            port: Port {
+                id: name.into(),
+                name: name.into(),
+                usb: None,
+            },
+            sends: true,
+            receives: false,
+        };
+        let plugged = |names: &[&str]| Plugged {
+            midi: names.iter().map(|name| port(name)).collect(),
+            ..Plugged::default()
+        };
+        let keys =
+            |device: &str| json!({ "inputs": { "keys": { "type": "midi", "device": device } } });
+        let news = |page: &mut Page| -> Vec<Value> {
+            let news = page.news();
+            let read = |text: &Utf8Bytes| serde_json::from_str(text).unwrap();
+            news.iter().map(read).collect()
+        };
+        let watch = Watch::default();
+        let [mut page, mut other] = [watch.page(), watch.page()];
+        page.look_for(&keys("MPK"));
+        other.look_for(&keys("Pads"));
+        // Nobody has looked yet.
+        assert!(page.news().is_empty());
+        watch.plug(plugged(&["MPK"]));
+        let state = |news: &[Value]| news[0]["ports"]["inputs"]["keys"]["state"].clone();
+        assert_eq!(state(&news(&mut page)), "here");
+        assert_eq!(state(&news(&mut other)), "away");
+        watch.plug(plugged(&["MPK"]));
+        page.look_for(&keys("MPK"));
+        assert!(page.news().is_empty());
+
+        page.listen(true, false);
+        other.listen(true, false);
+        watch.hear(vec![
+            json!({ "port": "MPK" }),
+            json!({ "input": "pot" }),
+            json!({ "port": "Pads" }),
+        ]);
+        assert_eq!(
+            news(&mut page)[0]["heard"],
+            json!([{ "port": "MPK", "from": ["keys"] }, { "input": "pot" }, { "port": "Pads", "from": [] }])
+        );
+        assert_eq!(news(&mut other)[0]["heard"][0]["from"], json!([]));
+        // The draft changes, then what is plugged in.
+        page.look_for(&keys("Pads"));
+        assert_eq!(state(&news(&mut page)), "away");
+        watch.plug(plugged(&["MPK", "Pads"]));
+        assert_eq!(state(&news(&mut page)), "here");
     }
 
     #[test]

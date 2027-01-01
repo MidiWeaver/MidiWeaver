@@ -48,6 +48,12 @@
   });
 
   $effect(() => {
+    void link.session;
+    // Before, the draft is not that of the files.
+    if (link.config) link.find(JSON.parse(desk.sought));
+  });
+
+  $effect(() => {
     document.documentElement.lang = preferences.language;
     document.documentElement.dataset.look = preferences.look;
   });

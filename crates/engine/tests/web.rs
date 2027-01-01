@@ -228,6 +228,11 @@ fn a_page_follows_the_files() {
     page.wait("failed", |why| why == "unknown call");
     page.wait("load", |load| load["cpu"]["web"].is_number());
 
+    let din = json!({ "type": "midi_din", "port": "ttyAMA99" });
+    page.call(&json!({ "call": "devices", "inputs": { "keys": din } }));
+    let ports = page.wait("ports", |_| true);
+    assert_eq!(ports["inputs"]["keys"]["state"], "away");
+
     fs::write(site.folder.join("config/setup.toml"), "\n[[routes]]\nx = 1").unwrap();
     let config = page.wait("config", |config| config["errors"].is_array());
     assert_eq!(config["errors"][0]["file"], "setup.toml");
@@ -361,6 +366,7 @@ fn any_call_leaves_the_page_open() {
         json!({ "call": "play", "input": "keys", "note": 60, "velocity": 100 }),
         json!({ "call": "turn", "name": "knob", "value": 0.5 }),
         json!({ "call": "listen", "controls": true, "pins": true }),
+        json!({ "call": "devices", "inputs": { "keys": { "type": "midi", "device": "KeyStep", "usb_id": "1:1" } }, "outputs": { "synth": { "type": "midi_din", "port": "ttyAMA0" } } }),
         json!({ "call": "scene", "name": "verse" }),
     ];
     let calls = prop::collection::vec(damaged(requests), 20);

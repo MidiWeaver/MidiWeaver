@@ -14,22 +14,24 @@ export const LIVE = {
   values: {} as Record<string, number | boolean>,
   messages: { controller: 0, keyboard: 0 },
 };
-const port = (name: string, path: string, receives = true) => ({
-  name: `${name}:${name} MIDI 1`,
+const port = (device: string, path: string) => ({
+  name: `${device}:${device} MIDI 1`,
+  device,
   usb: { id: "1234:0001", serial: null, path },
   sends: true,
-  receives,
+  receives: true,
 });
+const here = (device: string, path: string) => ({ state: "here", ports: [port(device, path)] });
+/** What the server finds for the devices of the demo. */
 export const PORTS = {
-  midi: [
-    port("nanoKONTROL", "1-1.1"),
-    port("KeyStep", "1-1.2"),
-    port("BeatStep", "1-1.3"),
-    port("Launchpad Mini", "1-1.4"),
-  ],
+  inputs: { controller: here("nanoKONTROL", "1-1.1"), keyboard: here("KeyStep", "1-1.2") },
+  outputs: { drums: here("BeatStep", "1-1.3"), synth: { state: null, ports: [] } },
+  fresh: [port("Launchpad Mini", "1-1.4")],
   serial: ["ttyAMA0"],
   problem: null as string | null,
 };
+/** The input that each one is. */
+const FROM: Record<string, string> = { nanoKONTROL: "controller", KeyStep: "keyboard" };
 export const LOAD = {
   cpu: { engine: 2.1, web: 0.4, system: 9, cores: 4 },
   outputs: {
@@ -70,10 +72,11 @@ export class Studio {
     this.tell({ live: { ...LIVE, ...change } });
   }
 
-  /** Something moves on a USB device. */
-  hear(name: string, message: object) {
-    const { name: port } = PORTS.midi.find((port) => port.name.startsWith(name)) ?? {};
-    this.tell({ heard: [{ port, ...message }] });
+  /** A knob moves on a USB device. `opposite` is for one click of an encoder. */
+  hear(device: string, cc: number, value: number, opposite?: number[]) {
+    const control = { type: "cc", channel: 1, cc };
+    const from = FROM[device] ? [FROM[device]] : [];
+    this.tell({ heard: [{ ...control, value, control, port: device, from, opposite }] });
   }
 
   /** What was asked last with this name. */

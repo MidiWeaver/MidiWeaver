@@ -7,7 +7,7 @@
   import { type Side, controlsOf, isFree, remove, rename, usesOf } from "../lib/doc";
   import { HELP, helpOfDevice } from "../lib/help";
   import { isIcon } from "../lib/icons";
-  import { WAYS, type Way, designate, matching, shortName, stateOf, wayOf } from "../lib/ports";
+  import { WAYS, type Way, designate, wayOf } from "../lib/ports";
   import { preferences } from "../lib/prefs.svelte";
   import Icons from "./Icons.svelte";
   import NameField from "./NameField.svelte";
@@ -23,8 +23,9 @@
   const w = $derived(preferences.words);
   const isDin = $derived(device.type === "midi_din");
   const icon = $derived(isIcon(device.icon) ? device.icon : isDin ? "midi" : "usb");
-  const now = $derived(stateOf(desk.link.ports, device, side === "outputs"));
-  const port = $derived(matching(desk.link.ports?.midi ?? [], device)[0]);
+  const found = $derived(desk.link.ports?.[side][name]);
+  const now = $derived(found?.state ?? null);
+  const port = $derived(found?.ports[0]);
 
   const about = $derived.by(() => {
     if (isDin && desk.locked) return w.devices.boxSocket;
@@ -68,10 +69,9 @@
 
   function replace(event: Event & { currentTarget: HTMLSelectElement }) {
     const chosen = others[Number(event.currentTarget.value)];
-    const all = desk.link.ports?.midi ?? [];
     if (!chosen) return;
     desk.edit(side, name, (item) => {
-      item.device = shortName(all, chosen);
+      item.device = chosen.device;
       designate(item, "name", null);
     });
   }

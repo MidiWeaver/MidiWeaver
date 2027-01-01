@@ -1,6 +1,6 @@
 /** What a control sends, and how it is read. */
 import type { Heard, Input, Kind, Value } from "./config";
-import { type Doc, add, ccReads, freeName, reads, tidy, turns } from "./doc";
+import { type Doc, add, freeName, reads, tidy, turns } from "./doc";
 import type { IconName } from "./icons";
 import { type Given, readSize } from "./nodes";
 import type { Words } from "./words";
@@ -95,17 +95,11 @@ const BASES: Record<string, string> = {
   program: "program",
 };
 
-/** The control of a message, as it is first read. `null` if it cannot be one:
- * some CCs are commands, and a release comes after a press. */
-export function learned(source: string, heard: Heard): Input | null {
-  const { type = "", channel, cc, note, value } = heard;
-  if (!(type in BASES) || channel === undefined) return null;
-  if (type === "cc" && (cc === undefined || ccReads(cc) === null)) return null;
-  if (type === "note" && !value) return null;
-  const input: Input = { type, source, channel };
-  if (cc !== undefined) input.cc = cc;
-  if (note !== undefined) input.note = note;
-  input.exclusive = true;
+/** The control of a message, as it is first read. `null` if it cannot be one. */
+export function learned(source: string, { control }: Heard): Input | null {
+  if (!control) return null;
+  const { type, ...keys } = control;
+  const input: Input = { type, source, ...keys, exclusive: true };
   if (type === "note") input.icon = "pad";
   if (type === "pitchbend") input.icon = "wheel";
   return input;
@@ -117,13 +111,6 @@ export function addLearned(doc: Doc, control: Input): string {
   add(doc, name, "inputs", control);
   return name;
 }
-
-/** Whether a CC received for one click to the right can be that of an encoder. */
-export const isClick = (value: number) => [1, 127, 65, 63].includes(value);
-
-/** Whether these two values are one click each way. */
-export const areClicks = (right: number, left: number) =>
-  ["1 127", "127 1", "65 63", "63 65", "1 65", "65 1"].includes(`${right} ${left}`);
 
 /** How many clicks a message makes, positive to the right. */
 export function clicksOf(input: Input, value: Value): number {

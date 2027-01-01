@@ -1,11 +1,11 @@
 /** What someone is doing in the page of the devices. */
-import type { Config, Heard, Input, PatchPath, Port } from "./config";
+import type { Config, Heard, Input, Output, PatchPath, Port } from "./config";
 import { type Doc, type Side, brokenUses, hasBrokenStep, isDevice } from "./doc";
 import { Draft, type File } from "./draft.svelte";
 import { Sends, drafted, holes } from "./drafted";
 import type { Link } from "./link.svelte";
 import { unfinished } from "./patch";
-import { fresh, isFrom, isOf, stateOf } from "./ports";
+import { isFrom, isOf } from "./ports";
 
 export type Chosen = { side: Side; name: string } | "pi";
 export type Adding = { what: "wired" } | { what: "usb"; port: Port | null };
@@ -29,12 +29,23 @@ export class Desk {
     ];
     return all.map((each) => ({
       ...each,
-      state: stateOf(this.link.ports, each.device, each.side === "outputs"),
+      state: this.link.ports?.[each.side][each.name]?.state ?? null,
     }));
   });
   /** How many devices are not there. */
   away = $derived.by(() => this.devices.filter(({ state }) => state === "away").length);
-  fresh = $derived.by(() => fresh(this.link.ports, this.hardware));
+  fresh = $derived.by(() => this.link.ports?.fresh ?? []);
+  /** What the Pi needs to find them. A text, which only changes with what it says. */
+  sought = $derived.by(() => {
+    const only = ({ type, device, usb_id, usb_serial, usb_path, port }: Output) => ({
+      type, device, usb_id, usb_serial, usb_path, port,
+    });
+    const of = (side: Side) =>
+      Object.fromEntries(
+        this.devices.filter((each) => each.side === side).map(({ name, device }) => [name, only(device)]),
+      );
+    return JSON.stringify({ inputs: of("inputs"), outputs: of("outputs") });
+  });
 
   /** The links that no longer fit, by control. */
   broken = $derived.by(() => {
@@ -125,8 +136,6 @@ export class Desk {
 
   isFrom(heard: Heard, device: string): boolean {
     const applied = this.link.config?.files["hardware.toml"];
-    return (
-      applied !== undefined && isFrom(heard, device, this.draft.doc, applied, this.link.ports)
-    );
+    return applied !== undefined && isFrom(heard, device, this.draft.doc, applied);
   }
 }

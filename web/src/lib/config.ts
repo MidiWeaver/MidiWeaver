@@ -296,17 +296,32 @@ export interface Messages {
 export const list = (names: Names | undefined): string[] =>
   names === undefined ? [] : typeof names === "string" ? [names] : names;
 
-/** What is plugged in. */
+/** What is plugged in, and which devices of the draft it is. The server finds them
+ * with the rule of the engine. */
 export interface Ports {
-  midi: Port[];
+  /** The devices by name. */
+  inputs: Record<string, Found>;
+  outputs: Record<string, Found>;
+  /** Those that nothing in the draft designates. */
+  fresh: Port[];
   /** Where a DIN socket can be wired. */
   serial: string[];
   /** Why there is no MIDI. */
   problem: string | null;
 }
 
+/** `null` when nothing can tell. */
+export type State = "here" | "away" | "several" | null;
+
+export interface Found {
+  state: State;
+  ports: Port[];
+}
+
 export interface Port {
   name: string;
+  /** The part of the name that is enough to designate it. */
+  device: string;
   usb: { id: string; serial: string | null; path: string } | null;
   sends: boolean;
   receives: boolean;
@@ -321,8 +336,13 @@ export interface Heard {
   cc?: number;
   note?: number;
   value?: number | boolean;
-  /** Its MIDI port. */
+  /** Its MIDI port, and the inputs of the draft that it is. */
   port?: string;
+  from?: string[];
+  /** What it can become. Nothing for a release or a command. */
+  control?: { type: string; channel: number; cc?: number; note?: number };
+  /** What one click the other way can send, if this is one click of an encoder. */
+  opposite?: number[];
   /** For what only the engine can read, its name there. */
   input?: string;
   pin?: number;
