@@ -461,6 +461,25 @@ fn what_cannot_work_is_refused() {
     }
 }
 
+/// A note gets no more note offs than this at once, however often it was struck.
+const MOST_RELEASES: usize = 16;
+
+#[test]
+fn a_note_struck_very_often_gets_a_limited_burst_of_releases() {
+    for (strikes, releases) in [(15, 15), (16, 16), (18, MOST_RELEASES)] {
+        let patch = flow("keys", &[], "out");
+        let mut rig = Rig::new(&format!("strikes_{strikes}"), &patch);
+        for _ in 0..strikes {
+            assert_eq!(rig.keys(&on(40, 1)), [on(40, 1)]);
+        }
+        let keys = rig.router.input("keys").unwrap();
+        let mut sent = Vec::new();
+        rig.router
+            .unplug(keys, |_, message| sent.push(message.clone()));
+        assert_eq!(sent, vec![off(40); releases]);
+    }
+}
+
 fn message() -> impl Strategy<Value = Message> {
     prop_oneof![
         (40..44_u8, 0..128_u8).prop_map(|(note, velocity)| on(note, velocity)),
@@ -495,13 +514,19 @@ proptest! {
         let mut pedal = 0;
         for message in all {
             match message {
-                Message::NoteOn { channel, note, .. } => *down.entry((channel, note)).or_insert(0) += 1,
-                Message::NoteOff { channel, note, .. } => *down.entry((channel, note)).or_insert(0) -= 1,
+                Message::NoteOn { channel, note, .. } => {
+                    let count = down.entry((channel, note)).or_insert(0);
+                    *count = MOST_RELEASES.min(*count + 1);
+                }
+                Message::NoteOff { channel, note, .. } => {
+                    let count = down.entry((channel, note)).or_insert(0_usize);
+                    *count = count.saturating_sub(1);
+                }
                 Message::ControlChange { number: 64, value, .. } => pedal = value,
                 _ => {}
             }
         }
-        prop_assert!(down.values().all(|count| *count <= 0), "{down:?}");
+        prop_assert!(down.values().all(|count| *count == 0), "{down:?}");
         prop_assert!(pedal < 64);
     }
 }
