@@ -469,6 +469,7 @@ impl Patch {
         let mut enveloped = false;
         let mut oscillates = false;
         let mut combined = false;
+        let mut reads_messages = false;
         for raw in &flow.through {
             let mut raw = raw.clone();
             let span = raw.span();
@@ -563,6 +564,7 @@ impl Patch {
                 problems.add(span.clone(), format!("node `{name}` {reason}"));
             }
             combined |= node.is_combined();
+            reads_messages |= node.reads_messages();
             delayed |= matches!(node, Node::Delay { .. });
             arpeggiated |= matches!(node, Node::Arpeggiator(_));
             enveloped |= matches!(node, Node::Envelope(_));
@@ -599,7 +601,11 @@ impl Patch {
             let reason = "a flow without `from` must begin with the node `lfo`";
             problems.add(flow.to.span(), reason);
         }
-        let Some(types) = types else { return };
+        let Some(mut types) = types else { return };
+        // The messages that no `from_` node has read stop there.
+        if reads_messages && expected.intersection(TypeSet::MIDI).is_empty() {
+            types = types.difference(TypeSet::MIDI);
+        }
         if types.difference(expected).is_empty() {
             let checked = self.check_positions(flow, positions.zip(Some(chosen)));
             if let Err(reason) = checked {

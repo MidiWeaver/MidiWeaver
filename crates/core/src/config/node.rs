@@ -446,6 +446,23 @@ pub enum Node {
         /// Whether one of the values is bipolar, and so the result.
         bipolar: bool,
     },
+    /// Each note gives its velocity. Like the next ones, it changes the messages
+    /// that it reads into a value, and nothing else.
+    FromVelocity,
+    /// Each note gives its pitch, from 0 to 1.
+    FromNote,
+    FromCc {
+        cc: u8,
+        /// `None` for all of them.
+        channel: Option<u8>,
+    },
+    FromPitchBend {
+        channel: Option<u8>,
+    },
+    /// Channel pressure.
+    FromAftertouch {
+        channel: Option<u8>,
+    },
     ToCc {
         cc: u8,
         channel: u8,
@@ -679,8 +696,17 @@ impl Node {
                 | Self::ToAftertouch { channel }
                 | Self::ToProgram { channel, .. },
             ) => *channel = *id,
+            (
+                Setting::Id(id),
+                Slot::Channel,
+                Self::FromCc { channel, .. }
+                | Self::FromPitchBend { channel }
+                | Self::FromAftertouch { channel },
+            ) => *channel = Some(*id),
             (Setting::Id(id), Slot::Note, Self::ToNote { note, .. }) => *note = *id,
-            (Setting::Id(id), Slot::Cc, Self::ToCc { cc, .. }) => *cc = *id,
+            (Setting::Id(id), Slot::Cc, Self::ToCc { cc, .. } | Self::FromCc { cc, .. }) => {
+                *cc = *id;
+            }
             (
                 Setting::Id(id),
                 Slot::Channels(i),
@@ -871,8 +897,13 @@ impl Node {
             Self::ToNote { .. } => TypeSet::of(&[ValueType::OnOff]),
             Self::Invert { .. } => NUMERIC.union(SELECTOR),
             Self::Map { from, .. } => type_of(from),
-            Self::Chord { .. } | Self::Velocity { .. } | Self::Arpeggiator(_) => {
-                TypeSet::of(&[ValueType::Note])
+            Self::Chord { .. }
+            | Self::Velocity { .. }
+            | Self::Arpeggiator(_)
+            | Self::FromVelocity
+            | Self::FromNote => TypeSet::of(&[ValueType::Note]),
+            Self::FromCc { .. } | Self::FromPitchBend { .. } | Self::FromAftertouch { .. } => {
+                TypeSet::of(&[ValueType::Midi])
             }
             Self::Envelope(_) | Self::Lfo(_) => TypeSet::of(&[ValueType::Note, ValueType::OnOff]),
             Self::Delay { .. } => NUMERIC.union(TypeSet::MIDI).union(SELECTOR),
@@ -923,7 +954,14 @@ impl Node {
             | Self::Tap(_) => accepted,
             Self::Map { out, .. } | Self::Zones { out, .. } => type_of(out),
             Self::ToDuration { .. } => TypeSet::of(&[ValueType::Duration]),
+            // The other messages go on.
+            Self::FromCc { .. } | Self::FromAftertouch { .. } => {
+                accepted.union(TypeSet::of(&[ValueType::Unipolar]))
+            }
+            Self::FromPitchBend { .. } => accepted.union(BIPOLAR),
             Self::Abs
+            | Self::FromVelocity
+            | Self::FromNote
             | Self::Curve {
                 gives: Some(CurveType::Unipolar),
                 ..
@@ -963,7 +1001,7 @@ pub(crate) fn names() -> Vec<&'static str> {
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 29] = [
+const NODES: [(&str, Read); 34] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -991,6 +1029,15 @@ const NODES: [(&str, Read); 29] = [
     ("arpeggiator", |fields, _| arpeggiator(fields)),
     ("envelope", |fields, _| envelope(fields)),
     ("lfo", |fields, _| lfo(fields)),
+    ("from_velocity", |_, _| Some(Node::FromVelocity)),
+    ("from_note", |_, _| Some(Node::FromNote)),
+    ("from_cc", |fields, _| from_cc(fields)),
+    ("from_pitchbend", |fields, _| {
+        any_channel(fields).map(|channel| Node::FromPitchBend { channel })
+    }),
+    ("from_aftertouch", |fields, _| {
+        any_channel(fields).map(|channel| Node::FromAftertouch { channel })
+    }),
     ("range", |fields, _| {
         range(fields).map(|out| Node::Range { out })
     }),
@@ -1069,6 +1116,18 @@ impl Node {
         matches!(
             self,
             Self::Invert { .. } | Self::Map { .. } | Self::Zones { .. }
+        )
+    }
+
+    /// Whether it makes a value from some messages.
+    pub(crate) const fn reads_messages(&self) -> bool {
+        matches!(
+            self,
+            Self::FromVelocity
+                | Self::FromNote
+                | Self::FromCc { .. }
+                | Self::FromPitchBend { .. }
+                | Self::FromAftertouch { .. }
         )
     }
 
@@ -1222,6 +1281,14 @@ fn to_cc(fields: &mut Fields) -> Option<Node> {
     let channel = channel(fields);
     cc.zip(channel)
         .map(|(cc, channel)| Node::ToCc { cc, channel })
+}
+
+fn from_cc(fields: &mut Fields) -> Option<Node> {
+    let cc = fields.required("cc");
+    let cc = fields.integer("cc", cc, 0..=127);
+    let channel = any_channel(fields);
+    cc.zip(channel)
+        .map(|(cc, channel)| Node::FromCc { cc, channel })
 }
 
 fn chord(fields: &mut Fields) -> Option<Node> {
@@ -1455,6 +1522,14 @@ fn split(fields: &mut Fields, span: Range<usize>) -> Option<Node> {
 fn channel(fields: &mut Fields) -> Option<u8> {
     let channel = fields.required("channel");
     fields.integer("channel", channel, 1..=16)
+}
+
+/// The optional key `channel`. The outer `None` means it is wrong.
+fn any_channel(fields: &mut Fields) -> Option<Option<u8>> {
+    let Some(value) = fields.optional("channel") else {
+        return Some(None);
+    };
+    fields.integer("channel", Some(value), 1..=16).map(Some)
 }
 
 fn filter(fields: &mut Fields, span: Range<usize>) -> Option<Node> {

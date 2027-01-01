@@ -189,6 +189,32 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
                 },
             );
         }
+        Node::FromVelocity | Node::FromNote => match signal {
+            Signal::Midi(midi) => match *midi {
+                Message::NoteOn { note, velocity, .. } => {
+                    let is_note = matches!(node, Node::FromNote);
+                    let value = if is_note { note } else { velocity };
+                    next(Signal::Number(from_midi(value)));
+                }
+                // The value stays where it is.
+                Message::NoteOff { .. } => {}
+                _ => next(Signal::Midi(midi)),
+            },
+            _ => next(signal),
+        },
+        Node::FromCc { channel, .. }
+        | Node::FromPitchBend { channel }
+        | Node::FromAftertouch { channel } => {
+            let value = match &signal {
+                Signal::Midi(message)
+                    if channel.is_none_or(|channel| message.channel() == Some(channel)) =>
+                {
+                    read(node, message)
+                }
+                _ => None,
+            };
+            next(value.unwrap_or(signal));
+        }
         Node::ToCc { cc, channel } => {
             let value = match signal {
                 Signal::Bipolar(value) => Some(bipolar_to_midi(value)),
@@ -337,6 +363,23 @@ pub(crate) fn apply<'a>(node: &Node, signal: Signal<'a>, next: &mut dyn FnMut(Si
             signal,
             next,
         ),
+    }
+}
+
+/// What a node that reads one kind of message makes of this one, whatever its
+/// channel.
+fn read(node: &Node, message: &Message) -> Option<Signal<'static>> {
+    match (node, message) {
+        (Node::FromCc { cc, .. }, Message::ControlChange { number, value, .. }) if cc == number => {
+            Some(Signal::Number(from_midi(*value)))
+        }
+        (Node::FromPitchBend { .. }, Message::PitchBend { value, .. }) => {
+            Some(Signal::Bipolar(bipolar_from_bend(*value)))
+        }
+        (Node::FromAftertouch { .. }, Message::ChannelPressure { value, .. }) => {
+            Some(Signal::Number(from_midi(*value)))
+        }
+        _ => None,
     }
 }
 

@@ -15,6 +15,11 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`envelope`](envelope.md) | makes a movement when a key goes down, then up | notes, `on_off` | `unipolar` |
 | [`lfo`](lfo.md) | makes a movement that repeats, all the time or while a key is down | nothing, or notes and `on_off` | `unipolar`, or `bipolar` |
 | [`delay`](delay.md) | holds everything back for a while | all but `duration` | the same |
+| [`from_velocity`](from_velocity.md) | takes the velocity of each note | notes | `unipolar` |
+| [`from_note`](from_note.md) | takes the pitch of each note | notes | `unipolar` |
+| [`from_cc`](from_cc.md) | takes the value of a CC | `midi` | `unipolar` |
+| [`from_pitchbend`](from_pitchbend.md) | takes the position of the pitch wheel | `midi` | `bipolar` |
+| [`from_aftertouch`](from_aftertouch.md) | takes the pressure on the keys | `midi` | `unipolar` |
 | [`range`](range.md) | narrows, stretches or reverses a movement | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` for a `bipolar` |
 | [`curve`](curve.md) | follows points: other response, neutral zone, change of type | `unipolar`, `on_off`, `bipolar` | the type received, or `as` |
 | [`abs`](abs.md) | makes a negative value positive | `unipolar`, `bipolar` | `unipolar` |
@@ -34,7 +39,7 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`to_program`](to_program.md) | makes a program change | `selector` | `midi` |
 | [`to_duration`](to_duration.md) | makes a duration, for a parameter | `unipolar`, `on_off` | `duration` |
 
-A flow that goes to an output must end with MIDI: a control goes through one of the `to_` nodes, except `to_duration`.
+A flow that goes to an output must end with MIDI: a control goes through one of the `to_` nodes, except `to_duration`. The `from_` nodes do the reverse: they take a value out of the messages that they name, and let the others through. In a flow that goes to a parameter or to a signal with a value, these others stop at the end.
 
 `sum` to `max` calculate with several inputs of the patch, or with numbers: see [Combine several controls](../guides/combine-controls.md).
 
