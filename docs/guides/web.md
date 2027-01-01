@@ -63,7 +63,7 @@ The links of *Every scene* stay active whatever the scene.
 ## Patches: transform what is played
 ![A patch with one line for each flow, the settings of a node on the right, and a few keys to try it](web-patches.png)
 
-The first page lists the patches of the folder. Each line of a patch is one of its [flows](../reference/patch-toml.md#flows-flows): what comes in on the left, the [nodes](../nodes/README.md) that it goes through, and where it goes on the right. Its colour is that of the [type](../concepts.md) of what it carries, which can change at each node. A triangle before the name of a node means that it makes what it is named after, and a triangle after it that it reads it: ▶CC is [`to_cc`](../nodes/to_cc.md), and CC▶ is [`from_cc`](../nodes/from_cc.md).
+The first page lists the patches of the folder. Each line of a patch is one of its [flows](../reference/patch-toml.md#flows-flows): what comes in on the left, the [nodes](../nodes/README.md) that it goes through, and where it goes on the right. Its colour is that of the [type](../concepts.md) of what it carries, which can change at each node. A triangle before the name of a node means that it makes what it is named after, and a triangle after it that it reads it: ▷CC is [`to_cc`](../nodes/to_cc.md), and CC ▷ is [`from_cc`](../nodes/from_cc.md).
 
 - **A new patch**: choose what it receives, or start from a copy. The dashed line is not finished: press *+* to see what can end it.
 - **A node**: press *+* where you want it. Only those that fit there are offered. Click on one to set it, move it or remove it.
