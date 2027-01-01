@@ -63,3 +63,4 @@ You describe this in a few text files, without programming.
 - [From a key to a sound](pipeline.md): the path of each event through the engine
 - [v0 specification](spec-v0.md)
 - [The web page](../web/README.md): how to build it and test it
+- [Logo, icon and colours](../media/README.md): which file to use, and where
