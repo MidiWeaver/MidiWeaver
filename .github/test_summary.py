@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Usage: python3 .github/test_summary.py"""
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from summary import summary
 
@@ -56,6 +58,29 @@ class Tests(unittest.TestCase):
         self.assertIn("| ✅ | Licences accepted |", found)
         self.assertNotIn("Origins", found)
         self.assertIn("- error: Reads 'out' of bounds (vulnerability)", found)
+
+    def test_coverage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def file(name, source, counts):
+                path = Path(folder, "crates", name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source)
+                lines = "".join(f"DA:{line},{count}\n" for line, count in enumerate(counts, 1))
+                return f"SF:{path}\n{lines}end_of_record\n"
+
+            tested = "a\n" * 3 + "#[cfg(test)]\nmod tests {\n" + "b\n" * 5
+            report = file("core/src/a.rs", tested, [9, 0, 1, 1, 1, 1, 1, 1, 1, 1])
+            report += file("io/src/b.rs", "a\n" * 2000, [1] * 1999 + [0])
+            report += file("checks/src/lib.rs", "a\n", [0])
+            found = summary("coverage", report)
+            self.assertIn("| `core` | 3 | 1 | 66.6% |", found)
+            self.assertIn("| `io` | 2000 | 1 | 99.9% |", found)
+            self.assertIn("| **Total** | 2003 | 2 | 99.9% |", found)
+            self.assertIn("| `core/src/a.rs` | 3 | 1 | 66.6% |", found)
+            self.assertNotIn("b.rs", found)
+            self.assertNotIn("checks", found)
+            self.assertIn(">99.9%<", summary("badge", report))
+        self.assertIn("❌ The coverage was not measured", summary("coverage", ""))
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/ci.yml?query=branch%3Amain)
 [![Security audit](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/audit.yml/badge.svg?branch=main)](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/audit.yml)
+[![Coverage](https://raw.githubusercontent.com/MidiWeaver/MidiWeaver/badges/coverage.svg)](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/ci.yml?query=branch%3Amain)
 
 MidiWeaver combines and transforms incoming MIDI streams and physical inputs (GPIO, SPI, I2C) into new MIDI streams, on a Raspberry Pi.
 
