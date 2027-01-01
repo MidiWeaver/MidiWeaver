@@ -70,6 +70,14 @@ cargo deny check
 
 Those of the web page are in [its own README](web/README.md).
 
+The CI also installs the Debian package in Debian (`packaging/test.sh`), and shows which lines the tests run: open the run, then the summary of *Coverage*. No percentage is required. Lines that need a real device cannot run there. To see the same thing:
+
+```sh
+rustup component add llvm-tools
+cargo install cargo-llvm-cov --version 0.9.4 --locked
+cargo llvm-cov --workspace --continuous-mode --open
+```
+
 ### Rules
 - Code, comments, commits and documentation are in English.
 - Small commits, each with its tests. Commits are kept as they are: pull requests are rebased onto `main`.

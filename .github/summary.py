@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Turns what a command of the CI has printed into a summary, in Markdown.
 
-Usage: python3 .github/summary.py tests|deny <file> >> "$GITHUB_STEP_SUMMARY"
+Usage: python3 .github/summary.py tests|deny|coverage <file> >> "$GITHUB_STEP_SUMMARY"
+       python3 .github/summary.py badge <file> > coverage.svg
 
 It decides nothing: the commands themselves make the job fail.
 """
@@ -69,9 +70,74 @@ def deny(text):
     return "\n".join(lines) + "\n"
 
 
+TEST_CODE = re.compile(r"^#\[cfg\(test\)\]\n(?:pub )?mod tests \{$", re.M)
+
+
+def run_lines(text):
+    """From what `cargo llvm-cov report --lcov` writes: by file, how many lines
+    there are, and how many of them the tests run. The tests themselves do not
+    count: they all run."""
+    files = {}
+    for record in text.split("end_of_record"):
+        file = re.search(r"^SF:(.+)$", record, re.M)
+        if not file or re.search(r"/crates/checks/|/test_support\.rs$", file[1]):
+            continue
+        source = Path(file[1]).read_text(encoding="utf-8")
+        tests = TEST_CODE.search(source)
+        end = source[: tests.start()].count("\n") if tests else source.count("\n") + 1
+        counts = [int(count) for line, count in re.findall(r"^DA:(\d+),(\d+)", record, re.M) if int(line) <= end]
+        if counts:
+            files[re.sub(r"^.*/crates/", "", file[1])] = (len(counts), sum(count > 0 for count in counts))
+    return files
+
+
+def total(files):
+    return tuple(sum(column) for column in zip(*files))
+
+
+def share(count, covered):
+    """Rounded down: 100% means all of them."""
+    return 1000 * covered // count / 10
+
+
+def coverage(text):
+    """A line for each crate, then the files that the tests run the least."""
+    files = run_lines(text)
+    if not files:
+        return "❌ The coverage was not measured.\n"
+    crates = {}
+    for name, lines in files.items():
+        crates.setdefault(name.split("/")[0], []).append(lines)
+    row = lambda name, lines: f"| {name} | {lines[0]} | {lines[0] - lines[1]} | {share(*lines)}% |"
+    header = ["| {} | Lines | Not run | Run |", "|---|--:|--:|--:|"]
+    lines = [header[0].format("Crate"), header[1]]
+    lines += [row(f"`{name}`", total(files)) for name, files in crates.items()]
+    lines.append(row("**Total**", total(files.values())))
+    least = sorted((share(*lines), name, lines) for name, lines in files.items() if share(*lines) < 90)
+    if least:
+        lines += ["", "The files below 90%:", "", header[0].format("File"), header[1]]
+        lines += [row(f"`{name}`", lines) for _, name, lines in least]
+    return "\n".join(lines) + "\n"
+
+
+def badge(text):
+    """The image of the README, from the same report. It says nothing of good or bad."""
+    value = f"{share(*total(run_lines(text).values()))}%"
+    return f"""\
+<svg xmlns="http://www.w3.org/2000/svg" width="102" height="20" role="img" aria-label="coverage: {value}">
+  <title>coverage: {value}</title>
+  <clipPath id="a"><rect width="102" height="20" rx="3"/></clipPath>
+  <g clip-path="url(#a)"><path fill="#444d56" d="M0 0h62v20H0z"/><path fill="#0366d6" d="M62 0h40v20H62z"/></g>
+  <g fill="#fff" text-anchor="middle" font-family="DejaVu Sans,Verdana,sans-serif" font-size="11">
+    <text x="31" y="14" textLength="52">coverage</text><text x="82" y="14">{value}</text>
+  </g>
+</svg>
+"""
+
+
 def summary(kind, text):
     plain = re.sub(r"\x1b\[[0-9;]*m", "", text)
-    return {"tests": tests, "deny": deny}[kind](plain)
+    return {"tests": tests, "deny": deny, "coverage": coverage, "badge": badge}[kind](plain)
 
 
 if __name__ == "__main__":
