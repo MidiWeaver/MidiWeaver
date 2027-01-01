@@ -40,6 +40,16 @@ test("the name of a device is not cut short by its state", async ({ page }) => {
   expect(await port.evaluate((it) => it.scrollWidth <= it.clientWidth)).toBe(true);
 });
 
+test("the name of a control keeps its room beside the panel", async ({ page }) => {
+  await new Studio(page).open([], "#devices");
+  const name = page.getByRole("button", { name: /^filter_knob — / }).locator("b");
+  for (const width of [390, 700, 1080, 1180, 1280, 1500]) {
+    await page.setViewportSize({ width, height: 860 });
+    // One line.
+    expect((await name.boundingBox())?.height, `${width}`).toBeLessThan(30);
+  }
+});
+
 test("a knob is learned when it moves", async ({ page }) => {
   const studio = new Studio(page);
   await studio.open([], "#devices");
