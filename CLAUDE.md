@@ -22,7 +22,8 @@ Cargo workspace:
 - Support for a piece of hardware comes with its Raspberry Pi connection guide in `docs/`, in the same pull request. Raspberry Pi 3, 3+, 4 and 5 are all covered.
 - Each hardware component also gets its own KiCad schematic and PDF export in its folder, `hardware/<name>/`, in that pull request: components are drawn connected by wires, one component per schematic. Of several identical parts (pots, switches), draw the first and the last, with a note between them.
 - The parts must suit a breadboard: chips in DIP packages, the others through-hole, never surface-mount (SMD). The schematic and the list of parts give the package and the exact reference of each chip. The list of parts and the breadboard layout give the colour code of each resistor.
-- Each schematic comes with a breadboard layout, drawn by `hardware/breadboard.py`, which checks that both have the same connections. Connectors are drawn in their real shape, saying from which side. The connection guide shows it.
+- Each schematic comes with a breadboard layout, drawn by `hardware/breadboard.py`, which checks that both have the same connections. Connectors are drawn in their real shape, saying from which side. The connection guide shows it, and says how the circuit is supplied.
+- The steps and the conventions for a circuit are in the skill `.claude/skills/midiweaver-circuit/`: read it before changing `hardware/` or `docs/hardware/`.
 
 ## Git workflow
 - `main` only changes through a pull request and the merge queue (rebase). Never push to it directly.
