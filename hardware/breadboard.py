@@ -67,10 +67,19 @@ def column(col):
     return LEFT + STEP * col
 
 
+def in_rail(col):
+    """A rail has five groups of five holes, with a gap of one column between them."""
+    return 1 <= col < COLUMNS and col % 6 != 0
+
+
 def hole(name):
     """`e5`, or `T+5` for the + rail at the top, in column 5."""
     row = name[:2] if name[0] in "TB" else name[0]
-    return row, int(name[len(row) :])
+    col = int(name[len(row) :])
+    if len(row) == 2 and not in_rail(col):
+        near = " or ".join(f"{row}{c}" for c in (col - 1, col + 1) if in_rail(c))
+        sys.exit(f"{name}: the rails have no hole there, use {near}")
+    return row, col
 
 
 def strip(name):
@@ -427,10 +436,10 @@ class Board:
             if rail:
                 color = RED if row[1] == "+" else "#2456b8"
                 edge = y - 9 if row[1] == "+" else y + 9
-                out.append(f'<path d="M{column(1)} {edge} H{column(COLUMNS)}" stroke="{color}" stroke-width="1.5"/>')
+                out.append(f'<path d="M{column(1)} {edge} H{column(COLUMNS - 1)}" stroke="{color}" stroke-width="1.5"/>')
             for side in (column(0), column(COLUMNS + 1)):
                 self.text(side, y + 4, row[-1].replace("-", "−"), 11, color=color if rail else "#777", layer=out)
-            for col in range(1, COLUMNS + 1):
+            for col in filter(in_rail if rail else None, range(1, COLUMNS + 1)):
                 out.append(f'<rect x="{column(col) - 3}" y="{y - 3}" width="6" height="6" rx="1" fill="#b5b1a2"/>')
         for col in [1, *range(5, COLUMNS + 1, 5)]:
             for y in (329, 581):
@@ -516,8 +525,8 @@ GPIO = {
 
 def rails(board):
     """Brings the supply of the top rails to the bottom ones."""
-    board.wire("T+30", "B+30", RED)
-    board.wire("T-29", "B-29", BLACK)
+    board.wire("T+29", "B+29", RED)
+    board.wire("T-28", "B-28", BLACK)
 
 
 def mcp3008():
@@ -537,10 +546,10 @@ def mcp3008():
     b.wire("J1.21", "j9", GREEN, ["y220", "c9"])
     b.wire("J1.19", "j10", ORANGE, ["y230", "c10"])
     b.wire("J1.24", "j11", PURPLE, ["y240", "c11"])
-    b.wire("j5", "T+5", RED)
-    b.wire("j6", "T+6", RED)
+    b.wire("j5", "T+4", RED)
+    b.wire("j6", "T+5", RED)
     b.wire("j7", "T-7", BLACK)
-    b.wire("j12", "T-12", BLACK)
+    b.wire("j12", "T-13", BLACK)
     b.wire("c5", "c18", TEAL)
     b.wire("b12", "b25", BROWN)
     for col in (16, 23):
@@ -562,8 +571,8 @@ def mcp23017(board):
     b.wire("J1.11", "c10", ORANGE, ["y230", "c3", f"y{ROWS['c']}"])
     b.wire("j10", "T+10", RED)
     b.wire("j9", "T-9", BLACK)
-    for col in (5, 6, 7):
-        b.wire(f"a{col}", f"B-{col}", BLACK)
+    for col, rail in ((5, 4), (6, 5), (7, 7)):
+        b.wire(f"a{col}", f"B-{rail}", BLACK)
     b.wire("a8", "B+8", RED)
     return b
 
@@ -605,7 +614,7 @@ def mcp23017_encoders():
     )  # fmt: skip
     b.outside("ENC1", "first encoder", 150, ENCODER)
     b.outside("ENC4", "last encoder", 410, ENCODER)
-    encoder(b, "ENC1", ["a11", "a12", "a13"], [(670, 0), (660, 0), (650, 0)], 16)
+    encoder(b, "ENC1", ["a11", "a12", "a13"], [(670, 0), (660, 0), (650, 0)], 15)
     for pin, start, row, col, y, color in (
         ("A", "g15", "g", 20, 670, TEAL), ("B", "h14", "h", 21, 660, BROWN), ("S1", "i13", "i", 22, 650, PURPLE),
     ):  # fmt: skip
@@ -634,7 +643,7 @@ def gpio_switches():
     )
     b.switch("SW1", "first switch", 7)
     b.switch("SW17", "last switch", 17)
-    b.wire("J1.9", "T-12", BLACK, ["y240", "c12"])
+    b.wire("J1.9", "T-11", BLACK, ["y240", "c11"])
     b.wire("J1.7", "j7", BLUE, ["y230", "c7"])
     b.wire("J1.13", "j17", GREEN, ["y230", "c17"])
     b.wire("j9", "T-9", BLACK)
@@ -712,7 +721,7 @@ def cv_input():
     b.two_legs("D3", "BAT85", "b5", "b9", "diode")
     b.jack_socket("J4", "CV IN", 120)
     b.wire("J1.1", "T+3", RED, ["y250", "c3"])
-    b.wire("J1.6", "T-6", BLACK, ["y240", "c6"])
+    b.wire("J1.6", "T-7", BLACK, ["y240", "c7"])
     b.wire("J1.23", "j23", BLUE, ["y210", "c23"])
     b.wire("J1.21", "j24", GREEN, ["y220", "c24"])
     b.wire("J1.19", "j25", ORANGE, ["y230", "c25"])
@@ -744,7 +753,7 @@ def gate_input():
     b.two_legs("D4", "1N4148", "c15", "c10", "diode")
     b.jack_socket("J5", "GATE IN", 245)
     b.wire("J1.1", "T+3", RED, ["y250", "c3"])
-    b.wire("J1.6", "T-6", BLACK, ["y240", "c6"])
+    b.wire("J1.6", "T-7", BLACK, ["y240", "c7"])
     b.wire("J1.13", "j18", BLUE, ["y230", "c18"])
     b.wire("j22", "T+22", RED)
     b.wire("d16", "f18", PURPLE, ["c18"])
@@ -752,7 +761,7 @@ def gate_input():
     b.wire("a14", "B-14", BLACK)
     b.wire("a20", "B-20", BLACK)
     b.wire("a9", "J5.T", TEAL)
-    b.wire("B-12", "J5.S", BLACK)
+    b.wire("B-13", "J5.S", BLACK)
     b.wire("T-29", "B-29", BLACK)
     return b
 

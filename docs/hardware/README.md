@@ -47,7 +47,7 @@ Some colours look alike, such as red and orange: check with a multimeter. A resi
 Each guide shows a layout for a breadboard of 400 holes, with every part and wire. It is a proposal: other places work, as long as the connections are the same. In the drawings:
 
 - The five holes of a column, a to e or f to j, are joined inside the breadboard. The middle gap separates them.
-- Each + or − rail is one long line. On larger breadboards, the rails are often cut in the middle: add a wire across the cut.
+- Each + or − rail is one long line, with groups of five holes. The groups are not in the same columns on all breadboards: use the nearest hole of the same rail. On larger breadboards, the rails are often cut in the middle: add a wire across the cut.
 - `e5` is the hole of row e in column 5.
 - Any free hole of the same column, or of the same rail, does the same.
 - As in the schematics, only the first and the last of several identical parts are drawn.
