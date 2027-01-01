@@ -1,0 +1,30 @@
+# The half-damper pedal falls when pressed, and its two ends are out of reach:
+# the curve still gives 0 and 127. The on/off pedals open when pressed. Here, a
+# switch starts open: each pedal first comes to rest.
+config = "examples/29-pedals"
+events = [
+  { at = "0ms", from = "sustain", adc = 990 },
+  { at = "10ms", from = "keyboard", note_on = [1, 60, 100] },
+  { at = "20ms", from = "sustain", adc = 511 },
+  { at = "30ms", from = "sustain", adc = 40 },
+  { at = "40ms", from = "keyboard", note_off = [1, 60, 0] },
+  { at = "50ms", from = "sustain", adc = 990 },
+  { at = "60ms", from = "sostenuto", switch = 1 },
+  { at = "100ms", from = "sostenuto", switch = 0 },
+  { at = "150ms", from = "sostenuto", switch = 1 },
+  { at = "200ms", from = "soft", switch = 1 },
+  { at = "250ms", from = "soft", switch = 0 },
+]
+expect = [
+  { at = "0ms", to = "synth", cc = [1, 64, 0] },
+  { at = "10ms", to = "synth", note_on = [1, 60, 100] },
+  { at = "20ms", to = "synth", cc = [1, 64, 64] },
+  { at = "30ms", to = "synth", cc = [1, 64, 127] },
+  { at = "40ms", to = "synth", note_off = [1, 60, 0] },
+  { at = "50ms", to = "synth", cc = [1, 64, 0] },
+  { at = "60ms", to = "synth", cc = [1, 66, 0] },
+  { at = "100ms", to = "synth", cc = [1, 66, 127] },
+  { at = "150ms", to = "synth", cc = [1, 66, 0] },
+  { at = "200ms", to = "synth", cc = [1, 67, 0] },
+  { at = "250ms", to = "synth", cc = [1, 67, 127] },
+]

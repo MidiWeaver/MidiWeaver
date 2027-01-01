@@ -1,0 +1,32 @@
+# The three pedals of a piano, wired to the Pi.
+[inputs.keyboard]
+type = "midi"
+device = "KeyStep"
+
+# A half-damper pedal, such as the Yamaha FC3A. Its value falls when pressed.
+# The numbers of `in` depend on the pedal: see docs/hardware/half-damper-pedal.md.
+[inputs.sustain]
+type = "adc"
+chip = "mcp3008"
+bus = "spi0.0"
+channel = 0
+icon = "pedal"
+through = [{ node = "curve", in = [0, 0.2, 0.8, 1], out = [1, 1, 0, 0] }]
+
+# On/off pedals that are closed at rest, such as the Yamaha FC4A, or the
+# M-Audio SP-2 with its switch on the right side: see docs/hardware/sustain-pedal.md.
+[inputs.sostenuto]
+type = "switch"
+pin = "GPIO22"
+icon = "pedal"
+through = [{ node = "invert" }]
+
+[inputs.soft]
+type = "switch"
+pin = "GPIO23"
+icon = "pedal"
+through = [{ node = "invert" }]
+
+[outputs.synth]
+type = "midi"
+device = "USB MIDI"

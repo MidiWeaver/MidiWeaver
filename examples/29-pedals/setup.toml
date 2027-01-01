@@ -1,0 +1,21 @@
+[[routes]]
+from = "keyboard"
+to = "synth"
+
+[[routes]]
+from = "sustain"
+use = "to_cc"
+params = { cc = 64, channel = 1 }
+to = "synth"
+
+[[routes]]
+from = "sostenuto"
+use = "to_cc"
+params = { cc = 66, channel = 1 }
+to = "synth"
+
+[[routes]]
+from = "soft"
+use = "to_cc"
+params = { cc = 67, channel = 1 }
+to = "synth"
