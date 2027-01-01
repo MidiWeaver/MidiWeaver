@@ -37,8 +37,19 @@
   display: none;
 }
 
-/* The drawings have black lines. */
-.content img {
+/* The icon, before the name at the top of each page. */
+.menu-title::before {
+  content: "";
+  display: inline-block;
+  width: 32px;
+  height: 32px;
+  margin-right: 8px;
+  vertical-align: middle;
+  background: url("icon.svg") center / contain no-repeat;
+}
+
+/* The drawings have black lines. The logo has its own outline. */
+.content img:not([src$="logo.svg"]) {
   background: #ffffff;
 }
 
