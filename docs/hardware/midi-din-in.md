@@ -46,6 +46,8 @@ From the optocoupler to the Pi:
 - Leave pin 2 free, and do not connect the metal shell to the Pi: they would join the ground of the device to that of the Pi.
 - If pins 1 and 6 of the Pi are taken by another component, use 3.3 V (17) and GND (14): they are the same supply.
 
+When everything is wired, [check it and power the Pi on](README.md#power-on): it supplies the circuit.
+
 ## Enable the serial port
 Follow [the same steps](midi-din-out.md#enable-the-serial-port) as for the output. Once is enough for both.
 

@@ -27,6 +27,8 @@ Read [Before wiring](README.md#before-wiring) first. Schematic: [PDF](../../hard
 - If pins 1 and 6 of the Pi are taken by another component, use 3.3 V (17) and GND (14): they are the same supply.
 - Nothing protects GPIO14: a short circuit between pins 4 and 5 of the socket can damage it. Check with a multimeter before powering on.
 
+When everything is wired, [check it and power the Pi on](README.md#power-on): it supplies the circuit.
+
 ## Enable the serial port
 1. `sudo raspi-config`, *Interface Options*, *Serial Port*: answer **No** to the login shell and **Yes** to the serial port hardware. Do not reboot yet.
 2. Add these lines at the end of `/boot/firmware/config.txt`, unless they are already there:

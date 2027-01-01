@@ -63,5 +63,15 @@ The [web page](../guides/web.md#devices-add-a-knob-a-pedal-a-synthesizer) draws 
 
 In the wiring tables, numbers in parentheses are physical pins, of the DIP package or of the Pi header.
 
+## Power on
+**The Pi supplies all these circuits**, with 3.3 V and ground from its header. The Pi itself keeps its usual USB power supply. Plug nothing else into the breadboard: neither a battery nor another power supply. In the drawings, the + rail is 3.3 V and the − rail is ground; switches and encoders wired to the Pi only use the − rail.
+
+1. With the Pi still off, compare each wire with the drawing and the tables.
+2. Measure between the + and the − rails with a multimeter that beeps on a short circuit: it must not beep. If it does, look for two legs in the same column, or a wire in the wrong rail.
+3. Plug the power supply of the Pi in.
+4. Measure the voltage between the two rails: 3.2 to 3.4 V. **Unplug the Pi at once** if it is higher, if a part gets hot, or if the Pi does not start.
+
+To change anything afterwards, run `sudo poweroff`, then unplug the Pi.
+
 ## Not supported yet
 Screens and LEDs.

@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 950" width="1080" height="950" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 968" width="1080" height="968" font-family="Helvetica, Arial, sans-serif">
 <title>CV input, 0 to 5 V</title>
 <!-- Drawn by hardware/breadboard.py: change it there. SPDX-License-Identifier: CERN-OHL-S-2.0 -->
-<rect width="1080" height="950" fill="#fff"/>
+<rect width="1080" height="968" fill="#fff"/>
 <text x="40" y="26" font-size="16" text-anchor="start" fill="#222" font-weight="bold">CV input, 0 to 5 V</text>
 <rect x="44" y="135" width="564" height="58" rx="4" fill="#2f6b3c"/>
 <text x="44" y="52" font-size="12" text-anchor="start" fill="#222" font-weight="bold">Header of the Pi 3, 3+, 4 or 5, seen from above</text>
@@ -843,9 +843,10 @@
 <text x="722" y="786" font-size="11" text-anchor="start" fill="#222" font-weight="normal">top − rail → bottom − rail</text>
 <text x="690" y="818" font-size="13" text-anchor="start" fill="#222" font-weight="bold">Notes</text>
 <text x="690" y="836" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Untested on hardware. Power off before wiring.</text>
-<text x="690" y="854" font-size="11" text-anchor="start" fill="#222" font-weight="normal">3.3 V only, never 5 V.</text>
-<text x="690" y="872" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Wires that cross are not connected.</text>
-<text x="690" y="890" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Socket: find its lugs with a multimeter, on a cable plugged in,</text>
-<text x="690" y="908" font-size="11" text-anchor="start" fill="#222" font-weight="normal">and solder wires to them.</text>
-<text x="690" y="926" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Before inserting U1, measure a10: 3.3 V at most.</text>
+<text x="690" y="854" font-size="11" text-anchor="start" fill="#222" font-weight="normal">The Pi supplies the circuit: no other power supply.</text>
+<text x="690" y="872" font-size="11" text-anchor="start" fill="#222" font-weight="normal">3.3 V only, never 5 V.</text>
+<text x="690" y="890" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Wires that cross are not connected.</text>
+<text x="690" y="908" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Socket: find its lugs with a multimeter, on a cable plugged in,</text>
+<text x="690" y="926" font-size="11" text-anchor="start" fill="#222" font-weight="normal">and solder wires to them.</text>
+<text x="690" y="944" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Before inserting U1, measure a10: 3.3 V at most.</text>
 </svg>

@@ -645,8 +645,9 @@
 <text x="722" y="282" font-size="11" text-anchor="start" fill="#222" font-weight="normal">a16 → J2 5</text>
 <text x="690" y="314" font-size="13" text-anchor="start" fill="#222" font-weight="bold">Notes</text>
 <text x="690" y="332" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Untested on hardware. Power off before wiring.</text>
-<text x="690" y="350" font-size="11" text-anchor="start" fill="#222" font-weight="normal">3.3 V only, never 5 V.</text>
-<text x="690" y="368" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Wires that cross are not connected.</text>
-<text x="690" y="386" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Socket: check the numbers moulded next to the pins,</text>
-<text x="690" y="404" font-size="11" text-anchor="start" fill="#222" font-weight="normal">and solder wires to them.</text>
+<text x="690" y="350" font-size="11" text-anchor="start" fill="#222" font-weight="normal">The Pi supplies the circuit: no other power supply.</text>
+<text x="690" y="368" font-size="11" text-anchor="start" fill="#222" font-weight="normal">3.3 V only, never 5 V.</text>
+<text x="690" y="386" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Wires that cross are not connected.</text>
+<text x="690" y="404" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Socket: check the numbers moulded next to the pins,</text>
+<text x="690" y="422" font-size="11" text-anchor="start" fill="#222" font-weight="normal">and solder wires to them.</text>
 </svg>

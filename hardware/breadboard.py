@@ -453,6 +453,7 @@ class Board:
         self.text(PANEL, y, "Notes", 13, "start", weight="bold", layer=out)
         for note in (
             "Untested on hardware. Power off before wiring.",
+            "The Pi supplies the circuit: no other power supply.",
             "3.3 V only, never 5 V.",
             "Wires that cross are not connected.",
             *self.notes,

@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 660" width="1080" height="660" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 662" width="1080" height="662" font-family="Helvetica, Arial, sans-serif">
 <title>Potentiometers on an MCP3008</title>
 <!-- Drawn by hardware/breadboard.py: change it there. SPDX-License-Identifier: CERN-OHL-S-2.0 -->
-<rect width="1080" height="660" fill="#fff"/>
+<rect width="1080" height="662" fill="#fff"/>
 <text x="40" y="26" font-size="16" text-anchor="start" fill="#222" font-weight="bold">Potentiometers on an MCP3008</text>
 <rect x="44" y="135" width="564" height="58" rx="4" fill="#2f6b3c"/>
 <text x="44" y="52" font-size="12" text-anchor="start" fill="#222" font-weight="bold">Header of the Pi 3, 3+, 4 or 5, seen from above</text>
@@ -725,9 +725,10 @@
 <text x="722" y="480" font-size="11" text-anchor="start" fill="#222" font-weight="normal">top − rail → bottom − rail</text>
 <text x="690" y="512" font-size="13" text-anchor="start" fill="#222" font-weight="bold">Notes</text>
 <text x="690" y="530" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Untested on hardware. Power off before wiring.</text>
-<text x="690" y="548" font-size="11" text-anchor="start" fill="#222" font-weight="normal">3.3 V only, never 5 V.</text>
-<text x="690" y="566" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Wires that cross are not connected.</text>
-<text x="690" y="584" font-size="11" text-anchor="start" fill="#222" font-weight="normal">RV2 to RV7: same wiring, on CH1 to CH6 (e6 to e11).</text>
-<text x="690" y="602" font-size="11" text-anchor="start" fill="#222" font-weight="normal">If the legs of a potentiometer do not fit,</text>
-<text x="690" y="620" font-size="11" text-anchor="start" fill="#222" font-weight="normal">solder wires to them.</text>
+<text x="690" y="548" font-size="11" text-anchor="start" fill="#222" font-weight="normal">The Pi supplies the circuit: no other power supply.</text>
+<text x="690" y="566" font-size="11" text-anchor="start" fill="#222" font-weight="normal">3.3 V only, never 5 V.</text>
+<text x="690" y="584" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Wires that cross are not connected.</text>
+<text x="690" y="602" font-size="11" text-anchor="start" fill="#222" font-weight="normal">RV2 to RV7: same wiring, on CH1 to CH6 (e6 to e11).</text>
+<text x="690" y="620" font-size="11" text-anchor="start" fill="#222" font-weight="normal">If the legs of a potentiometer do not fit,</text>
+<text x="690" y="638" font-size="11" text-anchor="start" fill="#222" font-weight="normal">solder wires to them.</text>
 </svg>

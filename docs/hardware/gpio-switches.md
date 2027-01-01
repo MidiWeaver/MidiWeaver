@@ -14,6 +14,8 @@ Read [Before wiring](README.md#before-wiring) first. Schematic: [PDF](../../hard
 
 Each switch goes between a free pin and ground. MidiWeaver turns on the pull-ups of the Pi.
 
+When everything is wired, [check it and power the Pi on](README.md#power-on): it supplies the circuit.
+
 ### Free pins
 They are the same on the Pi 3, 3+, 4 and 5. Numbers in parentheses are the physical pins.
 
