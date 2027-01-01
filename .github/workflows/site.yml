@@ -8,8 +8,8 @@ on:
   pull_request:
     paths:
       - docs/**
-      - hardware/*.pdf
-      - hardware/*.svg
+      - hardware/**/*.pdf
+      - hardware/**/*.svg
       - site/**
       - .github/workflows/site.yml
 
