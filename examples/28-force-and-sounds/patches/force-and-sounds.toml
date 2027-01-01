@@ -1,0 +1,34 @@
+# Strong notes open the filter, and one button goes through four sounds.
+[inputs]
+keys = "midi"
+next = "on_off"
+
+[outputs]
+out = "midi"
+
+# Before the notes, so that each one starts with its own filter. CC 74 opens
+# that of many synthesizers.
+[[flows]]
+from = "keys"
+through = [
+  { node = "filter", type = "note" },
+  { node = "from_velocity" },
+  { node = "range", out = [0.3, 1] },
+  { node = "to_cc", cc = 74, channel = 1 },
+]
+to = "out"
+
+[[flows]]
+from = "keys"
+to = "out"
+
+# Piano, organ, strings and lead on a General MIDI synthesizer. Programs count
+# from 0.
+[[flows]]
+from = "next"
+through = [
+  { node = "to_selector", positions = 4, mode = "next" },
+  { node = "map", in = [0, 1, 2, 3], out = [0, 16, 48, 80] },
+  { node = "to_program", channel = 1 },
+]
+to = "out"

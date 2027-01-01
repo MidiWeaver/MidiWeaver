@@ -31,7 +31,7 @@ through = [
 to = "out"
 ```
 
-[`filter`](filter.md) leaves out the other messages, such as the pedal, which the first flow already sends.
+[`filter`](filter.md) leaves out the other messages, such as the pedal, which the first flow already sends. The example `28-force-and-sounds` does this too.
 
 ## Move a setting
 With `to = "$name"`, the value sets a [parameter](../reference/patch-toml.md#flows-that-set-a-parameter). It is set before the notes of the same instant: a note already uses the value that it gives. What is left of the MIDI goes nowhere, so no `filter` is needed.

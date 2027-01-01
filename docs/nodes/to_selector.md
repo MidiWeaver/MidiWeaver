@@ -32,7 +32,7 @@ through = [
 to = "out"
 ```
 
-For sounds that do not follow one another, [`map`](map.md) goes in between: `{ node = "map", in = [0, 1, 2, 3], out = [4, 12, 30, 31] }`.
+For sounds that do not follow one another, [`map`](map.md) goes in between: `{ node = "map", in = [0, 1, 2, 3], out = [4, 12, 30, 31] }`. The example `28-force-and-sounds` does this.
 
 To go through the values of a setting, the flow sets a `selector` [parameter](../reference/patch-toml.md#flows-that-set-a-parameter):
 

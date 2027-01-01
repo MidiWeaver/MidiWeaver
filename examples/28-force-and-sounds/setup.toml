@@ -1,0 +1,10 @@
+# The button goes on from this sound: the first press gives the second one.
+[[send]]
+to = "synth"
+channel = 1
+program = 0
+
+[[routes]]
+use = "force-and-sounds"
+inputs = { keys = "keyboard", next = "next_button" }
+to = "synth"
