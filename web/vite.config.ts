@@ -63,6 +63,8 @@ export default defineConfig({
     modulePreload: { polyfill: false },
   },
   server: {
+    // The logo is in `media`, beside this folder.
+    fs: { allow: [".", "../media"] },
     // `midiweaver web`, for what the page asks.
     proxy: { "/api": { target: "http://localhost:8080", ws: true } },
   },

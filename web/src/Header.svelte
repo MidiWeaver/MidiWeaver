@@ -1,4 +1,6 @@
 <script lang="ts">
+  import icon from "../../media/midiweaver-icon.svg";
+  import logo from "../../media/midiweaver-logo.svg";
   import DraftBar from "./DraftBar.svelte";
   import Icon from "./Icon.svelte";
   import Languages from "./Languages.svelte";
@@ -18,7 +20,11 @@
 </script>
 
 <header>
-  <b class={{ alone: !link.known }}>MidiWeaver</b>
+  <!-- With the name where there is room for it, if not the icon alone. -->
+  <picture class={{ alone: !link.known }}>
+    {#if link.known}<source media="(max-width: 1599px)" srcset={icon} />{/if}
+    <img src={logo} alt="MidiWeaver" />
+  </picture>
   {#if link.known}
     <nav aria-label={w.sections}>
       <a href="#setup" aria-current={page === "setup" ? "page" : undefined}>{w.setup}</a>
@@ -77,6 +83,11 @@
     padding: 12px 28px;
     background: var(--bar);
     color: var(--on-bar);
+  }
+
+  img {
+    height: 36px;
+    display: block;
   }
 
   .space {
@@ -142,19 +153,21 @@
       gap: 8px 12px;
     }
 
-    header > b:not(.alone) {
-      display: none;
-    }
-
     nav {
       gap: 16px;
     }
   }
 
-  @media (max-width: 1250px) {
+  @media (max-width: 1280px) {
     header {
       padding: 12px 20px;
       gap: 8px;
+    }
+  }
+
+  @media (max-width: 1150px) {
+    picture:not(.alone) {
+      display: none;
     }
   }
 
@@ -169,6 +182,10 @@
     header {
       padding: 10px 16px;
       gap: 8px;
+    }
+
+    img {
+      height: 30px;
     }
 
     nav {
