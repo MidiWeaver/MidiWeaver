@@ -81,7 +81,7 @@ pub fn web(dir: &Path, options: &Options) -> Result<(), String> {
     let server = Arc::new(Server {
         page,
         access,
-        watch: Watch::start(&dir, &control::folders()),
+        watch: Watch::start(&dir, control::folders),
         dir,
         attempts: Mutex::new(()),
     });

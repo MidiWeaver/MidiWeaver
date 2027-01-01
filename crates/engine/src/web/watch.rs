@@ -104,10 +104,11 @@ pub struct Page {
 }
 
 impl Watch {
-    /// `folders` are those where an engine may have its socket.
-    pub fn start(dir: &Path, folders: &[PathBuf]) -> Self {
+    /// `folders` gives those where an engine may have its socket. That of a
+    /// service only exists while it runs.
+    pub fn start(dir: &Path, folders: impl Fn() -> Vec<PathBuf> + Send + 'static) -> Self {
         let watch = Self::default();
-        let (own, dir, folders) = (watch.clone(), dir.to_owned(), folders.to_owned());
+        let (own, dir) = (watch.clone(), dir.to_owned());
         thread::spawn(move || {
             loop {
                 own.wait();
@@ -320,7 +321,7 @@ type Marks = BTreeMap<PathBuf, (SystemTime, u64)>;
 struct Follower<'a> {
     watch: &'a Watch,
     dir: &'a Path,
-    folders: &'a [PathBuf],
+    folders: &'a dyn Fn() -> Vec<PathBuf>,
     engine: Option<Engine>,
     /// Without a configuration, the engine has no value to give.
     has_values: bool,
@@ -339,7 +340,7 @@ struct Follower<'a> {
 }
 
 impl<'a> Follower<'a> {
-    fn new(watch: &'a Watch, dir: &'a Path, folders: &'a [PathBuf]) -> Self {
+    fn new(watch: &'a Watch, dir: &'a Path, folders: &'a dyn Fn() -> Vec<PathBuf>) -> Self {
         Self {
             watch,
             dir,
@@ -394,7 +395,7 @@ impl<'a> Follower<'a> {
     fn read_state(&mut self) {
         let mut problem = None;
         if self.engine.is_none() {
-            match Engine::find(self.folders, self.dir) {
+            match Engine::find(&(self.folders)(), self.dir) {
                 Ok(engine) => self.engine = engine,
                 Err(several) => problem = Some(several),
             }
@@ -555,12 +556,11 @@ mod tests {
     #[test]
     fn the_stage_locks_every_page() {
         let folder = folder("watch-stage");
-        let folders = [folder.clone()];
         let config = on_stage();
         let (socket, _, engine, play) = run_config(&folder, "stage", &config);
         let push = Router::new(&config).input("push").unwrap();
         play.send(Event::Initial(push, true)).unwrap();
-        let watch = Watch::start(Path::new("/x/stage"), &folders);
+        let watch = Watch::start(Path::new("/x/stage"), there(&folder));
         let mut page = watch.page();
         let mut names = Vec::new();
         let mut wait = |on: bool, switch: Value| {
@@ -603,11 +603,23 @@ mod tests {
         fs::remove_dir_all(folder).unwrap();
     }
 
+    /// Like `/run/midiweaver-pi`, which comes and goes with the service.
+    fn there(folder: &Path) -> impl Fn() -> Vec<PathBuf> + Send + 'static {
+        let folder = folder.to_owned();
+        move || {
+            folder
+                .exists()
+                .then(|| folder.clone())
+                .into_iter()
+                .collect()
+        }
+    }
+
     #[test]
     fn a_page_follows_the_engine() {
         let folder = folder("watch");
         let folders = [folder.clone()];
-        let watch = Watch::start(Path::new("/x/06-scenes"), &folders);
+        let watch = Watch::start(Path::new("/x/06-scenes"), there(&folder));
         let (mut page, finds_pins) = (watch.page(), std::cell::Cell::new(false));
         page.look_for(&json!({ "inputs": { "keys": { "type": "midi", "device": "MPK" } } }));
         // The last news of each kind: some only come once.
