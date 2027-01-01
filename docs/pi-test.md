@@ -37,6 +37,8 @@ For the circuits (parts C and D), take only the rows of the circuits that you bu
 | [Switches on an MCP23017](hardware/mcp23017.md#parts) | 1 MCP23017-E/SP, switches or buttons, 100 nF |
 | [Switches on the Pi](hardware/gpio-switches.md#parts) | switches or buttons |
 | [Encoders](hardware/encoders.md#parts) | encoders with a push button, such as the EC11 or a KY-040 module |
+| [On/off pedals](hardware/sustain-pedal.md#parts) | a pedal such as the Yamaha FC4A or the M-Audio SP-2, 1 mono socket for a 6.35 mm jack with a switch, 1 kΩ, 10 kΩ |
+| [Half-damper pedals](hardware/half-damper-pedal.md#parts) | a pedal such as the Yamaha FC3A, 1 stereo socket for a 6.35 mm jack, 1 MCP3008-I/P, 220 Ω, 1 kΩ, 100 kΩ, 2 × 100 nF |
 
 - The chips are in [DIP packages](hardware/README.md#choosing-the-parts), and the resistors have [these colours](hardware/README.md#resistor-colours).
 - Take a few 10 kΩ resistors, for long wires on switches and encoders.
@@ -254,14 +256,17 @@ For each circuit:
 | 5 | Encoders on the MCP23017 | [Encoders](hardware/encoders.md#on-an-mcp23017) (I2C) | `14-wired-encoder`, with the MCP23017 lines |
 | 6 | DIN output | [DIN output](hardware/midi-din-out.md#check) (serial port) | `00-passthrough` |
 | 7 | DIN input | [DIN input](hardware/midi-din-in.md#check) (serial port) | `15-midi-din` |
+| 8 | On/off pedals | [On/off pedals](hardware/sustain-pedal.md#check) | `29-pedals`, without `sustain` |
+| 9 | Half-damper pedal | [Half-damper pedals](hardware/half-damper-pedal.md#check) (SPI) | `29-pedals` |
 
-Circuits 1, 2 and 6 need no chip: begin with them. The pins of the Pi that part D uses are GPIO5, 6 and 13 for the encoder, and GPIO22 (pin 15) for the switch: wire them there from the start.
+Circuits 1, 2 and 6 need no chip: begin with them. The pins of the Pi that part D uses are GPIO5, 6 and 13 for the encoder, and GPIO22 (pin 15) for the switch: wire them there from the start. Circuit 8 takes GPIO22 in its turn, then GPIO23 (pin 16) for a second pedal: unplug the switch first.
 
 | Example | Do | Expect |
 |---|---|---|
 | `02-gpio` | turn the pot fully both ways; press and release the switch | CC 91 from 0 to 127; one note on channel 10 per press |
 | `14-wired-encoder` | follow [Check](hardware/encoders.md#check); then turn slowly, turn as fast as you can, and press the button | CC 74 starts at 38, goes the right way and stops at 0 and 127; one note on channel 10 per press |
 | `15-midi-din` | with both sockets wired, play a DIN keyboard into the Pi | the synth reacts as if wired directly |
+| `29-pedals` | before plugging each pedal in, measure its plug as its guide says; hold a chord and press each pedal quickly, then the half-damper one slowly; pull out the plug of each on/off pedal while you hold it down | CC 66 and 67 go to 127 when pressed and back to 0 when released or pulled out; CC 64 goes from 0 to 127 and takes the values in between; no note stays. Report the model of each pedal, what you measured on its plug, and the two values of `monitor` at the ends of the half-damper one |
 
 ### Pots and switches
 With `02-gpio`, check the two default filters. First stop `run` and use [`midiweaver monitor`](reference/commands.md#monitor) on the folder: press the switch 50 times, leave the pot still for the last 5 seconds, then press Ctrl-C. Report its last lines. Then, with `run`:

@@ -301,10 +301,11 @@ class Board:
             self.text(cx, y + 92, "where the wires are soldered" if side == "back" else "where the cable goes", 11)
         self.parts.append(f"{ref}: {label}, next to the breadboard")
 
-    def jack_socket(self, ref, label, x):
-        """A 3.5 mm mono socket. The places of its lugs depend on the model, so
-        the plug in it shows which lug is which: the tip or the sleeve."""
-        y, self.low = BOTTOM + 14, BOTTOM + 120
+    def jack_socket(self, ref, label, x, ring=False, switch=False):
+        """A jack socket. The places of its lugs depend on the model, so the plug
+        in it shows which lug is which. `switch`: the contact that the tip
+        pushes away when the plug goes in."""
+        y, self.low = BOTTOM + 14, BOTTOM + (134 if switch else 120)
         metal, edge = "#d5dbe1", "#5b636b"
         self.below.append(
             f'<path d="M{x - 40} {y - 9} l8 -5 h14 l5 5 v18 l-5 5 h-14 l-8 -5 z" fill="{metal}" stroke="{edge}"/>'
@@ -313,7 +314,18 @@ class Board:
             f'<rect x="{x + 70}" y="{y - 26}" width="60" height="52" rx="6" fill="#33373b"/>'
             f'<path d="M{x + 130} {y} h26" stroke="#33373b" stroke-width="10"/>'
         )
-        for pin, name, px in (("T", "tip", x - 25), ("S", "sleeve", x + 35)):
+        lugs = [("T", "tip", x - 25), ("S", "sleeve", x + 35)]
+        if ring:
+            self.below.append(f'<rect x="{x + 21}" y="{y - 14}" width="6" height="28" fill="#111"/>')
+            lugs[1:] = [("R", "ring", x + 7), ("S", "sleeve", x + 48)]
+        if switch:
+            self.below.append(
+                f'<path d="M{x - 80} {y} h22 l8 -7" fill="none" stroke="{edge}" stroke-width="4"/>'
+                f'<circle cx="{x - 80}" cy="{y}" r="7" fill="{metal}" stroke="{edge}"/>'
+            )
+            lugs.append(("TN", "switch", x - 80))
+            self.text(x + 50, y + 104, "switch: touches the tip only with no plug in", 11)
+        for pin, name, px in lugs:
             self.points[f"{ref}.{pin}"] = (px, y)
             self.text(px, y + 30, name, 11, weight="bold", layer=self.below)
         self.text(x + 50, y + 60, f"{ref}  {label}", 11, weight="bold")
@@ -517,7 +529,7 @@ def rounded(points, radius=7):
 
 
 GPIO = {
-    3: "SDA", 5: "SCL", 7: "GPIO4", 8: "TXD", 10: "RXD", 11: "GPIO17", 13: "GPIO27",
+    3: "SDA", 5: "SCL", 7: "GPIO4", 8: "TXD", 10: "RXD", 11: "GPIO17", 13: "GPIO27", 15: "GPIO22",
     19: "MOSI", 21: "MISO", 23: "SCLK", 24: "CE0", 29: "GPIO5", 31: "GPIO6",
     33: "GPIO13", 37: "GPIO26", 38: "GPIO20", 40: "GPIO21",
 }  # fmt: skip
@@ -766,9 +778,63 @@ def gate_input():
     return b
 
 
+def sustain_pedal():
+    b = Board(
+        "sustain-pedal",
+        "On/off pedal",
+        [*LUGS, "For a pedal that is closed at rest."],
+    )
+    b.two_legs("R11", "10 kΩ", "i12", "i16", "resistor")
+    b.two_legs("R12", "1 kΩ", "g20", "g16", "resistor")
+    b.jack_socket("J6", "pedal", 245, switch=True)
+    b.wire("J1.1", "T+3", RED, ["y250", "c3"])
+    b.wire("J1.6", "T-7", BLACK, ["y240", "c7"])
+    b.wire("J1.15", "j20", BLUE, ["y230", "c20"])
+    b.wire("j12", "T+11", RED)
+    b.wire("f16", "e16", TEAL)
+    b.wire("a16", "J6.T", TEAL, ["y665", b.over("J6.T")])
+    b.wire("B-5", "J6.TN", BLACK, ["y645", b.over("J6.TN")])
+    b.wire("B-13", "J6.S", BLACK, ["y645", b.over("J6.S")])
+    b.wire("T-29", "B-29", BLACK)
+    return b
+
+
+def half_damper_pedal():
+    b = Board(
+        "half-damper-pedal",
+        "Half-damper pedal on an MCP3008",
+        [*LUGS, "More pedals: same wiring, on CH1 to CH7 (e6 to e12)."],
+    )
+    b.chip("U1", "MCP3008-I/P", 16, 5)
+    b.two_legs("C1", "100 nF", "g6", "g7", "capacitor")
+    b.two_legs("C5", "100 nF", "c15", "c13", "capacitor")
+    b.two_legs("R15", "1 kΩ", "d15", "d19", "resistor")
+    b.two_legs("R14", "100 kΩ", "c23", "c19", "resistor")
+    b.two_legs("R13", "220 Ω", "d23", "d27", "resistor")
+    b.jack_socket("J7", "pedal", 330, ring=True)
+    b.wire("J1.1", "T+1", RED, ["y250", "c1"])
+    b.wire("J1.6", "T-3", BLACK, ["y240", "c3"])
+    b.wire("J1.23", "j8", BLUE, ["y210", "c8"])
+    b.wire("J1.21", "j9", GREEN, ["y220", "c9"])
+    b.wire("J1.19", "j10", ORANGE, ["y230", "c10"])
+    b.wire("J1.24", "j11", PURPLE, ["y240", "c11"])
+    b.wire("j5", "T+4", RED)
+    b.wire("j6", "T+5", RED)
+    b.wire("j7", "T-7", BLACK)
+    b.wire("j12", "T-13", BLACK)
+    b.wire("b5", "b15", TEAL)
+    b.wire("a13", "B-13", BLACK)
+    b.wire("a23", "B+23", RED)
+    b.wire("a19", "J7.R", TEAL, ["y655", b.over("J7.R")])
+    b.wire("a27", "J7.T", BROWN, ["y675", b.over("J7.T")])
+    b.wire("B-17", "J7.S", BLACK, ["y645", b.over("J7.S")])
+    rails(b)
+    return b
+
+
 LAYOUTS = (
     mcp3008, mcp23017_switches, mcp23017_encoders, gpio_switches, gpio_encoders, midi_din_out, midi_din_in,
-    cv_input, gate_input,
+    sustain_pedal, half_damper_pedal, cv_input, gate_input,
 )  # fmt: skip
 
 

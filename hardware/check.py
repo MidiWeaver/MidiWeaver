@@ -43,6 +43,8 @@ GUIDED = {
     "mcp23017-encoders": ["mcp23017.md", "encoders.md"],
     "gpio-switches": ["gpio-switches.md"],
     "gpio-encoders": ["encoders.md"],
+    "sustain-pedal": ["sustain-pedal.md"],
+    "half-damper-pedal": ["half-damper-pedal.md"],
 }
 AFTER_V1 = {"cv-input", "gate-input"}
 
@@ -50,6 +52,7 @@ AFTER_V1 = {"cv-input", "gate-input"}
 # are those of the others, or free. Any other pin left open is a mistake.
 OPEN_PINS = {
     "mcp3008-potentiometers": {"U1": {2, 3, 4, 5, 6, 7}},
+    "half-damper-pedal": {"U1": {2, 3, 4, 5, 6, 7, 8}},
     "mcp23017-switches": {"U2": {1, 2, 3, 4, 5, 6, 22, 23, 24, 25, 26, 27}},
     "mcp23017-encoders": {"U2": {1, 2, 3, 7, 24, 25, 26, 27}},
 }
@@ -343,8 +346,14 @@ def rows(text):
     return found
 
 
+# The pins of a jack socket, by what the guides call them.
+LUGS = {"tip": "T", "ring": "R", "sleeve": "S", "switch": "TN"}
+
+
 def numbers(cell):
-    """The pins of a cell: `VDD (16), VREF (15)`, `A0..A2 (15..17)`, or `1, 2 and 3`."""
+    """The pins of a cell: `VDD (16), VREF (15)`, `A0..A2 (15..17)`, `1, 2 and 3`, or `tip`."""
+    if cell in LUGS:
+        return [LUGS[cell]]
     groups = re.findall(r"\((?:pins? )?([\d. ]+)\)", cell)
     if not groups:
         groups = re.findall(r"\d+", cell) if re.fullmatch(r"[\d, and]+", cell) else []
@@ -357,9 +366,10 @@ def numbers(cell):
 
 def wiring(schematic, guide, text, problems):
     """The tables that give the connections, pin by pin."""
-    columns = {"DIN socket": "J"} | {core(schematic.parts[ref][0]).split("-")[0]: ref for ref in schematic.chips()}
+    columns = {core(schematic.parts[ref][0]).split("-")[0]: ref for ref in schematic.chips()}
     columns |= {name.removesuffix("M"): ref for name, ref in columns.items()}
-    columns["DIN socket"] = next((ref for ref in schematic.parts if kind(ref) == "J" and ref != "J1"), None)
+    socket = next((ref for ref in schematic.parts if kind(ref) == "J" and ref != "J1"), None)
+    columns |= {"DIN socket": socket, "Jack socket": socket}
     columns["Pi 3, 3+, 4 and 5"] = "J1"
     written, supplies, tables = set(), set(), 0
     for heads, lines in rows(text):
@@ -467,7 +477,7 @@ def pin_names(where, text, schematics, problems):
 
 
 WORDS = {"R": "resistor", "C": "capacitor", "D": "diode", "U": "", "RV": "potentiometers", "SW": "switches",
-         "ENC": "encoders", "J": "DIN socket"}  # fmt: skip
+         "ENC": "encoders", "J": "socket"}  # fmt: skip
 
 
 def parts_list(schematics, names, texts, problems):

@@ -89,6 +89,16 @@ MISTAKES = {
         "| 4 | GPIO15, RXD (10) |", "| 4 | GPIO14, TXD (8) |",
         "4 | GPIO14, TXD (8): not connected in midi-din-in",
     ),
+    "the lugs of a socket exchanged": (
+        "half-damper-pedal", "docs/hardware/half-damper-pedal.md",
+        "| ring | 1 kΩ | CH0 (1) |", "| tip | 1 kΩ | CH0 (1) |",
+        "tip | 1 kΩ | CH0 (1): no such part between them in half-damper-pedal",
+    ),
+    "a lug that is wired elsewhere in the schematic": (
+        "sustain-pedal", "docs/hardware/sustain-pedal.md",
+        "| switch | – | GND (6) |", "| switch | – | 3.3 V (1) |",
+        "switch | – | 3.3 V (1): not connected in sustain-pedal",
+    ),
     "a wrong part in a table": (
         "midi-din-out", "docs/hardware/midi-din-out.md",
         "| 5 | 10 Ω | GPIO14, TXD (8) |", "| 5 | 33 Ω | GPIO14, TXD (8) |",

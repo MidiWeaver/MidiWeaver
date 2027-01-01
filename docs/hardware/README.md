@@ -10,6 +10,8 @@
 | [MCP3008](mcp3008.md) | up to 8 potentiometers | SPI |
 | [MCP23017](mcp23017.md) | up to 14 switches | I2C |
 | [Switches on the Pi](gpio-switches.md) | up to 17 switches | GPIO |
+| [On/off pedals](sustain-pedal.md) | a sustain pedal with a switch, such as the Yamaha FC4A or the M-Audio SP-2 | GPIO |
+| [Half-damper pedals](half-damper-pedal.md) | a pedal that follows the foot, such as the Yamaha FC3A | SPI, with an MCP3008 |
 | [Encoders](encoders.md) | up to 5 on the Pi, 4 per MCP23017 | GPIO or I2C |
 
 MidiWeaver supports the Raspberry Pi 3, 3+, 4 and 5, with Raspberry Pi OS 64-bit (Bookworm or later). The 40-pin header and the pins used are the same on all of them.
@@ -28,7 +30,7 @@ Everything can be tried on a breadboard, without a printed circuit board. The sa
 - Shops may write PDIP or SPDIP for DIP. The resistors, capacitors and diodes are through-hole parts, with long legs.
 - A DIP chip goes across the middle gap of the breadboard. A notch or a dot marks the side of pin 1; the pins are then numbered counterclockwise, seen from above.
 - Female-to-male jumper wires connect the header of the Pi to the breadboard.
-- The pins of a DIN socket do not line up with the holes of a breadboard: solder wires to them.
+- The pins of a DIN socket, and the lugs of most jack sockets, do not line up with the holes of a breadboard: solder wires to them.
 
 ## Resistor colours
 The bands give the value. The last one stands a little apart: read from the other end. Resistors of 5 % have four bands, those of 1 % have five:
@@ -39,7 +41,9 @@ The bands give the value. The last one stands a little apart: read from the othe
 | 33 Ω | orange, orange, black, gold | orange, orange, black, gold, brown |
 | 220 Ω | red, red, brown, gold | red, red, black, black, brown |
 | 470 Ω | yellow, violet, brown, gold | yellow, violet, black, black, brown |
+| 1 kΩ | brown, black, red, gold | brown, black, black, brown, brown |
 | 10 kΩ | brown, black, orange, gold | brown, black, black, red, brown |
+| 100 kΩ | brown, black, yellow, gold | brown, black, black, orange, brown |
 
 Some colours look alike, such as red and orange: check with a multimeter. A resistor works in either direction.
 

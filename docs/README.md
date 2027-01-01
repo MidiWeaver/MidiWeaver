@@ -53,6 +53,8 @@ You describe this in a few text files, without programming.
 - [Switches, with an MCP23017](hardware/mcp23017.md)
 - [Switches, directly on the Pi](hardware/gpio-switches.md)
 - [Encoders](hardware/encoders.md)
+- [On/off pedals](hardware/sustain-pedal.md)
+- [Half-damper pedals](hardware/half-damper-pedal.md)
 
 ## For developers
 - [Design](design.md) and long-term direction
