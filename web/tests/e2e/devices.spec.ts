@@ -185,6 +185,11 @@ test("a wired switch is found by pressing it", async ({ page }) => {
   await page.getByRole("button", { name: "Add something wired" }).click();
   await expect(page.getByRole("button", { name: /^MIDI OUT socket/ })).toBeDisabled();
   await page.getByRole("button", { name: /^Button or switch/ }).click();
+  // Without an engine, a pin can still be chosen.
+  studio.tell({ engine: { runs: false, problem: null } });
+  await expect(panel(page)).toContainText("The engine has to run to find it.");
+  await expect(panel(page)).toContainText("Or choose a free pin");
+  studio.tell({ engine: { runs: true, problem: null, scenes: [], devices: {} } });
   await page.getByRole("button", { name: "Find its pin" }).click();
   await expect.poll(() => studio.asked).toContainEqual({ call: "listen", controls: true, pins: true });
   studio.tell({ heard: [{ type: "pin", pin: 22 }] });

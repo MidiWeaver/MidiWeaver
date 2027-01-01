@@ -754,6 +754,7 @@
     "findPins": "Trouver ses broches",
     "findPin": "Trouver sa broche",
     "finding": "J’écoute les broches libres…",
+    "engineFinds": "Le moteur doit tourner pour trouver ses broches.",
     "cannotFind": "Impossible de lire les broches",
     "orPin": "Ou choisissez une broche libre",
     "orPins": "Ou choisissez deux broches libres, A puis B",

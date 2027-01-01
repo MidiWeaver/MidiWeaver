@@ -751,6 +751,7 @@
     "findPins": "Find its pins",
     "findPin": "Find its pin",
     "finding": "Listening to the free pins…",
+    "engineFinds": "The engine has to run to find it.",
     "cannotFind": "The pins cannot be read",
     "orPin": "Or choose a free pin",
     "orPins": "Or choose two free pins, A then B",
