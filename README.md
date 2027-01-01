@@ -1,6 +1,6 @@
 # MidiWeaver
 
-<img src="docs/logo.svg" alt="" width="128">
+<img src="docs/logo.svg" alt="" width="480">
 
 [![CI](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/ci.yml?query=branch%3Amain)
 [![Security audit](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/audit.yml/badge.svg?branch=main)](https://github.com/MidiWeaver/MidiWeaver/actions/workflows/audit.yml)
