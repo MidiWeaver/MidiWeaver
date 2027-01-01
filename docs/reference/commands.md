@@ -144,7 +144,7 @@ See [See and set MidiWeaver in a browser](../guides/web.md).
 - After a wrong code, the answer waits for a second.
 
 ## latency
-Sends 1000 messages to one port and times their return on another. For [DIN sockets](../hardware/midi-din-in.md#check), give the serial port, such as `ttyAMA0`. [Trying MidiWeaver on a Pi](../pi-test.md#4-latency) explains how to use it.
+Sends 1000 messages to one port and times their return on another. For [DIN sockets](../hardware/midi-din-in.md#check), give the serial port, such as `ttyAMA0`. [Build, install and test on a Pi](../pi-test.md#7-latency-and-computing-time) explains how to use it.
 
 ## bench
 Plays a configuration without any device, as fast as possible, and shows how long the engine takes to react to each event. Nothing is sent. With a folder, it plays what this configuration listens to: chords on the keyboards, then every control.
