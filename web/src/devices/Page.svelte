@@ -46,7 +46,11 @@
     <div class="list">
       <DraftNotes {draft} />
       <p class="all">{w.devices.allScenes}</p>
-      {#if problem}
+      {#if desk.link.engine && !desk.link.engine.runs}
+        <p class="note" role="status">{w.devices.engineSees}</p>
+      {:else if desk.link.engine && desk.link.ports === null}
+        <p class="note" role="status">{w.devices.engineSilent}</p>
+      {:else if problem}
         <p class="note" role="status"><b>{w.devices.noMidi}</b> : {problem}</p>
       {/if}
       {#if desk.fresh.length}

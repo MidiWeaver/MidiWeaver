@@ -24,7 +24,7 @@ type News = {
   engine?: Engine;
   live?: Live | null;
   load?: Load;
-  ports?: Ports;
+  ports?: Ports | null;
   heard?: Heard[];
   trial?: Trial;
   sound?: { id: number; played: Played[] };
@@ -71,7 +71,8 @@ export class Link {
   stage = $state.raw<Stage | null>(null);
   /** It has just ended, and nobody has gone back to the page yet. */
   over = $state(false);
-  ports = $state.raw<Ports | null>(null);
+  /** `null` when nothing can tell, such as without an engine. */
+  ports = $state.raw<Ports | null>();
   /** Of the patch that this page tries. */
   trial = $state.raw<Trial | null>(null);
   /** Why the last request was refused. */
@@ -241,7 +242,7 @@ export class Link {
     }
     if (news.engine) this.engine = news.engine;
     if (news.load) this.load = news.load;
-    if (news.ports) this.ports = news.ports;
+    if (news.ports !== undefined) this.ports = news.ports;
     for (const heard of news.heard ?? []) {
       for (const { hear } of [...this.#listeners]) hear(heard);
     }
