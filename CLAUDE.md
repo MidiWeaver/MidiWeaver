@@ -29,6 +29,13 @@ Cargo workspace:
 - One branch per feature, started from the latest `main`. Open its pull request when it is ready for review, without asking first, then watch it until it is merged or closed.
 - Small adjustments and fixes can share one pull request, even when they are not related: one commit for each.
 - Never merge, queue or bypass a rule without the maintainer's explicit agreement.
+- Exception, agreed by the maintainer: the daily task for Dependabot may push fixes to the branches of the pull requests that `dependabot[bot]` opened, and queue, without asking, those for which all of this is true:
+  - On the latest commit, every required check is green, and no other one has failed or still runs. Nobody asked for a change.
+  - Only Dependabot and this task have pushed to the branch.
+  - The new version keeps what the old one could do: not a major version, nor for `0.x` versions a change of the `x`.
+  - The rules above on dependencies hold, and nothing had to change in `crates/*/src`, nor in the CI workflows beyond the version of an action.
+
+  The others wait for the maintainer, even once they are fixed.
 
 ## Commands
 - `cargo fmt --all --check`
