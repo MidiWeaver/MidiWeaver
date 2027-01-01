@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Help from "../Help.svelte";
   import Icon from "../Icon.svelte";
   import type { Input, Reads, Value } from "../lib/config";
   import {
@@ -37,6 +38,7 @@
     unlink,
     usesOf,
   } from "../lib/doc";
+  import { HELP, helpOfControl } from "../lib/help";
   import { isIcon } from "../lib/icons";
   import { type Given, chain, readSize } from "../lib/nodes";
   import { isFrom, isOf } from "../lib/ports";
@@ -196,7 +198,11 @@
   </label>
 {/snippet}
 
-<h2><Icon name={icon} color="var(--{kind})" />{name}</h2>
+<div class="titled">
+  <h2><Icon name={icon} color="var(--{kind})" />{name}</h2>
+  <!-- There is nothing to wire any more in a box that is finished. -->
+  <Help page={closed ? HELP.lock : helpOfControl(input)} about={name} />
+</div>
 
 <div class="meter">
   <div class="line">

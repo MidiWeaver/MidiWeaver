@@ -1,7 +1,9 @@
 <script lang="ts">
   import StepEditor from "../devices/StepEditor.svelte";
+  import Help from "../Help.svelte";
   import type { Bench } from "../lib/bench.svelte";
   import type { Kind, NodeFile, PatchNode } from "../lib/config";
+  import { helpOfNode } from "../lib/help";
   import { type NodeName, lineOf, nameOf, plugIn, readable } from "../lib/patch";
   import { dropNode, moveNode, setRhythm } from "../lib/patch-edit";
   import { preferences } from "../lib/prefs.svelte";
@@ -64,7 +66,10 @@
 
 {#if node && flow && now}
   <div>
-    <h2><NodeTitle name={node.node} title={words[0] ?? ""} /> <code>{node.node}</code></h2>
+    <div class="titled">
+      <h2><NodeTitle name={node.node} title={words[0] ?? ""} /> <code>{node.node}</code></h2>
+      <Help page={helpOfNode(node.node)} about={node.node} />
+    </div>
     <p>{words[1]}</p>
   </div>
   {#if now.broken === place}

@@ -1,6 +1,8 @@
 <!-- What can be put at a place of a line. -->
 <script lang="ts">
+  import Help from "../Help.svelte";
   import type { Bench } from "../lib/bench.svelte";
+  import { HELP } from "../lib/help";
   import { type NodeName, NODES, type Offer, offers } from "../lib/patch";
   import { putNode } from "../lib/patch-edit";
   import { preferences } from "../lib/prefs.svelte";
@@ -42,7 +44,10 @@
 
 {#if now}
   <div>
-    <h2>{kind ? p.becomes[kind] : p.add}</h2>
+    <div class="titled">
+      <h2>{kind ? p.becomes[kind] : p.add}</h2>
+      <Help page={HELP.nodes} about={p.add} />
+    </div>
     {#if kind}<p>{p.carries[kind]}</p>{/if}
     {#if wanted}<p>{p.wants(now.target.name, wanted)}</p>{/if}
   </div>

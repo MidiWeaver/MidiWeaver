@@ -1,9 +1,11 @@
 <script lang="ts">
+  import Help from "../Help.svelte";
   import Icon from "../Icon.svelte";
   import type { Input, Port } from "../lib/config";
   import { DEVICE_ICONS } from "../lib/control";
   import type { Desk } from "../lib/desk.svelte";
   import { add, freeName, isFree } from "../lib/doc";
+  import { HELP } from "../lib/help";
   import { nameFor, shortName } from "../lib/ports";
   import { preferences } from "../lib/prefs.svelte";
   import Icons from "./Icons.svelte";
@@ -38,7 +40,10 @@
 </script>
 
 <div>
-  <h2>{w.usbTitle}</h2>
+  <div class="titled">
+    <h2>{w.usbTitle}</h2>
+    <Help page={HELP.usb} about={w.usbTitle} />
+  </div>
   {#if !port && !isAbsent}<p>{w.usbHelp}</p>{/if}
 </div>
 {#if !port && !isAbsent}

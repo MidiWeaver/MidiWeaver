@@ -2,7 +2,9 @@
 <script lang="ts">
   import DraftNotes from "../DraftNotes.svelte";
   import FileText from "../devices/FileText.svelte";
+  import Help from "../Help.svelte";
   import type { Desk } from "../lib/desk.svelte";
+  import { HELP } from "../lib/help";
   import { preferences } from "../lib/prefs.svelte";
   import Live from "./Live.svelte";
   import Panic from "./Panic.svelte";
@@ -17,11 +19,23 @@
 <main id="settings">
   <DraftNotes draft={desk.draft} quiet={desk.holes > 0} />
   <div class="sides">
-    <section aria-label={b.tempo}><h1>{b.tempo}</h1><Tempo {desk} /></section>
+    <section aria-label={b.tempo}>
+      <div class="titled"><h1>{b.tempo}</h1><Help page={HELP.tempo} about={b.tempo} /></div>
+      <Tempo {desk} />
+    </section>
     <div>
-      <section aria-label={b.boot}><h1>{b.boot}</h1><Start {desk} /></section>
-      <section aria-label={w.panic}><h1>{w.panic}</h1><Panic {desk} /></section>
-      <section aria-label={w.stage.title}><h1>{w.stage.title}</h1><Live {desk} /></section>
+      <section aria-label={b.boot}>
+        <div class="titled"><h1>{b.boot}</h1><Help page={HELP.boot} about={b.boot} /></div>
+        <Start {desk} />
+      </section>
+      <section aria-label={w.panic}>
+        <div class="titled"><h1>{w.panic}</h1><Help page={HELP.panic} about={w.panic} /></div>
+        <Panic {desk} />
+      </section>
+      <section aria-label={w.stage.title}>
+        <div class="titled"><h1>{w.stage.title}</h1><Help page={HELP.live} about={w.stage.title} /></div>
+        <Live {desk} />
+      </section>
     </div>
   </div>
   <div class="files">

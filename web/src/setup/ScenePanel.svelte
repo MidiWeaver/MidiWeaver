@@ -1,7 +1,9 @@
 <!-- What starts a scene, what it sends, and the scene itself. -->
 <script lang="ts">
   import NameField from "../devices/NameField.svelte";
+  import Help from "../Help.svelte";
   import type { Board } from "../lib/board.svelte";
+  import { HELP } from "../lib/help";
   import { preferences } from "../lib/prefs.svelte";
   import { buttonsOf, controlsGiving } from "../lib/routes";
   import {
@@ -43,7 +45,10 @@
 
 <section class="panel" aria-label={b.sceneSettings(scene)}>
   <div>
-    <h2>{b.startsIt}</h2>
+    <div class="titled">
+      <h2>{b.startsIt}</h2>
+      <Help page={HELP.scene} about={b.startsIt} />
+    </div>
     <div class="segments" role="group" aria-label={b.startsIt}>
       <button aria-pressed={!launch.one} onclick={() => board.change((doc) => setOne(doc, false))}>
         {b.oneEach}

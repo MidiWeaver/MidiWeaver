@@ -224,6 +224,13 @@
     }
   }
 
+  /* The numbers are enough. */
+  @media (min-width: 601px) and (max-width: 1250px) {
+    button .track {
+      display: none;
+    }
+  }
+
   @media (max-width: 600px) {
     /* A line of its own, under the others. */
     .load {

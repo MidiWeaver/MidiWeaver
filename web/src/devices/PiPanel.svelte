@@ -1,6 +1,8 @@
 <script lang="ts">
+  import Help from "../Help.svelte";
   import Icon from "../Icon.svelte";
   import type { Desk } from "../lib/desk.svelte";
+  import { HELP } from "../lib/help";
   import { preferences } from "../lib/prefs.svelte";
   import Pins from "./Pins.svelte";
 
@@ -10,7 +12,10 @@
 
 {#if desk.locked}
   <div>
-    <h2><Icon name="lock" />{w.isLocked}</h2>
+    <div class="titled">
+      <h2><Icon name="lock" />{w.isLocked}</h2>
+      <Help page={HELP.lock} about={w.isLocked} />
+    </div>
     <p>{w.lockedHelp}</p>
   </div>
   <div>
@@ -28,7 +33,10 @@
   </div>
 {:else}
   <div>
-    <h2>{w.header}</h2>
+    <div class="titled">
+      <h2>{w.header}</h2>
+      <Help page={HELP.wiring} about={w.header} />
+    </div>
     <p>{w.headerHelp}</p>
   </div>
   <Pins hardware={desk.hardware} />

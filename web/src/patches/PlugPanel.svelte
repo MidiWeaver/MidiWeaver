@@ -1,8 +1,10 @@
 <!-- An input or an output of a patch. -->
 <script lang="ts">
   import NameField from "../devices/NameField.svelte";
+  import Help from "../Help.svelte";
   import type { Bench } from "../lib/bench.svelte";
   import type { Kind, PlugFile, PlugTable } from "../lib/config";
+  import { HELP } from "../lib/help";
   import { plugKind, plugSize } from "../lib/patch";
   import { type PlugSide, dropPlug, isPlugFree, renamePlug, setPlug } from "../lib/patch-edit";
   import { preferences } from "../lib/prefs.svelte";
@@ -26,7 +28,10 @@
     bench.edit((file) => setPlug(file, side, name, change));
 </script>
 
-<h2>{side === "inputs" ? p.input : p.output}</h2>
+<div class="titled">
+  <h2>{side === "inputs" ? p.input : p.output}</h2>
+  <Help page={HELP.plug} about={side === "inputs" ? p.input : p.output} />
+</div>
 <div>
   <NameField
     {name}

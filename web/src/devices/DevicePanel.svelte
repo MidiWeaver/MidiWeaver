@@ -1,9 +1,11 @@
 <script lang="ts">
+  import Help from "../Help.svelte";
   import Icon from "../Icon.svelte";
   import type { Output } from "../lib/config";
   import { DEVICE_ICONS } from "../lib/control";
   import type { Desk } from "../lib/desk.svelte";
   import { type Side, controlsOf, isFree, remove, rename, usesOf } from "../lib/doc";
+  import { HELP, helpOfDevice } from "../lib/help";
   import { isIcon } from "../lib/icons";
   import { WAYS, type Way, designate, matching, shortName, stateOf, wayOf } from "../lib/ports";
   import { preferences } from "../lib/prefs.svelte";
@@ -76,7 +78,10 @@
 </script>
 
 <div>
-  <h2><Icon name={icon} />{name}</h2>
+  <div class="titled">
+    <h2><Icon name={icon} />{name}</h2>
+    <Help page={isDin && desk.locked ? HELP.lock : helpOfDevice(device, side)} about={name} />
+  </div>
   {#if about}<p>{about}</p>{/if}
 </div>
 <NameField

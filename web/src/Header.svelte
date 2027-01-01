@@ -2,6 +2,7 @@
   import DraftBar from "./DraftBar.svelte";
   import Icon from "./Icon.svelte";
   import Languages from "./Languages.svelte";
+  import { HELP, address, helpOfFile } from "./lib/help";
   import LoadMeter from "./LoadMeter.svelte";
   import type { Desk } from "./lib/desk.svelte";
   import { preferences } from "./lib/prefs.svelte";
@@ -10,6 +11,10 @@
   const { desk, page }: { desk: Desk; page: Page } = $props();
   const { link } = $derived(desk);
   const w = $derived(preferences.words);
+  const help = $derived.by(() => {
+    if (!link.known) return HELP.enter;
+    return page === "files" ? helpOfFile(desk.file) : HELP[page];
+  });
 </script>
 
 <header>
@@ -37,6 +42,16 @@
   {/if}
   <div class="space"></div>
   {#if link.known && link.load}<LoadMeter load={link.load} config={link.config} />{/if}
+  <a
+    class="own"
+    href={address(help)}
+    target="_blank"
+    rel="noreferrer"
+    title={w.helpTitle}
+    aria-label={w.help}
+  >
+    <Icon name="help" />
+  </a>
   <Languages />
   <button
     class="own"
@@ -112,6 +127,7 @@
     border: 1px solid var(--line);
     border-radius: 6px;
     background: transparent;
+    color: inherit;
     font-weight: 600;
   }
 
@@ -132,6 +148,13 @@
 
     nav {
       gap: 16px;
+    }
+  }
+
+  @media (max-width: 1250px) {
+    header {
+      padding: 12px 20px;
+      gap: 8px;
     }
   }
 
