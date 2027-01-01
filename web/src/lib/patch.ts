@@ -20,6 +20,13 @@ export const NODES = [
   "to_pitchbend",
   "to_aftertouch",
   "to_duration",
+  "to_on_off",
+  "to_selector",
+  "from_velocity",
+  "from_note",
+  "from_cc",
+  "from_pitchbend",
+  "from_aftertouch",
   "filter",
   "split",
   "set_channel",
@@ -37,7 +44,9 @@ export const NODES = [
   "invert",
   "abs",
   "zones",
+  "steps",
   "map",
+  "smooth",
 ] as const;
 export type NodeName = (typeof NODES)[number];
 
@@ -50,6 +59,10 @@ export const nameOf = (node: PatchNode): NodeName | null => {
   if (steps.isCalculation(node.node)) return "calc";
   return (NODES as readonly string[]).includes(node.node) ? (node.node as NodeName) : null;
 };
+
+/** Where the triangle goes that tells `to_cc` from `from_cc`, both named CC. */
+export const sideOf = (name: string): "before" | "after" | null =>
+  name.startsWith("to_") ? "before" : name.startsWith("from_") ? "after" : null;
 
 export const plugKind = (plug: PlugFile): Kind => (typeof plug === "string" ? plug : plug.type);
 export const plugSize = (plug: PlugFile): number | null =>
@@ -68,7 +81,13 @@ function takes(node: PatchNode): (Carried | "none")[] {
     case "scale":
     case "velocity":
     case "arpeggiator":
+    case "from_velocity":
+    case "from_note":
       return MIDI;
+    case "from_cc":
+    case "from_pitchbend":
+    case "from_aftertouch":
+      return ["midi"];
     case "envelope":
       return [...MIDI, "on_off"];
     case "lfo":
@@ -77,6 +96,7 @@ function takes(node: PatchNode): (Carried | "none")[] {
       return [...MIDI, ...VALUES, "selector"];
     case "to_cc":
     case "to_pitchbend":
+    case "smooth":
       return VALUES;
     case "to_aftertouch":
     case "to_duration":
@@ -93,16 +113,28 @@ function takes(node: PatchNode): (Carried | "none")[] {
 }
 
 /** What needs notes, and what would do nothing without them. */
-const NEEDS_NOTES = ["chord", "velocity", "arpeggiator", "envelope", "lfo"];
+const NEEDS_NOTES = [
+  "chord",
+  "velocity",
+  "arpeggiator",
+  "envelope",
+  "lfo",
+  "from_velocity",
+  "from_note",
+];
 const USES_NOTES = [...NEEDS_NOTES, "filter", "split", "transpose", "scale"];
 
-/** Whether MIDI has no notes once it has gone through a node. */
+/** Whether there is no note once it has gone through a node. A `from_` node lets
+ * those that it does not read go on beside its value. */
 function isDeaf(node: PatchNode, isDeafBefore: boolean): boolean {
   switch (node.node) {
-    case "to_cc":
-    case "to_program":
-    case "to_pitchbend":
-    case "to_aftertouch":
+    case "to_note":
+      return false;
+    case "from_velocity":
+    case "from_note":
+    case "envelope":
+    case "lfo":
+    case "smooth":
       return true;
     case "filter": {
       const [kept, dropped] = [node.type, node.except_type].map((types) => [types ?? []].flat());
@@ -129,7 +161,15 @@ function gives(file: PatchFile, node: PatchNode, kind: Carried | "none"): Carrie
       // The type, or a list of types.
       return `${node.type}` === "note" ? "note" : (kind as Carried);
     case "envelope":
+    case "from_velocity":
+    case "from_note":
+    case "from_cc":
+    case "from_aftertouch":
       return "unipolar";
+    case "from_pitchbend":
+      return "bipolar";
+    case "smooth":
+      return kind === "bipolar" ? "bipolar" : "unipolar";
     case "lfo":
       return node.type === "bipolar" ? "bipolar" : "unipolar";
     case "to_note":
@@ -151,7 +191,10 @@ function gives(file: PatchFile, node: PatchNode, kind: Carried | "none"): Carrie
     case "curve":
     case "abs":
     case "zones":
+    case "steps":
     case "map":
+    case "to_on_off":
+    case "to_selector":
       return steps.gives(node as NodeFile, kind as Kind);
     default:
       return kind as Carried;
@@ -206,7 +249,7 @@ function misplaced(flow: FlowFile, kinds: Point[], target: Target): number | nul
     const name = node.node;
     const reads = operands(node).length > 0;
     const holds = name === "delay" || name === "arpeggiator";
-    const isMove = name === "envelope" || name === "lfo";
+    const isMove = name === "envelope" || name === "lfo" || name === "smooth";
     const wrong =
       (holds && isValue) ||
       (name === "delay" && moves) ||
@@ -227,20 +270,24 @@ export function lineOf(file: PatchFile, flow: FlowFile): Line {
   const source = flow.from === undefined ? undefined : plugIn(file, flow.from);
   const kinds: Point[] = [flow.from === undefined ? "none" : source ? plugKind(source) : null];
   const sizes = [source ? plugSize(source) : null];
-  const deaf = [false];
+  const isMidi = (kind: Point | undefined) => kind === "midi" || kind === "note";
+  const deaf = [!isMidi(kinds[0])];
   let broken: number | null = null;
   for (const [place, node] of (flow.through ?? []).entries()) {
     const kind = kinds[place] ?? null;
-    const isMidi = kind === "midi" || kind === "note";
     const isLost =
       deaf[place] === true &&
-      isMidi &&
+      isMidi(kind) &&
       (NEEDS_NOTES.includes(node.node) || (node.node === "filter" && `${node.type}` === "note"));
     const fits = kind !== null && takes(node).includes(kind) && !isLost;
     if (!fits && kind !== null) broken ??= place;
     kinds.push(fits ? gives(file, node, kind) : null);
     deaf.push(isDeaf(node, deaf[place] ?? false));
     const isChosen = nameOf(node) === "map" || nameOf(node) === "zones";
+    if (nameOf(node) === "to_selector") {
+      sizes.push(Number(node.positions));
+      continue;
+    }
     const given = isChosen ? Math.max(...[node.out].flat().map(Number)) + 1 : sizes[place];
     sizes.push(given ?? null);
   }
@@ -338,6 +385,19 @@ export function freshNode(
       return { node: name, out: isCentred ? [-0.5, 0.5] : [0, 0.5] };
     case "calc":
       return others[0] === undefined ? { node: "mul", with: 0.5 } : { node: "sum", with: others[0] };
+    case "from_velocity":
+    case "from_note":
+    case "from_pitchbend":
+    case "from_aftertouch":
+      return { node: name };
+    case "from_cc":
+      return { node: name, cc: 1 };
+    case "smooth":
+      return { node: name, time: "50ms" };
+    case "to_selector": {
+      const positions = size ?? 4;
+      return { node: name, positions, ...(kind === "on_off" ? { mode: "next" } : {}) };
+    }
     case "to_cc":
       return { node: name, cc: 74, channel: 1 };
     case "to_note":
@@ -368,7 +428,7 @@ export function offers(file: PatchFile, flow: FlowFile, place: number, hasTempo:
   if (kind === null) return [];
   const others = readable(file, flow);
   return NODES.flatMap((name) => {
-    if (line.deaf[place] && USES_NOTES.includes(name)) return [];
+    if (line.deaf[place] && MIDI.includes(kind as Carried) && USES_NOTES.includes(name)) return [];
     const node = freshNode(name, kind, line.sizes[place] ?? null, others, hasTempo);
     const through = [...(flow.through ?? [])];
     through.splice(place, 0, node);
@@ -381,8 +441,13 @@ export function offers(file: PatchFile, flow: FlowFile, place: number, hasTempo:
     if (made === "duration" && !next.target.wants.includes("duration")) return [];
     const isLost = MIDI.includes(made as Carried) && !MIDI.includes(kind as Carried);
     if (isLost && !next.target.wants.includes("midi")) return [];
-    // It would undo what a complete line has.
-    if (line.state === "whole" && next.state !== "whole") return [];
+    // It would undo what a complete line has. But the messages of a keyboard have
+    // no other way to give a value to an output: the line is then to finish.
+    const isStart =
+      sideOf(name) === "after" &&
+      next.state === "open" &&
+      line.kinds.slice(0, place).every((kind) => MIDI.includes(kind as Carried));
+    if (line.state === "whole" && next.state !== "whole" && !isStart) return [];
     return [{ name, node, ends: line.state !== "whole" && next.state === "whole" }];
   });
 }

@@ -42,6 +42,12 @@ test.each<[NodeFile, Given, string, number]>([
   [{ node: "zones", at: [0.4], out: [false, true] }, unipolar(0.4), "on_off", 1],
   [{ node: "zones", at: [0.1, 0.7], out: [0, 1, 2] }, unipolar(0.5), "selector", 1],
   [{ node: "zones", at: [0.5], out: [0.3, 1], as: "unipolar" }, unipolar(0), "unipolar", 0.3],
+  [{ node: "to_on_off" }, unipolar(0.5), "on_off", 1],
+  [{ node: "to_on_off", threshold: 0.9 }, unipolar(0.8), "on_off", 0],
+  [{ node: "to_selector", positions: 4 }, unipolar(0.5), "selector", 2],
+  [{ node: "to_selector", positions: 4 }, bipolar(1), "selector", 3],
+  [{ node: "steps", count: 5 }, unipolar(0.25), "unipolar", 0.25],
+  [{ node: "steps", count: 3 }, bipolar(-0.1), "bipolar", 0],
   [{ node: "map", in: [0, 1, 2], out: [2, 0, 1] }, position(0, 3), "selector", 2],
   [{ node: "map", in: [false, true], out: [0, 3] }, on(1), "selector", 3],
   [{ node: "sum", with: 0.6 }, unipolar(0.5), "unipolar", 1.1],
@@ -72,12 +78,14 @@ test("a step receives what the one before gives", () => {
 });
 
 test("a new step suits what it receives", () => {
+  const numbers = ["invert", "range", "curve"];
+  const divisions = ["to_on_off", "to_selector", "zones", "steps"];
   for (const kind of ["on_off", "unipolar", "bipolar", "selector"] as const) {
     const fitting = STEPS.filter((step) => !isBroken([fresh(step, kind, 4)], kind));
     const expected = {
       on_off: ["invert", "range", "curve", "map", "calc"],
-      unipolar: ["invert", "range", "curve", "abs", "zones", "calc"],
-      bipolar: ["invert", "range", "curve", "abs", "zones", "calc"],
+      unipolar: [...numbers, "abs", ...divisions, "calc"],
+      bipolar: [...numbers, "abs", ...divisions, "calc"],
       selector: ["invert", "map"],
     };
     expect(fitting).toEqual(expected[kind]);

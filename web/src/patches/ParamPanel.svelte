@@ -15,6 +15,7 @@
   import { preferences } from "../lib/prefs.svelte";
   import { type Setting, settingOf } from "../lib/settings";
   import Field from "./Field.svelte";
+  import NodeTitle from "./NodeTitle.svelte";
   import { nodeWords, paramText } from "./words";
 
   const { bench, name, param }: { bench: Bench; name: string; param: ParamFile } = $props();
@@ -144,7 +145,7 @@
     <h3>{p.usedBy}</h3>
     {#each uses as { flow, line, place, node, setting } (`${line} ${place} ${setting.key} ${setting.at}`)}
       <button class="use" onclick={() => bench.pick({ what: "node", line, place })}>
-        <b>{nodeWords(node, w)[0]}</b>
+        <b><NodeTitle name={node.node} title={nodeWords(node, w)[0]} /></b>
         <span class="small">{p.settings[setting.key] ?? setting.key}, {flow.name ?? p.line(line + 1)}</span>
       </button>
     {/each}

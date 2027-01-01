@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import type { Config, PatchFile, PatchNode } from "../../src/lib/config";
+import type { Config, Kind, PatchFile, PatchNode } from "../../src/lib/config";
 import { type Doc, aboutPatch, patchesOf } from "../../src/lib/doc";
-import { freshNode, lineOf, linesOf, offers, playable, readable } from "../../src/lib/patch";
+import { freshNode, lineOf, linesOf, offers, playable, readable, sideOf } from "../../src/lib/patch";
 import {
   addInput,
   addLine,
@@ -23,7 +23,7 @@ import {
   settle,
   waysOf,
 } from "../../src/lib/patch-edit";
-import { type Setting, converted, parseTime, seconds, settingsOf, write } from "../../src/lib/settings";
+import { type Setting, converted, isValid, parseTime, seconds, settingsOf, write } from "../../src/lib/settings";
 import demo from "../demo.json";
 
 const config = demo as unknown as Config;
@@ -94,8 +94,12 @@ test("only nodes that fit are offered", () => {
   const button = addInput(file, "on_off", false);
   const before = names(button, "out", [{ node: "to_note", note: 1, channel: 1 }]);
   expect(before.all).toEqual(["delay", "invert"]);
+  expect(names(button).all).toContain("to_selector");
   expect(names("keys").all).toContain("arpeggiator");
   expect(names("keys").all).not.toContain("envelope");
+  // A value can come out of a line that is complete, if nothing after it is lost.
+  expect(names("keys").all).toContain("from_cc");
+  expect(names("keys", "out", [{ node: "transpose", semitones: 1 }]).all).not.toContain("from_cc");
   expect(names("cutoff", "sweep").all).not.toContain("delay");
   // There is no note in a CC, nor after a filter that drops them.
   const cc = { node: "to_cc", cc: 1, channel: 1 };
@@ -107,6 +111,42 @@ test("only nodes that fit are offered", () => {
   expect(readable(file, { from: "cutoff", to: "sweep" })).toEqual(["button", "wave"]);
   file.flows?.push({ from: "sweep", to: "wave" });
   expect(readable(file, { from: "cutoff", to: "sweep" })).toEqual(["button"]);
+});
+
+test("a value comes out of messages", () => {
+  const file = patch("moving-filter");
+  const line = (through: PatchNode[], to = "out") => lineOf(file, { from: "keys", through, to });
+  const cc = { node: "to_cc", cc: 1, channel: 1 };
+  const chord = { node: "chord", intervals: [0, 7] };
+  const fromCc = { node: "from_cc", cc: 1 };
+  expect(line([{ node: "from_velocity" }, cc]).kinds).toEqual(["midi", "unipolar", "midi"]);
+  expect(line([{ node: "from_pitchbend" }]).kinds).toEqual(["midi", "bipolar"]);
+  // The notes go on beside the value of a CC, but have become that of the force.
+  expect(line([fromCc, cc, chord]).state).toBe("whole");
+  expect(line([{ node: "from_velocity" }, cc, chord]).broken).toBe(2);
+  const knob = { from: "cutoff", through: [cc, { node: "from_note" }], to: "out" };
+  expect(lineOf(file, knob).broken).toBe(1);
+  // What moves comes last, and alone.
+  const smooth = { node: "smooth", time: "1s" };
+  expect(line([fromCc, smooth, cc]).state).toBe("whole");
+  expect(line([fromCc, smooth, smooth, cc]).broken).toBe(2);
+  const positions = line([fromCc, { node: "to_selector", positions: 3 }]);
+  expect([positions.kinds.at(-1), positions.sizes.at(-1)]).toEqual(["selector", 3]);
+  expect(["to_cc", "from_cc", "invert"].map(sideOf)).toEqual(["before", "after", null]);
+});
+
+test("a button goes to the next choice, and a knob to the one where it is", () => {
+  const made = (kind: Kind) => freshNode("to_selector", kind, null, [], true);
+  expect(made("on_off")).toEqual({ node: "to_selector", positions: 4, mode: "next" });
+  expect(made("unipolar")).toEqual({ node: "to_selector", positions: 4 });
+  expect(made("on_off").mode).not.toBe(made("bipolar").mode);
+});
+
+test("a threshold stays within the travel", () => {
+  const node = { node: "to_on_off" };
+  const [threshold] = settingsOf(node, "unipolar");
+  expect([threshold?.min, settingsOf(node, "bipolar")[0]?.min]).toEqual([0, -1]);
+  expect([0.9, 1.1, -0.1].map((value) => isValid(threshold as Setting, value))).toEqual([true, false, false]);
 });
 
 test("a setting takes a parameter, then its value again", () => {

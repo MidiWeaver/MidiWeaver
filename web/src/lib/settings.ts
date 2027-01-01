@@ -1,5 +1,7 @@
 /** The settings of the nodes of a patch, and the parameters that they take. */
 import type { ParamFile, ParamKind, PatchNode } from "./config";
+import { MARGIN, THRESHOLD } from "./nodes";
+import type { Point } from "./patch";
 
 /** What a setting is. */
 export type Amount =
@@ -29,6 +31,10 @@ export interface Setting {
   words?: string[];
   /** No parameter can take its place. */
   fixed?: boolean;
+  /** A `number` that cannot go beyond its limits. */
+  limited?: boolean;
+  /** The node can do without it. What it is when it is first asked for. */
+  first?: unknown;
 }
 
 const LIMITS: Record<Amount, [number, number]> = {
@@ -54,6 +60,8 @@ const ends = (key: string, amount: Amount, more: Partial<Setting> = {}) =>
   [0, 1].map((at) => set(key, amount, undefined, { at, ...more }));
 
 const channel = set("channel", "channel");
+/** Without it, all the channels count. */
+const oneChannel = set("channel", "channel", undefined, { first: 1 });
 export const ORDERS = ["up", "down", "up_down", "up_down_twice", "played", "random", "chord"];
 export const SHAPES = ["sine", "triangle", "saw", "square", "random", "drift"];
 /** Above the highest note. */
@@ -105,12 +113,23 @@ const SETTINGS: Record<string, Setting[]> = {
     set("phase", "share", 0),
     set("retrigger", "switch", true),
   ],
+  from_cc: [set("cc", "cc"), oneChannel],
+  from_pitchbend: [oneChannel],
+  from_aftertouch: [oneChannel],
   range: ends("out", "number"),
+  steps: [set("count", "count", undefined, { min: 2, max: 128 })],
+  smooth: [set("time", "duration")],
   to_cc: [set("cc", "cc"), channel],
   to_note: [set("note", "note"), channel, set("velocity", "share", 100 / 127)],
   to_pitchbend: [channel],
   to_aftertouch: [channel],
-  to_program: [channel, set("bank", "bank")],
+  to_program: [channel, set("bank", "bank", undefined, { first: [0, 0] })],
+  to_on_off: [
+    set("threshold", "number", THRESHOLD, { limited: true }),
+    set("margin", "share", MARGIN),
+  ],
+  // What it receives says its mode.
+  to_selector: [set("positions", "count", undefined, { min: 2, max: 128, fixed: true })],
   to_duration: ends("out", "duration", { fixed: true }),
 };
 
@@ -120,8 +139,8 @@ export const hasRhythm = (node: PatchNode) => RHYTHM.some((key) => node[key] !==
 const isTable = (value: unknown) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Those that have an effect now. */
-export function settingsOf(node: PatchNode, hasSource = true): Setting[] {
+/** Those that have an effect now. `kind` is what the node receives. */
+export function settingsOf(node: PatchNode, kind: Point = null): Setting[] {
   const all = SETTINGS[node.node] ?? [];
   switch (node.node) {
     case "arpeggiator":
@@ -129,12 +148,16 @@ export function settingsOf(node: PatchNode, hasSource = true): Setting[] {
     case "lfo": {
       const isSkewed = !["saw", "random", "drift"].includes(String(node.shape));
       const has = ({ key }: Setting) =>
-        (key !== "retrigger" || hasSource) && (key !== "symmetry" || isSkewed);
+        (key !== "retrigger" || kind !== "none") && (key !== "symmetry" || isSkewed);
       return all.filter(has);
     }
     case "to_program":
       // The one that another input chooses is set in the file.
       return all.filter(({ key }) => key !== "bank" || !isTable(node.bank));
+    case "to_on_off":
+      return all.map((setting) =>
+        setting.key === "threshold" && kind === "unipolar" ? { ...setting, min: 0 } : setting,
+      );
     case "velocity":
       // Each point has its own.
       return node.in === undefined ? all : [];
@@ -212,8 +235,8 @@ export function isValid(setting: Setting, value: unknown): boolean {
     return value.length === 2 && value.every((part) => Number.isInteger(part) && part >= 0 && part < 128);
   }
   if (typeof value !== "number") return false;
-  if (amount === "number") return true;
-  return value >= min && value <= max && (amount === "share" || Number.isInteger(value));
+  if (amount === "number" && !setting.limited) return true;
+  return value >= min && value <= max && (amount === "share" || amount === "number" || Number.isInteger(value));
 }
 
 export function fitsSetting(param: ParamFile, setting: Setting): boolean {

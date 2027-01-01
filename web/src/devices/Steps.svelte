@@ -5,6 +5,7 @@
   import { type Given, STEPS, chain, fresh, stepOf, takes } from "../lib/nodes";
   import { preferences } from "../lib/prefs.svelte";
   import { valueText } from "../lib/studio";
+  import NodeTitle from "../patches/NodeTitle.svelte";
   import StepEditor from "./StepEditor.svelte";
 
   interface Props {
@@ -69,7 +70,7 @@
       {const title = $derived(titleOf(each.node))}
       <li class={{ broken: !each.fits }}>
         <div class="head">
-          <b>{title}</b>
+          <b><NodeTitle name={each.node.node} {title} /></b>
           {#if !each.fits}
             <span class="wrong">
               {w.devices.needs(w.or(takes(each.node).map((kind) => w.types[kind])))}
@@ -111,7 +112,7 @@
     <div class="choices" role="group" aria-label={w.devices.addStep}>
       {#each choices as { step, node } (step)}
         {const [title, says] = $derived(w.devices.steps[step])}
-        <button onclick={() => add([...nodes, node])}><b>{title}</b><span>{says}</span></button>
+        <button onclick={() => add([...nodes, node])}><b><NodeTitle name={step} {title} /></b><span>{says}</span></button>
       {/each}
       {#if !nodes.length}
         {#each others as [other, { through }] (other)}

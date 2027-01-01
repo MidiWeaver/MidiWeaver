@@ -1,6 +1,7 @@
 /** What a node says of itself without being opened, and what its cable carries. */
 import type { Messages, PatchNode, Shown } from "./config";
 import { type Carried, nameOf, operands } from "./patch";
+import { THRESHOLD } from "./nodes";
 import { ABOVE, hasRhythm, paramIn, parseTime } from "./settings";
 import type { Words } from "./words";
 
@@ -124,7 +125,19 @@ export function faceOf(node: PatchNode, w: Words): Face {
           .join(", "),
       };
     case "delay":
+    case "smooth":
       return { main: say(node.time), small: "" };
+    case "steps":
+      return { main: say(node.count), small: "" };
+    case "to_on_off":
+      return { main: share(node.threshold ?? THRESHOLD), small: "" };
+    case "to_selector":
+      return { main: say(node.positions), small: node.mode === "next" ? p.eachPress : p.positions };
+    case "from_cc":
+      return { main: say(node.cc), small: node.channel === undefined ? "" : channel };
+    case "from_pitchbend":
+    case "from_aftertouch":
+      return { main: "", small: node.channel === undefined ? "" : channel };
     case "envelope": {
       const times = ["attack", "decay", "release"] as const;
       const given = times.filter((key) => node[key] !== undefined);
@@ -235,6 +248,22 @@ export function drawingOf(node: PatchNode, kind: Carried | "none" | null): Dot[]
     }
     case "abs":
       return kind === "bipolar" ? [[0, 1], [0.5, 0], [1, 1]] : null;
+    case "steps": {
+      const { count } = node;
+      if (typeof count !== "number") return null;
+      return Array.from({ length: count }, (_, at) => at).flatMap((at): Dot[] => [
+        [at / count, at / (count - 1)],
+        [(at + 1) / count, at / (count - 1)],
+      ]);
+    }
+    case "to_on_off": {
+      const threshold = node.threshold ?? THRESHOLD;
+      if (typeof threshold !== "number") return null;
+      const at = kind === "bipolar" ? (threshold + 1) / 2 : threshold;
+      return [[0, 0], [at, 0], [at, 1], [1, 1]];
+    }
+    case "smooth":
+      return [[0, 0], [0.25, 0], [0.75, 1], [1, 1]];
     default:
       return null;
   }

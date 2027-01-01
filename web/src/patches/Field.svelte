@@ -76,7 +76,7 @@
     <Percent
       value={Number(value)}
       {label}
-      onvalue={(value) => onvalue(amount === "share" ? Math.min(1, Math.max(0, value)) : value)}
+      onvalue={(value) => onvalue(amount === "share" || setting.limited ? Math.min(max, Math.max(min, value)) : value)}
     />
   </span>
 {:else if amount === "duration"}
