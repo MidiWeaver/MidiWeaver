@@ -1165,7 +1165,7 @@ impl Trigger {
 impl Flow {
     /// Cuts the flow after `node`, which makes a motion. Returns what comes after,
     /// which reads it.
-    fn cut(&mut self, node: usize, (port, rest): (PortId, Value)) -> Self {
+    fn cut(&mut self, node: usize, (port, rest): (PortId, Option<Value>)) -> Self {
         let through = self.through.split_off(node + 1);
         let (before, mut after): (Vec<_>, Vec<_>) = std::mem::take(&mut self.live)
             .into_iter()
@@ -1188,7 +1188,7 @@ impl Flow {
             last: None,
             // It is at rest until the first key.
             combined: Some(Combined {
-                first: Some(rest),
+                first: rest,
                 last: None,
             }),
             changed: 0,
@@ -1200,10 +1200,11 @@ impl Flow {
     }
 
     /// Gives an event to the motion that ends a flow which sets a variable.
-    /// The state of a switch at startup is not a press.
+    /// What was there at startup is not a press, but it can be a value.
     fn strike(&mut self, source: Source, event: Event<'_>, active: bool, motion: &mut Motion) {
+        let (smooth, initial) = (motion.is_smooth(), matches!(event, Event::Initial(_)));
         if self.origin.device != source.input
-            || matches!(event, Event::Initial(_))
+            || (initial && !smooth)
             || !self.origin.has_moved(event)
         {
             return;
@@ -1223,9 +1224,10 @@ impl Flow {
         let remade = self.remade().max(start);
         let (before, after) = (&self.through[start..remade], &self.through[remade..]);
         pass(before, signal, &mut |signal| {
-            if node::is_release(&signal) {
+            let is_value = smooth && !(event.is_first() && node::is_press(&signal));
+            if !smooth && node::is_release(&signal) {
                 motion.release(source);
-            } else if active && !event.is_first() {
+            } else if active && (is_value || !event.is_first()) {
                 pass(after, signal, &mut |signal| motion.take(source, &signal));
             }
         });
@@ -2138,7 +2140,7 @@ impl Flows {
             // The flows before this one have told it which keys are down.
             let level = motions.find(|e| e.reader == index).and_then(|motion| {
                 if std::mem::take(&mut motion.halted) {
-                    return Some((motion.port, Event::Set(motion.rest())));
+                    return Some((motion.port, Event::Set(motion.rest()?)));
                 }
                 let node = self.setters[motion.flow].through.last()?;
                 if settling || !motion.is_due(node, now) {
@@ -2156,14 +2158,22 @@ impl Flows {
                 }
                 let signals = self.changed[known..].iter();
                 let signals = signals.map(|(id, event)| (*id, (0, 0), *event));
+                let motion = &mut self.setter_motions[motion];
+                let place = setter.to.0 - self.variables.first;
+                let is_signal = self.variables.list[place].is_signal;
                 for (input, key, event) in signals.chain(event) {
+                    // A signal would send it.
+                    let was_there = self.silent || matches!(event, Event::Initial(_));
+                    if motion.is_smooth() && is_signal && was_there {
+                        continue;
+                    }
                     let source = Source {
                         input,
                         flow: index,
                         key,
                         press: 0,
                     };
-                    setter.strike(source, event, active, &mut self.setter_motions[motion]);
+                    setter.strike(source, event, active, motion);
                 }
                 continue;
             }
@@ -2210,7 +2220,7 @@ impl Flows {
         for (index, setter) in self.setters.iter_mut().enumerate() {
             let mut motions = self.setter_motions.iter();
             let motion = motions.find(|motion| motion.reader == index);
-            let rest = motion.map(|motion| (motion.port, Event::Set(motion.rest())));
+            let rest = motion.and_then(|motion| Some((motion.port, Event::Set(motion.rest()?))));
             let mut moved = false;
             for (id, event) in self.changed.iter().chain(&rest) {
                 moved |= setter.follow(*id, *event, true) == Change::Input;
@@ -2320,6 +2330,9 @@ impl Flows {
     fn settle(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
         if self.setter_motions.iter().any(|motion| motion.halted) {
             self.update_variables(None, send);
+        }
+        while let Some(port) = self.setter_motions.iter_mut().find_map(Motion::take_lost) {
+            self.unplug(port, send);
         }
     }
 
@@ -2710,7 +2723,8 @@ impl Flows {
                 }
             }
             // Noise must not fill the agenda, nor cross a border again and again.
-            if (delay.is_some() || flow.through.iter().any(Node::has_borders))
+            let has_borders = || flow.through.iter().any(Node::has_borders);
+            if (delay.is_some() || flow.motion.is_some() || has_borders())
                 && !flow.origin.has_moved(event)
             {
                 continue;
@@ -3043,11 +3057,13 @@ impl Flows {
         }
     }
 
-    /// Puts a motion back to 0 at once.
+    /// Puts a motion back to 0 at once. A `smooth` lets go of what it holds.
     fn stop_motion(&mut self, index: usize, send: &mut dyn FnMut(PortId, &Message)) {
         if self.motions[index].stop() {
-            let rest = self.motions[index].rest();
-            self.give_value(index, rest, send);
+            match self.motions[index].rest() {
+                Some(rest) => self.give_value(index, rest, send),
+                None => self.unplug(self.motions[index].port, send),
+            }
         }
     }
 

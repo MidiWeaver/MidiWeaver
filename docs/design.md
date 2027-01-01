@@ -120,7 +120,7 @@ Steps, each in its own pull request:
 ## Ideas for nodes
 From a comparison with Bitwig, Ableton Live, mididings and Midihub (December 2026). Nothing is decided: the names are provisional, and each node is designed before it is written. v1 needs none of them. They are in the order in which they seem most useful.
 
-**1. Fill gaps.** Small, and they make the other nodes more useful. To be written shortly before or after the web UI.
+**1. Fill gaps.** Done, with the names and the settings of [Nodes](nodes/README.md). Small, and they make the other nodes more useful.
 
 | Node | Does | For example |
 |---|---|---|

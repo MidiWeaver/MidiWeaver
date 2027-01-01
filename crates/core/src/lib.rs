@@ -17,6 +17,7 @@ mod notes;
 pub mod play;
 pub mod quadrature;
 pub mod router;
+mod smooth;
 mod switch;
 mod tempo;
 pub mod trial;

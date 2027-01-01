@@ -94,7 +94,7 @@ flowchart LR
 
 | Word | Meaning |
 |---|---|
-| **movement** | a value that changes by itself. An envelope or an LFO makes one |
+| **movement** | a value that changes by itself. An envelope or an LFO makes one, and [`smooth`](nodes/smooth.md) makes one out of each jump |
 | **envelope** | a movement that a key starts: it goes up, stays, then comes back. See [Make a sound move](guides/envelopes.md) |
 | **attack**, **decay**, **sustain**, **release** | the four parts of an envelope: the way up, the way down to a level, this level while the key is down, the way back to 0 |
 | **LFO** | *low-frequency oscillator*: a [movement that repeats](guides/lfos.md) |

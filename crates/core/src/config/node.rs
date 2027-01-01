@@ -464,6 +464,14 @@ pub enum Node {
         count: u8,
         memory: Memory,
     },
+    /// The value glides to each new one instead of jumping.
+    Smooth {
+        /// As for an [`Arpeggio`].
+        id: usize,
+        time: Time,
+        /// Whether what it receives is bipolar, and so the result.
+        bipolar: bool,
+    },
     /// Calculates with the value received, other inputs and constants.
     Combine {
         operation: Operation,
@@ -816,7 +824,11 @@ impl Node {
             (Setting::Intervals(new), Slot::Intervals, Self::Scale { degrees, .. }) => {
                 *degrees = Degrees::new(new);
             }
-            (Setting::Duration(new), Slot::Time, Self::Delay { time }) => *time = *new,
+            (
+                Setting::Duration(new),
+                Slot::Time,
+                Self::Delay { time } | Self::Smooth { time, .. },
+            ) => *time = *new,
             (Setting::Duration(new), Slot::Step, Self::Arpeggiator(settings)) => {
                 settings.step = *new;
             }
@@ -922,6 +934,7 @@ impl Node {
             Self::Range { .. }
             | Self::Curve { .. }
             | Self::Combine { .. }
+            | Self::Smooth { .. }
             | Self::ToCc { .. }
             | Self::ToPitchBend { .. } => NUMERIC,
             // Subtracting from a unipolar can make it negative. A switch has no
@@ -962,10 +975,12 @@ impl Node {
         // The other messages would be sent twice, since the notes need a flow of
         // their own.
         match self {
-            Self::Envelope(_) | Self::Lfo(Oscillation { bipolar: false, .. }) => {
+            Self::Envelope(_)
+            | Self::Lfo(Oscillation { bipolar: false, .. })
+            | Self::Smooth { bipolar: false, .. } => {
                 return TypeSet::of(&[ValueType::Unipolar]);
             }
-            Self::Lfo(_) => return BIPOLAR,
+            Self::Lfo(_) | Self::Smooth { bipolar: true, .. } => return BIPOLAR,
             _ => {}
         }
         let passed = input.difference(self.accepts());
@@ -993,6 +1008,7 @@ impl Node {
             | Self::Arpeggiator(_)
             | Self::Envelope(_)
             | Self::Lfo(_)
+            | Self::Smooth { .. }
             | Self::Invert { .. }
             | Self::Steps { .. }
             | Self::Delay { .. }
@@ -1048,7 +1064,7 @@ pub(crate) fn names() -> Vec<&'static str> {
 
 /// Each node with the function that reads its settings, which receives the
 /// place of the node in the file. Each has a page in `docs/nodes/`.
-const NODES: [(&str, Read); 37] = [
+const NODES: [(&str, Read); 38] = [
     ("filter", filter),
     ("set_channel", |fields, _| {
         channel(fields).map(|channel| Node::SetChannel { channel })
@@ -1066,12 +1082,7 @@ const NODES: [(&str, Read); 37] = [
         points(fields, false).map(|(points, out)| Node::Velocity { points, out })
     }),
     ("delay", |fields, _| {
-        let time = fields.required("time")?;
-        let found = duration(time.get_ref());
-        if let Err(expected) = found {
-            fields.error(time.span(), format!("`time` must be {expected}"));
-        }
-        found.ok().map(|time| Node::Delay { time })
+        time(fields).map(|time| Node::Delay { time })
     }),
     ("arpeggiator", |fields, _| arpeggiator(fields)),
     ("envelope", |fields, _| envelope(fields)),
@@ -1094,6 +1105,13 @@ const NODES: [(&str, Read); 37] = [
     ("map", |fields, _| map(fields)),
     ("zones", |fields, _| zones(fields)),
     ("steps", |fields, _| steps(fields)),
+    ("smooth", |fields, _| {
+        time(fields).map(|time| Node::Smooth {
+            id: 0,
+            time,
+            bipolar: false,
+        })
+    }),
     ("sum", |fields, _| combine(fields, Operation::Sum)),
     ("diff", |fields, _| combine(fields, Operation::Diff)),
     ("avg", |fields, _| combine(fields, Operation::Avg)),
@@ -1292,10 +1310,14 @@ impl Node {
                 Some(_) => Ok(()),
             };
         }
+        let is_bipolar = !input.intersection(BIPOLAR).is_empty();
+        if let Self::Smooth { bipolar, .. } = self {
+            *bipolar = is_bipolar;
+        }
         let Self::Combine { with, bipolar, .. } = self else {
             return Ok(());
         };
-        *bipolar = !input.intersection(BIPOLAR).is_empty();
+        *bipolar = is_bipolar;
         for name in with.iter().filter_map(|operand| operand.input.as_ref()) {
             let port = port(name).map_err(|reason| format!("`with`: {reason}"))?;
             match port.kind {
@@ -1904,6 +1926,15 @@ fn zones(fields: &mut Fields) -> Option<Node> {
         margin,
         memory: Memory::default(),
     })
+}
+
+fn time(fields: &mut Fields) -> Option<Time> {
+    let time = fields.required("time")?;
+    let found = duration(time.get_ref());
+    if let Err(expected) = found {
+        fields.error(time.span(), format!("`time` must be {expected}"));
+    }
+    found.ok()
 }
 
 fn to_on_off(fields: &mut Fields) -> Option<Node> {

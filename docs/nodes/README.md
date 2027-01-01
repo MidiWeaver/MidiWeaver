@@ -1,6 +1,6 @@
 # Nodes
 
-A node is a single operation in a flow of a [patch](../reference/patch-toml.md). It handles some types of value and passes the others unchanged, except `envelope` and `lfo`, which stop them. Those that change a value can also be put [in a control](../reference/hardware-toml.md#change-what-a-control-gives-through), for all the patches at once.
+A node is a single operation in a flow of a [patch](../reference/patch-toml.md). It handles some types of value and passes the others unchanged, except `envelope`, `lfo` and `smooth`, which stop them. Those that change a value can also be put [in a control](../reference/hardware-toml.md#change-what-a-control-gives-through), for all the patches at once.
 
 | Node | Does | Handles | Gives |
 |---|---|---|---|
@@ -27,6 +27,7 @@ A node is a single operation in a flow of a [patch](../reference/patch-toml.md).
 | [`map`](map.md) | gives a value for each position, or for on and off | `selector` or `on_off` | what you choose: `selector`, `on_off`, `unipolar` or `bipolar` |
 | [`zones`](zones.md) | thresholds: gives a value for each part of the travel | `unipolar`, `bipolar` | what you choose: `selector`, `on_off`, `unipolar` or `bipolar` |
 | [`steps`](steps.md) | makes a value move by regular steps | `unipolar`, `bipolar` | the type received |
+| [`smooth`](smooth.md) | makes a value glide to each new one | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` for a `bipolar` |
 | [`sum`](sum.md) | adds other inputs | `unipolar`, `on_off`, `bipolar` | `unipolar`, or `bipolar` if one of the values is |
 | [`diff`](diff.md) | subtracts other inputs | the same | the same |
 | [`avg`](avg.md) | makes the average with other inputs | the same | the same |

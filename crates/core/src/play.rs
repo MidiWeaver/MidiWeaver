@@ -387,7 +387,7 @@ to = \"out\"
 
 /// The name of each node, the type of what it receives here, and the nodes that
 /// make a complete flow with it.
-const NODES: [(&str, &str, &str); 37] = [
+const NODES: [(&str, &str, &str); 38] = [
     (
         "abs",
         "bipolar",
@@ -494,6 +494,11 @@ const NODES: [(&str, &str, &str); 37] = [
         "set_channel",
         "midi",
         r#"{ node = "set_channel", channel = 2 }"#,
+    ),
+    (
+        "smooth",
+        "unipolar",
+        r#"{ node = "smooth", time = "50ms" }, { node = "to_cc", cc = 74, channel = 1 }"#,
     ),
     ("split", "midi", r#"{ node = "split", below = 60 }"#),
     (
