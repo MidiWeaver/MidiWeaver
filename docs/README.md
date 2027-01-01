@@ -1,6 +1,6 @@
 # MidiWeaver documentation
 
-<img src="logo.svg" alt="" width="128">
+<img src="logo.svg" alt="" width="480">
 
 MidiWeaver runs on a Raspberry Pi. It takes MIDI streams and physical controls, combines and transforms them, and sends the result to your synthesizers. For example, it can:
 
