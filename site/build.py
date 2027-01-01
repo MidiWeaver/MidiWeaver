@@ -106,7 +106,9 @@ def prepare(out, root=ROOT):
     for file in ("book.toml", "site.css"):
         shutil.copy(root / "site" / file, out)
     (out / "theme").mkdir()
-    shutil.copy(root / "web/public/icon.svg", out / "theme/favicon.svg")
+    shutil.copy(root / "media/midiweaver-icon-small.svg", out / "theme/favicon.svg")
+    # Shown by site.css, at the top of each page.
+    shutil.copy(root / "media/midiweaver-icon.svg", source / "icon.svg")
 
 
 class Page(html.parser.HTMLParser):

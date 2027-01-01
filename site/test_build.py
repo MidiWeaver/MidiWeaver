@@ -86,6 +86,13 @@ class Site(unittest.TestCase):
         self.assertIn("index.html: b/c.html#here", str(problem.exception))
         self.assertIn("b/c.html: no.svg", str(problem.exception))
 
+    def test_the_copies_of_the_logo_are_the_same(self):
+        for copy, original in (
+            ("docs/logo.svg", "media/midiweaver-logo.svg"),
+            ("web/public/icon.svg", "media/midiweaver-icon-small.svg"),
+        ):
+            self.assertEqual((build.ROOT / copy).read_bytes(), (build.ROOT / original).read_bytes(), copy)
+
 
 if __name__ == "__main__":
     unittest.main()
