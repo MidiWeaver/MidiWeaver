@@ -139,6 +139,11 @@ MISTAKES = {
         "`H11L1M`, DIP-6", "`H11L1SM`, DIP-6",
         "H11L1M (DIP-6) is not in the table of the chips",
     ),
+    "a guide that does not say how to supply the circuit": (
+        "gpio-switches", "docs/hardware/gpio-switches.md",
+        "](README.md#power-on)", "](README.md)",
+        "gpio-switches.md: it does not say how to supply the circuit",
+    ),
     # Files
     "a circuit that the list does not link": (
         "midi-din-in", "hardware/README.md",

@@ -85,6 +85,8 @@ interrupt = "GPIO17"     # the Pi pin wired to INTA
 
 Reading the chip takes about 0.8 ms at the default I2C speed of 100 kHz, by calculation. If clicks are lost, add `dtparam=i2c_arm_baudrate=400000` to `/boot/firmware/config.txt` and reboot: this takes about 0.2 ms.
 
+When everything is wired, [check it and power the Pi on](README.md#power-on): it supplies the circuit.
+
 ## Settings
 
 | Key | Purpose |

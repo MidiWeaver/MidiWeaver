@@ -46,7 +46,7 @@ hardware/kicad.sh python3 hardware/check.py --write
 | Parts | the pins are those of the KiCad library; DIP or through-hole packages only |
 | Files | each circuit has its folder, with all its files |
 | Drawings | the PDFs and the layouts are up to date; a layout has the connections of its schematic |
-| Guides | wiring tables, pin names and numbers, lists of parts, colours of the resistors |
+| Guides | how the circuit is supplied, wiring tables, pin names and numbers, lists of parts, colours of the resistors |
 | Rules | no 5 V from the Pi, 100 nF for each chip; the pins, buses and addresses of the examples are those of the schematics |
 
 It proves neither that the values are right, nor that a circuit works: check them against the datasheets, and measure.

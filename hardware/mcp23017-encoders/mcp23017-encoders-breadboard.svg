@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 790" width="1080" height="790" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 806" width="1080" height="806" font-family="Helvetica, Arial, sans-serif">
 <title>Encoders on an MCP23017</title>
 <!-- Drawn by hardware/breadboard.py: change it there. SPDX-License-Identifier: CERN-OHL-S-2.0 -->
-<rect width="1080" height="790" fill="#fff"/>
+<rect width="1080" height="806" fill="#fff"/>
 <text x="40" y="26" font-size="16" text-anchor="start" fill="#222" font-weight="bold">Encoders on an MCP23017</text>
 <rect x="44" y="135" width="564" height="58" rx="4" fill="#2f6b3c"/>
 <text x="44" y="52" font-size="12" text-anchor="start" fill="#222" font-weight="bold">Header of the Pi 3, 3+, 4 or 5, seen from above</text>
@@ -792,12 +792,13 @@
 <text x="722" y="570" font-size="11" text-anchor="start" fill="#222" font-weight="normal">top − rail → bottom − rail</text>
 <text x="690" y="602" font-size="13" text-anchor="start" fill="#222" font-weight="bold">Notes</text>
 <text x="690" y="620" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Untested on hardware. Power off before wiring.</text>
-<text x="690" y="638" font-size="11" text-anchor="start" fill="#222" font-weight="normal">3.3 V only, never 5 V.</text>
-<text x="690" y="656" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Wires that cross are not connected.</text>
-<text x="690" y="674" font-size="11" text-anchor="start" fill="#222" font-weight="normal">The notch of U2 is on the right.</text>
-<text x="690" y="692" font-size="11" text-anchor="start" fill="#222" font-weight="normal">ENC2: same wiring, on GPA3 to GPA5 (e14 to e16).</text>
-<text x="690" y="710" font-size="11" text-anchor="start" fill="#222" font-weight="normal">ENC3: same wiring, on GPB0 to GPB2 (f18 to f16).</text>
-<text x="690" y="728" font-size="11" text-anchor="start" fill="#222" font-weight="normal">C: middle leg. SW and GND: the two legs of the button.</text>
-<text x="690" y="746" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Module: CLK is A, DT is B, and one GND wire replaces C and GND.</text>
-<text x="690" y="764" font-size="11" text-anchor="start" fill="#222" font-weight="normal">The + of a module goes to the + rail.</text>
+<text x="690" y="638" font-size="11" text-anchor="start" fill="#222" font-weight="normal">The Pi supplies the circuit: no other power supply.</text>
+<text x="690" y="656" font-size="11" text-anchor="start" fill="#222" font-weight="normal">3.3 V only, never 5 V.</text>
+<text x="690" y="674" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Wires that cross are not connected.</text>
+<text x="690" y="692" font-size="11" text-anchor="start" fill="#222" font-weight="normal">The notch of U2 is on the right.</text>
+<text x="690" y="710" font-size="11" text-anchor="start" fill="#222" font-weight="normal">ENC2: same wiring, on GPA3 to GPA5 (e14 to e16).</text>
+<text x="690" y="728" font-size="11" text-anchor="start" fill="#222" font-weight="normal">ENC3: same wiring, on GPB0 to GPB2 (f18 to f16).</text>
+<text x="690" y="746" font-size="11" text-anchor="start" fill="#222" font-weight="normal">C: middle leg. SW and GND: the two legs of the button.</text>
+<text x="690" y="764" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Module: CLK is A, DT is B, and one GND wire replaces C and GND.</text>
+<text x="690" y="782" font-size="11" text-anchor="start" fill="#222" font-weight="normal">The + of a module goes to the + rail.</text>
 </svg>

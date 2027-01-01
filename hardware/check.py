@@ -328,6 +328,12 @@ def files(problems):
 # 4. Guides
 
 
+def supplied(guide, text, problems):
+    """A guide says when to power the Pi on, and that it supplies the circuit."""
+    if "](README.md#power-on)" not in text:
+        problems.add(guide, "it does not say how to supply the circuit: link README.md#power-on after the wiring")
+
+
 def rows(text):
     """The cells of each table: a list of columns, then of rows."""
     found = []
@@ -700,6 +706,8 @@ def main():
         if schematic.name in GUIDED:
             repeated(schematic, texts, step("Guide", schematic))
     files(step("Files"))
+    for guide in sorted({guide for guides in GUIDED.values() for guide in guides}):
+        supplied(guide, texts[guide], step("Guides"))
     for guide, text in texts.items():
         about = [schematic for schematic in schematics if guide in GUIDED.get(schematic.name, [])]
         pin_names(guide, text, about or schematics, step("Guides"))

@@ -692,10 +692,11 @@
 <text x="722" y="426" font-size="11" text-anchor="start" fill="#222" font-weight="normal">bottom − rail → ENC5 S2</text>
 <text x="690" y="458" font-size="13" text-anchor="start" fill="#222" font-weight="bold">Notes</text>
 <text x="690" y="476" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Untested on hardware. Power off before wiring.</text>
-<text x="690" y="494" font-size="11" text-anchor="start" fill="#222" font-weight="normal">3.3 V only, never 5 V.</text>
-<text x="690" y="512" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Wires that cross are not connected.</text>
-<text x="690" y="530" font-size="11" text-anchor="start" fill="#222" font-weight="normal">ENC2 to ENC4: same wiring, on the pins of the guide.</text>
-<text x="690" y="548" font-size="11" text-anchor="start" fill="#222" font-weight="normal">C: middle leg. SW and GND: the two legs of the button.</text>
-<text x="690" y="566" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Module: CLK is A, DT is B, and one GND wire replaces C and GND.</text>
-<text x="690" y="584" font-size="11" text-anchor="start" fill="#222" font-weight="normal">The + of a module goes to Pi 17 (3.3 V).</text>
+<text x="690" y="494" font-size="11" text-anchor="start" fill="#222" font-weight="normal">The Pi supplies the circuit: no other power supply.</text>
+<text x="690" y="512" font-size="11" text-anchor="start" fill="#222" font-weight="normal">3.3 V only, never 5 V.</text>
+<text x="690" y="530" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Wires that cross are not connected.</text>
+<text x="690" y="548" font-size="11" text-anchor="start" fill="#222" font-weight="normal">ENC2 to ENC4: same wiring, on the pins of the guide.</text>
+<text x="690" y="566" font-size="11" text-anchor="start" fill="#222" font-weight="normal">C: middle leg. SW and GND: the two legs of the button.</text>
+<text x="690" y="584" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Module: CLK is A, DT is B, and one GND wire replaces C and GND.</text>
+<text x="690" y="602" font-size="11" text-anchor="start" fill="#222" font-weight="normal">The + of a module goes to Pi 17 (3.3 V).</text>
 </svg>
