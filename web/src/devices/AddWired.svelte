@@ -17,7 +17,7 @@
     places,
     users,
   } from "../lib/wiring";
-  import type { Wired } from "../lib/words-devices";
+  import type { Words } from "../lib/words";
   import NameField from "./NameField.svelte";
   import Pins from "./Pins.svelte";
 
@@ -25,6 +25,7 @@
   const w = $derived(preferences.words.devices);
   const { doc } = $derived(desk.draft);
 
+  type Wired = keyof Words["devices"]["wired"];
   const ICONS: Record<Wired, IconName> = {
     switch: "button",
     encoder: "encoder",

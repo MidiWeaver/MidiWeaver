@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Problem } from "./lib/config";
+  import { placeText } from "./lib/face";
   import { preferences } from "./lib/prefs.svelte";
 
   interface Props {
@@ -17,7 +18,7 @@
   <ul>
     {#each problems as problem, place (place)}
       <li>
-        <a href={`#files/${problem.file}`}>{w.atLine(problem.file, problem.line)}</a>
+        <a href={`#files/${problem.file}`}>{placeText(problem.file, problem.line, w)}</a>
         <span>{problem.reason}</span>
       </li>
     {/each}

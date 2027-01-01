@@ -72,7 +72,7 @@
           <b>{title}</b>
           {#if !each.fits}
             <span class="wrong">
-              {w.devices.needs(w.devices.or(takes(each.node).map((kind) => w.types[kind])))}
+              {w.devices.needs(w.or(takes(each.node).map((kind) => w.types[kind])))}
             </span>
           {:else if now && each.to}
             <span class="now">

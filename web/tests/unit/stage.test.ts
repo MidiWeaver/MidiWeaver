@@ -1,11 +1,13 @@
 import { expect, test } from "vitest";
 import type { Config, Engine } from "../../src/lib/config";
 import { breakable, lateOnes, scenesOf, starter, tempoOf, unplugged } from "../../src/lib/stage";
-import { WORDS } from "../../src/lib/words";
+import { load } from "../../src/lib/words";
 import demo from "../demo.json" with { type: "json" };
 
 const open = () => structuredClone(demo) as unknown as Config;
 const engine = (change: Partial<Engine>): Engine => ({ runs: true, problem: null, ...change });
+
+const w = await load("en");
 
 test("the scenes are those that the engine can start", () => {
   expect(scenesOf(engine({ scenes: ["a"] }), open())).toEqual(["a"]);
@@ -60,8 +62,8 @@ test("only what is late is told", () => {
     b: { rate: 900, cable: 1, late: 0.4 },
     c: { rate: 40, cable: 0.3, late: 0.01 },
   };
-  expect(lateOnes({ cpu: null, outputs }, WORDS.en).map(({ name }) => name)).toEqual(["b"]);
-  expect(lateOnes(null, WORDS.en)).toEqual([]);
+  expect(lateOnes({ cpu: null, outputs }, w).map(({ name }) => name)).toEqual(["b"]);
+  expect(lateOnes(null, w)).toEqual([]);
 });
 
 test("a long name can be cut after a word", () => {

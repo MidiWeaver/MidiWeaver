@@ -15,7 +15,8 @@ export function nodeWords(node: PatchNode, w: Words): Pair {
   const name = nameOf(node);
   if (name === null) return [node.node, ""];
   const [title, help] = wordsOf(name, w);
-  return [w.patch.calculations[node.node] ?? title, help];
+  const calculations: Record<string, string> = w.patch.calculations;
+  return [calculations[node.node] ?? title, help];
 }
 
 export function kindText(kind: Point | string, w: Words): string {

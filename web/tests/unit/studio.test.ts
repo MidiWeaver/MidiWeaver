@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
 import type { Config, Input, RouteFile, Setup } from "../../src/lib/config";
 import { chain, positionNames, sceneText, studio, valueText } from "../../src/lib/studio";
-import { WORDS } from "../../src/lib/words";
+import { load } from "../../src/lib/words";
 import demo from "../demo.json";
 
-const w = WORDS.en;
+const w = await load("en");
+const french = await load("fr");
 const config = demo as unknown as Config;
 
 const about = ({ name, code, text }: { name: string; code: string; text: string }) =>
@@ -166,7 +167,7 @@ test("values are shown as their type wants", () => {
   expect(valueText("selector", 1, names, w)).toBe("minor (1)");
   expect(valueText("selector", 5, names, w)).toBe("5");
   expect(valueText("bipolar", -0.254, [], w)).toBe("−25%");
-  expect(valueText("unipolar", 1, [], WORDS.fr)).toBe("100\u00a0%");
+  expect(valueText("unipolar", 1, [], french)).toBe("100\u00a0%");
   expect(valueText("on_off", false, [], w)).toBe("off");
 });
 

@@ -75,7 +75,7 @@
       {@render alert("unplugged", s.gone(device), s.goneHelp)}
     {/each}
     {#if late.length}
-      {@render alert("time", s.late(w.and(late), late.length > 1), s.lateHelp)}
+      {@render alert("time", s.late(w.and(late), late.length), s.lateHelp)}
     {/if}
     {#if scenes.length}
       <div class="scenes" role="group" aria-label={w.scenes}>

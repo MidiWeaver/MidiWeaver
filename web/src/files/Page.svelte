@@ -4,6 +4,7 @@
   import type { Problem } from "../lib/config";
   import type { Desk } from "../lib/desk.svelte";
   import type { File } from "../lib/draft.svelte";
+  import { placeText } from "../lib/face";
   import { preferences } from "../lib/prefs.svelte";
 
   const { desk, file }: { desk: Desk; file: File } = $props();
@@ -59,7 +60,7 @@
 </script>
 
 {#snippet problem({ file: name, line, reason }: Problem)}
-  <b>{w.atLine(name, line)}</b> <span>{reason}</span>
+  <b>{placeText(name, line, w)}</b> <span>{reason}</span>
 {/snippet}
 
 <main>

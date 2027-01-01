@@ -168,7 +168,7 @@
           board.rest();
         }}>{b.dropScene}</button
       >
-      {#if !isEmpty}<p class="small">{b.dropSceneWith(routes, sends.length)}</p>{/if}
+      {#if !isEmpty}<p class="small">{b.dropSceneWith(b.routeCount(routes), b.sendCount(sends.length))}</p>{/if}
     </div>
   </div>
 </section>

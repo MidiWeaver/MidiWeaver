@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vitest/config";
+import { codes, complete, read } from "./languages.ts";
 
 /** What the page is made of, besides its own code. */
 const PARTS = [
@@ -42,8 +43,20 @@ const licenses = {
   },
 };
 
+/** So that the page never has to load a second language. */
+const languages = {
+  name: "languages",
+  enforce: "pre" as const,
+  transform(code: string, id: string) {
+    if (!/\/src\/languages\/[\w-]+\.json$/.test(id)) return null;
+    return { code: JSON.stringify(complete(read("en"), JSON.parse(code))), map: null };
+  },
+};
+const named = codes().map((code) => ({ code, name: read(code).language }));
+
 export default defineConfig({
-  plugins: [svelte(), licenses],
+  plugins: [svelte(), licenses, languages],
+  define: { LANGUAGES: JSON.stringify(named.toSorted((a, b) => (a.code < b.code ? -1 : 1))) },
   build: {
     // The page only accepts what comes from its own address, not `data:`.
     assetsInlineLimit: 0,
