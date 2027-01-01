@@ -85,6 +85,7 @@ test("only nodes that fit are offered", () => {
     const all = offers(file, { from, through, to }, place, true);
     return { ends: all.filter(({ ends }) => ends), all: all.map(({ name }) => name) };
   };
+  const cc = { node: "to_cc", cc: 1, channel: 1 };
   const knob = names("cutoff");
   expect(knob.ends.map(({ name }) => name)).toEqual(["to_cc", "to_pitchbend", "to_aftertouch"]);
   expect(knob.all).toContain("range");
@@ -96,13 +97,12 @@ test("only nodes that fit are offered", () => {
   expect(before.all).toEqual(["delay", "invert"]);
   expect(names(button).all).toContain("to_selector");
   expect(names("keys").all).toContain("arpeggiator");
-  expect(names("keys").all).not.toContain("envelope");
   // A value can come out of a line that is complete, if nothing after it is lost.
-  expect(names("keys").all).toContain("from_cc");
-  expect(names("keys", "out", [{ node: "transpose", semitones: 1 }]).all).not.toContain("from_cc");
+  expect(names("keys").all).toEqual(expect.arrayContaining(["from_cc", "envelope", "lfo"]));
+  const moved = names("keys", "out", [{ node: "transpose", semitones: 1 }]).all;
+  for (const name of ["from_cc", "envelope", "lfo"]) expect(moved).not.toContain(name);
   expect(names("cutoff", "sweep").all).not.toContain("delay");
   // There is no note in a CC, nor after a filter that drops them.
-  const cc = { node: "to_cc", cc: 1, channel: 1 };
   expect(names("cutoff", "out", [cc], 1).all).toEqual(["set_channel", "delay"]);
   const noNote = { node: "filter", except_type: ["note", "clock"] };
   expect(names("keys", "out", [noNote], 1).all).not.toContain("chord");

@@ -444,9 +444,9 @@ export function offers(file: PatchFile, flow: FlowFile, place: number, hasTempo:
     // It would undo what a complete line has. But the messages of a keyboard have
     // no other way to give a value to an output: the line is then to finish.
     const isStart =
-      sideOf(name) === "after" &&
       next.state === "open" &&
-      line.kinds.slice(0, place).every((kind) => MIDI.includes(kind as Carried));
+      !MIDI.includes(made as Carried) &&
+      line.kinds.slice(0, place + 1).every((kind) => MIDI.includes(kind as Carried));
     if (line.state === "whole" && next.state !== "whole" && !isStart) return [];
     return [{ name, node, ends: line.state !== "whole" && next.state === "whole" }];
   });
