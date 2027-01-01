@@ -763,7 +763,7 @@ pub mod tests {
                 events.send(Event::Midi(keyboard, midi(bytes))).unwrap();
             }
         });
-        let cc = json!({ "type": "cc", "channel": 1, "cc": 7, "value": 100, "input": "keyboard" });
+        let cc = json!({ "type": "cc", "channel": 1, "cc": 7, "value": 100, "input": "keyboard", "control": { "type": "cc", "channel": 1, "cc": 7 } });
         assert_eq!(heard, json!([cc]));
         let heard = hears("14-wired-encoder", &|router, events| {
             let [encoder, push] = ["encoder", "push"].map(|name| router.input(name).unwrap());

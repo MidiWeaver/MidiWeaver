@@ -4,6 +4,7 @@ use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::mpsc::Sender;
 
+use midiweaver_core::config::{ControlMessage, Relative};
 use midiweaver_core::midi::Message;
 use midiweaver_io::midi::{Backend, Received};
 use serde_json::{Value, json};
@@ -82,8 +83,11 @@ pub const fn is_control(message: &Message) -> bool {
 
 /// The message of a control, with the keys that name it in `hardware.toml`.
 /// A key that is released has 0 as its value.
+///
+/// `control` is the control that it can become, and `opposite` the values of one
+/// click the other way, if it is that of an encoder.
 pub fn described(message: &Message) -> Option<Value> {
-    Some(match *message {
+    let mut said = match *message {
         Message::ControlChange {
             channel,
             number,
@@ -107,7 +111,37 @@ pub fn described(message: &Message) -> Option<Value> {
             json!({ "type": "program", "channel": channel, "value": number })
         }
         _ => return None,
-    })
+    };
+    if let Some((channel, control)) = learned(message) {
+        let (kind, number) = keys(control);
+        said["control"] = json!({ "type": kind, "channel": channel });
+        if let Some((key, number)) = number {
+            said["control"][key] = json!(number);
+        }
+    }
+    if let Message::ControlChange { value, .. } = *message {
+        let opposite: Vec<u8> = Relative::opposites(value).collect();
+        if !opposite.is_empty() {
+            said["opposite"] = json!(opposite);
+        }
+    }
+    Some(said)
+}
+
+/// The control that someone names by using it, and its channel.
+pub fn learned(message: &Message) -> Option<(u8, ControlMessage)> {
+    ControlMessage::of(message).filter(|(_, control)| control.is_usual())
+}
+
+/// Its type in `hardware.toml`, and its number with the key that gives it.
+pub const fn keys(control: ControlMessage) -> (&'static str, Option<(&'static str, u8)>) {
+    match control {
+        ControlMessage::Cc(number) => ("cc", Some(("cc", number))),
+        ControlMessage::Note { note, .. } => ("note", Some(("note", note))),
+        ControlMessage::PitchBend => ("pitchbend", None),
+        ControlMessage::Aftertouch => ("aftertouch", None),
+        ControlMessage::Program => ("program", None),
+    }
 }
 
 #[cfg(test)]
@@ -150,11 +184,16 @@ mod tests {
         let messages: [(&[u8], Value); 8] = [
             (
                 &[0xB0, 16, 90],
-                json!({ "type": "cc", "channel": 1, "cc": 16, "value": 90 }),
+                json!({ "type": "cc", "channel": 1, "cc": 16, "value": 90, "control": { "type": "cc", "channel": 1, "cc": 16 } }),
+            ),
+            // A command.
+            (
+                &[0xB0, 123, 0],
+                json!({ "type": "cc", "channel": 1, "cc": 123, "value": 0 }),
             ),
             (
                 &[0x99, 36, 101],
-                json!({ "type": "note", "channel": 10, "note": 36, "value": 101 }),
+                json!({ "type": "note", "channel": 10, "note": 36, "value": 101, "control": { "type": "note", "channel": 10, "note": 36 } }),
             ),
             (
                 &[0x99, 36, 0],
@@ -166,22 +205,34 @@ mod tests {
             ),
             (
                 &[0xE1, 0, 64],
-                json!({ "type": "pitchbend", "channel": 2, "value": 0 }),
+                json!({ "type": "pitchbend", "channel": 2, "value": 0, "control": { "type": "pitchbend", "channel": 2 } }),
             ),
             (
                 &[0xD0, 9],
-                json!({ "type": "aftertouch", "channel": 1, "value": 9 }),
+                json!({ "type": "aftertouch", "channel": 1, "value": 9, "control": { "type": "aftertouch", "channel": 1 } }),
             ),
             (
                 &[0xC0, 9],
-                json!({ "type": "program", "channel": 1, "value": 9 }),
+                json!({ "type": "program", "channel": 1, "value": 9, "control": { "type": "program", "channel": 1 } }),
             ),
-            (&[0xF8], Value::Null),
         ];
         for (bytes, expected) in messages {
             let message = message(bytes);
-            assert_eq!(described(&message).unwrap_or_default(), expected);
-            assert_eq!(is_control(&message), !expected.is_null());
+            assert_eq!(described(&message).unwrap(), expected);
+            assert!(is_control(&message));
         }
+        let clock = message(&[0xF8]);
+        assert_eq!(described(&clock), None);
+        assert!(!is_control(&clock));
+    }
+
+    #[test]
+    fn one_click_tells_what_the_other_way_can_give() {
+        let opposite = |value| described(&message(&[0xB0, 16, value])).unwrap()["opposite"].take();
+        assert_eq!(opposite(1), json!([65, 127]));
+        assert_eq!(opposite(65), json!([1, 63]));
+        assert_eq!(opposite(127), json!([1]));
+        assert_eq!(opposite(63), json!([65]));
+        assert_eq!(opposite(3), Value::Null);
     }
 }

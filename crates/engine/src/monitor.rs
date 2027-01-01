@@ -15,7 +15,7 @@ use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 
 use crate::engine::Event;
-use crate::listen::{Heard, Listener};
+use crate::listen::{Heard, Listener, keys, learned};
 use crate::rig;
 use crate::run::SCAN;
 
@@ -271,7 +271,7 @@ fn message_line(
     named: &[(String, u8, ControlMessage)],
 ) -> String {
     let text = message.to_string();
-    let Some((channel, control)) = control(message) else {
+    let Some((channel, control)) = ControlMessage::of(message) else {
         return text;
     };
     let names: Vec<&str> = named
@@ -279,37 +279,15 @@ fn message_line(
         .filter(|(_, c, message)| (*c, *message) == (channel, control))
         .map(|(name, ..)| name.as_str())
         .collect();
-    let hint = if names.is_empty() {
+    let hint = if !names.is_empty() {
+        format!("named {}", names.join(", "))
+    } else if learned(message).is_some() {
         definition(source, channel, control)
     } else {
-        format!("named {}", names.join(", "))
+        // `hardware.toml` would refuse it.
+        return text;
     };
     format!("{text:36}  {hint}")
-}
-
-/// The control that a message can be.
-const fn control(message: &Message) -> Option<(u8, ControlMessage)> {
-    Some(match message {
-        Message::ControlChange {
-            channel, number, ..
-        } => (*channel, ControlMessage::Cc(*number)),
-        // Velocity 0 is a release.
-        Message::NoteOn {
-            channel,
-            note,
-            velocity: 1..,
-        } => (
-            *channel,
-            ControlMessage::Note {
-                note: *note,
-                release_to_zero: false,
-            },
-        ),
-        Message::PitchBend { channel, .. } => (*channel, ControlMessage::PitchBend),
-        Message::ChannelPressure { channel, .. } => (*channel, ControlMessage::Aftertouch),
-        Message::ProgramChange { channel, .. } => (*channel, ControlMessage::Program),
-        _ => return None,
-    })
 }
 
 /// Leaves out how the control is read.
@@ -326,13 +304,8 @@ const fn plain(message: ControlMessage) -> ControlMessage {
 /// An input to copy into `hardware.toml`.
 fn definition(source: Option<&str>, channel: u8, control: ControlMessage) -> String {
     let source = source.map_or_else(String::new, |name| format!("source = {name:?}, "));
-    let (kind, number) = match control {
-        ControlMessage::Cc(number) => ("cc", format!(", cc = {number}")),
-        ControlMessage::Note { note, .. } => ("note", format!(", note = {note}")),
-        ControlMessage::PitchBend => ("pitchbend", String::new()),
-        ControlMessage::Aftertouch => ("aftertouch", String::new()),
-        ControlMessage::Program => ("program", String::new()),
-    };
+    let (kind, number) = keys(control);
+    let number = number.map_or_else(String::new, |(key, number)| format!(", {key} = {number}"));
     format!("{{ type = \"{kind}\", {source}channel = {channel}{number} }}")
 }
 
@@ -540,7 +513,7 @@ mod tests {
         ];
         let mut text = String::from("[inputs]\npads = { type = \"midi\", device = \"MPK\" }\n");
         for (i, bytes) in messages.iter().enumerate() {
-            let (channel, control) = control(&message(bytes)).unwrap();
+            let (channel, control) = learned(&message(bytes)).unwrap();
             let definition = definition(Some("pads"), channel, control);
             text.push_str(&format!("control_{i} = {definition}\n"));
         }
@@ -575,9 +548,14 @@ mod tests {
             "controller  cc 16 = 90, channel 1                 named reverb"
         );
         assert_eq!(
+            line(&[0xB0, 20, 1]).unwrap(),
+            "controller  cc 20 = 1, channel 1                  \
+             { type = \"cc\", source = \"controller\", channel = 1, cc = 20 }"
+        );
+        // A command, that could not be copied.
+        assert_eq!(
             line(&[0xB0, 99, 1]).unwrap(),
-            "controller  cc 99 = 1, channel 1                  \
-             { type = \"cc\", source = \"controller\", channel = 1, cc = 99 }"
+            "controller  cc 99 = 1, channel 1"
         );
     }
 
