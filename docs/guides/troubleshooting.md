@@ -12,6 +12,8 @@ midiweaver run <folder> --log-events
 
 The first explains mistakes, with the file and the line. The second prints what is received and every MIDI message sent. [`midiweaver monitor`](../reference/commands.md#monitor) shows what your devices send, without any configuration.
 
+The [log of the web page](web.md#log-what-comes-in-and-what-goes-out) shows the same while you play, without stopping anything: what goes out is under what caused it.
+
 If MidiWeaver [starts with the Pi](start-with-the-pi.md), read its messages with `journalctl -u midiweaver@$USER`, and stop it before running it yourself.
 
 ## Every note is sent twice

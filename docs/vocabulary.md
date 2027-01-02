@@ -50,6 +50,7 @@ flowchart LR
 |---|---|
 | **event** | something that happens at one instant: a message, a knob that moves, a switch that closes |
 | **message** | an event as MIDI writes it: note on, note off, control change… See [MIDI messages](reference/midi-messages.md) |
+| **log** | the list of the messages that come in and go out, in the [web page](guides/web.md#log-what-comes-in-and-what-goes-out). It gives the origin of those that no message has just caused: a node, a scene, a panic, an output that is connected, an input that is unplugged |
 | **value** | what a control gives: how much, on or off, or which position |
 | **type** | what a value means. It decides [what can be connected to what](concepts.md#types) |
 | **unipolar** | a number from 0 to 1, which starts from nothing, like a volume |
