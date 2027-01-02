@@ -83,11 +83,8 @@ pub const fn is_control(message: &Message) -> bool {
 
 /// The message of a control, with the keys that name it in `hardware.toml`.
 /// A key that is released has 0 as its value.
-///
-/// `control` is the control that it can become, and `opposite` the values of one
-/// click the other way, if it is that of an encoder.
-pub fn described(message: &Message) -> Option<Value> {
-    let mut said = match *message {
+pub fn plain(message: &Message) -> Option<Value> {
+    Some(match *message {
         Message::ControlChange {
             channel,
             number,
@@ -111,7 +108,15 @@ pub fn described(message: &Message) -> Option<Value> {
             json!({ "type": "program", "channel": channel, "value": number })
         }
         _ => return None,
-    };
+    })
+}
+
+/// The same for someone who names a control by using it.
+///
+/// `control` is the control that it can become, and `opposite` the values of one
+/// click the other way, if it is that of an encoder.
+pub fn described(message: &Message) -> Option<Value> {
+    let mut said = plain(message)?;
     if let Some((channel, control)) = learned(message) {
         let (kind, number) = keys(control);
         said["control"] = json!({ "type": kind, "channel": channel });

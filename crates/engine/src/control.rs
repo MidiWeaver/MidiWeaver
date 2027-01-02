@@ -25,6 +25,8 @@ use crate::devices::Notice;
 use crate::engine::{Event, Look, Reading, Tape, Traffic};
 use crate::explorer::Explorer;
 use crate::listen::described;
+use crate::monitor::Movement;
+use crate::record::{Line, Passage, Record, What};
 use crate::state::SharedScene;
 
 /// The longest request, in bytes.
@@ -36,6 +38,8 @@ const CHANGE: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(2);
 /// How much is kept between two calls of whoever listens.
 const HEARD: usize = 256;
+/// The same for whoever wants to see everything.
+const LINES: usize = 1024;
 /// How long a client waits for an answer.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// The same when devices may have to be opened again.
@@ -96,6 +100,9 @@ pub struct View {
     outputs: Vec<(String, bool)>,
     /// The switch that locks the web interface.
     live: Option<String>,
+    /// For each input, what tells a movement from noise if it is a
+    /// potentiometer.
+    movements: Vec<Option<Movement>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +129,8 @@ impl View {
         self.inputs = inputs
             .map(|(name, input)| (name.clone(), kind(input)))
             .collect();
+        let inputs = config.hardware.inputs.values();
+        self.movements = inputs.map(Movement::of).collect();
         let selectors = config.setup.selectors.iter();
         self.selectors = selectors.map(|group| group.name.clone()).collect();
         let outputs = config.hardware.outputs.iter();
@@ -169,6 +178,7 @@ impl Control {
             Some("live") => self.live(),
             Some("ports") => self.explorer.ports(),
             Some("listen") => self.listen(),
+            Some("log") => self.log(),
             Some("pins") => self.explorer.pins(),
             Some(call) => Err(format!("unknown call `{call}`")),
             None => Err("`call` must be a text".into()),
@@ -310,6 +320,50 @@ impl Control {
             Some(heard)
         });
         Ok(heard.collect())
+    }
+
+    /// What has gone through since the last call.
+    fn log(&self) -> Result<Value, String> {
+        // The places of the names must not change in the meantime.
+        let mut view = self.view();
+        if view.problem.is_some() {
+            return Err(WAITING.into());
+        }
+        let (done, noted) = sync_channel(1);
+        self.send(Event::Record(Box::new(Record {
+            lines: Vec::with_capacity(LINES),
+            missed: 0,
+            done: Some(done),
+        })))?;
+        let record = noted
+            .recv_timeout(CHANGE)
+            .map_err(|_| "MidiWeaver does not answer")?;
+        let View {
+            inputs,
+            outputs,
+            movements,
+            scenes,
+            ..
+        } = &mut *view;
+        let next = record.lines.iter().skip(1).map(Some).chain([None]);
+        let lines = record.lines.iter().zip(next);
+        let lines = lines.filter(|(line, next)| match line.what {
+            What::Received(id, Passage::Raw(raw)) => {
+                let movement = movements.get_mut(id.index()).and_then(Option::as_mut);
+                // Noise is only shown if something has followed from it.
+                movement.is_some_and(|movement| movement.moved(raw))
+                    || next.is_some_and(Line::follows)
+            }
+            _ => true,
+        });
+        let lines = lines.filter_map(|(line, _)| {
+            line.shown(
+                |id| inputs.get(id.index()).map(|(name, _)| name.as_str()),
+                |id| outputs.get(id.index()).map(|(name, _)| name.as_str()),
+                scenes,
+            )
+        });
+        Ok(json!({ "lines": lines.collect::<Vec<_>>(), "missed": record.missed }))
     }
 
     fn send(&self, event: Event) -> Result<Value, String> {
@@ -808,6 +862,38 @@ pub mod tests {
             events.send(Event::Midi(keyboard, cc)).unwrap();
         });
         assert_eq!(heard, json!([]));
+    }
+
+    #[test]
+    fn everything_that_goes_through_can_be_seen() {
+        let folder = folder("log");
+        let config = config("02-gpio");
+        let (socket, _, _, play) = run_config(&folder, "02-gpio", &config);
+        let mut engine = Engine::connect(&socket.0).unwrap();
+        let mut log = || engine.ask(&json!({ "call": "log" })).unwrap();
+        assert_eq!(log(), json!({ "lines": [], "missed": 0 }));
+        let names = Router::new(&config);
+        let [pot, button] = ["pot", "button"].map(|name| names.input(name).unwrap());
+        // The last one is noise.
+        for raw in [500, 510, 511] {
+            play.send(Event::Adc(pot, raw)).unwrap();
+        }
+        play.send(Event::Switch(button, true)).unwrap();
+        let shown = log();
+        let lines = shown["lines"].as_array().unwrap();
+        let from = |name: &str| {
+            let lines = lines.iter().filter(|line| line["from"] == name);
+            lines
+                .map(|line| (line["type"].clone(), line["value"].clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            from("pot"),
+            [500, 510].map(|raw| (json!("adc"), json!(raw)))
+        );
+        assert_eq!(from("button"), [(json!("switch"), json!(true))]);
+        assert!(lines.iter().any(|line| line["lost"] == true), "{shown}");
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
