@@ -11,6 +11,7 @@ use midiweaver_core::value::Value;
 use midiweaver_io::midi::Sink;
 
 use crate::listen::is_control;
+use crate::record::{Record, Step};
 use crate::state::SharedScene;
 
 pub enum Event {
@@ -37,6 +38,8 @@ pub enum Event {
     Look(Box<Look>),
     /// Exchanges what was noted for room to note more.
     Listen(Box<Tape>),
+    /// The same for everything that goes through.
+    Record(Box<Record>),
     Panic,
     Stop,
 }
@@ -192,6 +195,8 @@ pub struct Engine {
     /// See [`Look::heard`].
     heard: Vec<u64>,
     tape: Tape,
+    record: Record,
+    step: Step,
     now: Duration,
     bytes: Vec<u8>,
     /// Entries are dropped rather than waiting for the printer.
@@ -207,6 +212,8 @@ impl Engine {
             heard: vec![0; router.inputs()],
             router,
             tape: Tape::default(),
+            record: Record::default(),
+            step: Step::default(),
             inputs: Vec::new(),
             outputs: (0..outputs).map(|_| Output::default()).collect(),
             now: Duration::ZERO,
@@ -274,18 +281,24 @@ impl Engine {
             bytes,
             log,
             log_events,
+            record,
+            step,
             now,
             ..
         } = self;
-        let send = |to: PortId, message: &Message| {
+        let causes = router.causes();
+        let send = move |to: PortId, message: &Message| {
             let output = &mut outputs[to.index()];
+            let mut note = |lost| record.send((to, message), (*step, causes.now()), lost, *now);
             // A missing device loses what is sent to it.
             let Some(sink) = &mut output.sink else {
+                note(true);
                 return;
             };
             message.write(bytes);
             match sink.send(bytes) {
                 Ok(()) => {
+                    note(false);
                     output.failed = false;
                     output.count(bytes.len(), *now);
                     if *log_events {
@@ -293,6 +306,7 @@ impl Engine {
                     }
                 }
                 Err(error) => {
+                    note(true);
                     if !output.failed {
                         let _ = log.try_send(Log::SendFailed(to, error));
                     }
@@ -323,8 +337,19 @@ impl Engine {
 
     /// Goes on with another configuration.
     fn load(&mut self, mut load: Box<Load>) {
+        // The outputs may change, and the places of their names with them: what
+        // the last ones are told is then left out.
+        let same_outputs = load.outputs.is_none();
+        if same_outputs {
+            self.record.load(self.now);
+            self.step = Step::Loading;
+        }
         let (router, send) = self.split();
         router.replace(&mut load.router, send);
+        self.step = Step::Other;
+        if !same_outputs {
+            self.record.load(self.now);
+        }
         std::mem::swap(&mut self.router, &mut load.router);
         std::mem::swap(&mut self.log, &mut load.log);
         std::mem::swap(&mut self.inputs, &mut load.inputs);
@@ -369,6 +394,19 @@ impl Engine {
         }
     }
 
+    #[cfg(test)]
+    pub const fn record(&self) -> &Record {
+        &self.record
+    }
+
+    fn exchange(&mut self, mut record: Box<Record>) {
+        let done = record.done.take();
+        std::mem::swap(&mut self.record, &mut record);
+        if let Some(done) = done {
+            let _ = done.try_send(record);
+        }
+    }
+
     /// Handles an event at time `now`. Returns `false` once the engine has to
     /// stop.
     pub fn handle(&mut self, event: Event, now: Duration) -> bool {
@@ -387,6 +425,10 @@ impl Engine {
             }
             Event::Listen(tape) => {
                 self.listen(tape);
+                return true;
+            }
+            Event::Record(record) => {
+                self.exchange(record);
                 return true;
             }
             Event::Midi(input, _) => {
@@ -415,6 +457,7 @@ impl Engine {
             _ => {}
         }
         self.tape.note(&event);
+        self.step = self.record.receive(&event, now);
         let entry = match &event {
             Event::Silent(input) => Some(Log::Silent(*input)),
             _ if !self.log_events => None,
@@ -429,6 +472,7 @@ impl Engine {
         }
         let before = self.router.scene();
         let running = self.route(event, now);
+        self.step = Step::Other;
         self.report(before);
         running
     }
@@ -452,7 +496,8 @@ impl Engine {
             | Event::OutputDisconnected(..)
             | Event::Load(_)
             | Event::Look(_)
-            | Event::Listen(_) => {}
+            | Event::Listen(_)
+            | Event::Record(_) => {}
         }
         true
     }

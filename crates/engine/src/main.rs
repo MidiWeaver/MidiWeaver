@@ -12,6 +12,7 @@ mod mcp;
 mod monitor;
 mod pins;
 mod pots;
+mod record;
 mod rig;
 mod run;
 mod send;
