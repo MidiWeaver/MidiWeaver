@@ -133,6 +133,16 @@ Other programs can use the same socket, `<process number>.sock` in `/run/midiwea
 | `{"call": "reload"}` | `warnings`, a list, once it is done |
 | `{"call": "live"}` | `scene`; `tempo`, in beats per minute, or `null` without a clock; `stage`, the switch of [`live`](hardware-toml.md#live) while it is on, or `null`; `values`, where the controls that have moved are; `messages`, how many each MIDI device has sent; `outputs`, how many each one has received, and for a DIN socket how `late` the next message would be and how long the cable has been `busy`, in seconds |
 | `{"call": "listen"}` | what has come since the last call from what other programs cannot listen to: the DIN sockets and what is wired to the Pi. A list, such as `{"input": "keyboard", "type": "cc", "channel": 1, "cc": 7, "value": 100}`, of 256 at most |
+| `{"call": "log"}` | what the engine has received and sent since the last call, except the clock and the time code: `lines`, a list of 1024 at most, and `missed`, how many more there were. See below |
+
+The first call of `listen` or `log` returns nothing: the engine notes nothing before it. Call it again about 20 times per second. Each line of `log` has:
+
+- `at`, the time of the engine, in seconds;
+- `type`: `note`, `cc`, `pitchbend`, `aftertouch`, `pressure` (the aftertouch of one key), `program`, `sysex` (its `value` is its size), `start`, `stop`, `continue`, `position`, `song`, `tune`, `reset`, and for what is wired, `adc`, `switch` and `encoder`. `loaded` says that another configuration begins;
+- `channel`, `cc`, `note` and `value`, if the message has them. A note that ends has 0 as its `value`;
+- `from`, the input, or `to`, the output;
+- for what goes out, `follows` if it comes from the last line without `follows`, and `lost` if the device has not received it;
+- `by`, why it goes out, if that is not the message that has just come: `switch` (once it no longer bounces), `delay`, `arpeggiator`, `envelope`, `lfo`, `smooth`, `scene` (with its name in `scene`), `connected`, `unplugged` or `panic`.
 
 ## web and web-code
 See [See and set MidiWeaver in a browser](../guides/web.md).

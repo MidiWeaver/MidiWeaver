@@ -115,6 +115,25 @@ What the other pages fill in is written in [`hardware.toml`](../reference/hardwa
 
 It is the same draft as in the other pages: once nothing is wrong, they show what you have written, and what they change goes into your text. Your comments and your spaces stay as they are.
 
+## Log: what comes in and what goes out
+![What a keyboard and a knob send, and under each message what the synthesizer receives](web-log.png)
+
+*Log*, in *Setup*, shows every message as you play, the newest first. Each one that comes in is followed by what it makes MidiWeaver send: a key, then the notes of its chord. It stays open when you go to another page. In a patch, it is beside *Try it here*.
+
+- **One device alone**: press the small button with three lines, beside its name, in *Setup* or in *Devices*. In the log, the buttons with the names of the devices add the others or leave them out.
+- **What goes out later**, or by itself, says why: *by Delay*, *by Arpeggio*, *by the scene chorus*... If a message goes through several nodes that hold it back, it is the last one.
+- **A knob that moves** stays on one line, with its first and its last value. The bar shows how far it went.
+- **In grey**, *not sent*: the device is unplugged, or has refused the message. The ends of the notes are grey too.
+- **Notes held**, at the top: those that a device has received without their end since the log was opened. If one stays there when you touch nothing, it is a stuck note.
+- **Filters** leaves out some kinds of messages, or all channels but one. Nothing is lost: what you show again is there.
+- **Pause** stops the list while you read it. **Copy** takes what is shown, as a text, to put it in a question or a report.
+
+The clock, the time code and Active Sensing are left out: they never stop. Of a SysEx, only the size is shown. The page keeps about the last 500 messages, and says how many it has missed if too many come at once: the music never waits for it.
+
+*Time* is when the engine has handled the message, on the clock of your browser. What comes in and what it sends therefore have the same one: to measure the delay of the Pi, use [`midiweaver latency`](../reference/commands.md#latency).
+
+The log is off until someone opens it, and [on stage](#live-on-stage).
+
 ## Draft, then Apply
 Nothing changes until you press *Apply*: until then, everything is a draft, and *Undo* goes back step by step. A draft with errors cannot be applied: the page shows them.
 

@@ -193,7 +193,14 @@ Steps 7 and 8 and the end of step 14 need wiring: do them after [part C](#c-the-
 12. In *Settings*, tap a tempo while a device receives the clock, press *Apply*: the device must follow.
 13. In *Files*, on the phone too, add a comment and a mistake: the page must show the mistake and its line. Correct it and press *Apply*: the comment must be in the file.
 14. Open the page on a computer and on a phone, and press *Go live* on one of them: both must show the scenes. Change the scene with a finger, press *Panic*, then unplug a device: the page must say so. Leave by holding the button. Then wire a switch, choose it for *Live* in *Settings*, press *Apply* and turn it on: both must be locked until it is off, also after a restart of the Pi.
-15. Report what *CPU* shows for the engine and for the interface.
+15. In *Setup*, open the *Log* on the computer and on the phone:
+    - Play: each key must be there at once, with what the synthesizer receives under it. Report it if a message that you hear is missing, or the other way round.
+    - Turn a knob quickly: it must stay on one line.
+    - With `17-echo`, the echoes must say *by Delay*.
+    - Unplug the synthesizer and play: the lines must say *not sent*. Plug it in again.
+    - Hold a key and change the scene: once the key is released, no note must be held.
+    - Press *Copy*, then paste the text in an e-mail or a file.
+16. Report what *CPU* shows for the engine and for the interface, with the log closed, then open while you play.
 
 Turn both services off before the next step: `sudo systemctl disable --now midiweaver@$USER midiweaver-web@$USER`.
 
@@ -233,6 +240,8 @@ The difference between the two results is what the engine adds. Measure once on 
 Then measure it with the [web page](guides/web.md): run `midiweaver web ~/examples/latency` in a third terminal, open the page and keep it in sight, and measure again. The result must be the same as without it.
 
 Measure once more while the engine looks for a control: in *Devices*, press *Add a knob or a button*, and leave it so during the measurement. It now listens to every device, and must not slow the music down.
+
+Leave this, then measure a last time with the *Log* of *Setup* open. The engine notes every message for it, and the result must again be the same.
 
 The pots and switches are not measured. Pots are read every 2 ms; switches react to their interrupt.
 
@@ -454,12 +463,12 @@ Then:
 
 For each model, please report:
 
-| Model | Examples | Stuck note | Reference p99 / max | Engine p99 / max, idle | busy | page open | page that looks for a control |
-|---|---|---|---|---|---|---|---|
-| Pi 3 | | | | | | | |
-| Pi 3+ | | | | | | | |
-| Pi 4 | | | | | | | |
-| Pi 5 | | | | | | | |
+| Model | Examples | Stuck note | Reference p99 / max | Engine p99 / max, idle | busy | page open | page that looks for a control | log open |
+|---|---|---|---|---|---|---|---|---|
+| Pi 3 | | | | | | | | |
+| Pi 3+ | | | | | | | | |
+| Pi 4 | | | | | | | | |
+| Pi 5 | | | | | | | | |
 
 Add the output of `midiweaver bench`, which starts with the model.
 
