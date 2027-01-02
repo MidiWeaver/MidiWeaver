@@ -27,7 +27,9 @@ from breadboard import BANDS, SUPPLY, bands, file_of, merged
 
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER = ROOT / "hardware"
-GUIDES = ROOT / "docs" / "hardware"
+DOCS = ROOT / "docs"
+# The guides of the circuits, among others. A guide is named by its path in docs/.
+GUIDES = sorted([*(DOCS / "hardware").glob("*.md"), *(DOCS / "midi").glob("*.md")])
 LIBRARY = Path("/usr/share/kicad")
 
 # The PDFs show the version of KiCad. To change it: here, in kicad.sh, then --write.
@@ -36,15 +38,15 @@ KICAD = "10.0.9"
 # The guides that describe each schematic. Those for after v1 have none: their
 # parts are in docs/design.md.
 GUIDED = {
-    "midi-din-out": ["midi-din-out.md"],
-    "midi-din-in": ["midi-din-in.md"],
-    "mcp3008-potentiometers": ["mcp3008.md"],
-    "mcp23017-switches": ["mcp23017.md"],
-    "mcp23017-encoders": ["mcp23017.md", "encoders.md"],
-    "gpio-switches": ["gpio-switches.md"],
-    "gpio-encoders": ["encoders.md"],
-    "sustain-pedal": ["sustain-pedal.md"],
-    "half-damper-pedal": ["half-damper-pedal.md"],
+    "midi-din-out": ["midi/din-out.md"],
+    "midi-din-in": ["midi/din-in.md"],
+    "mcp3008-potentiometers": ["hardware/mcp3008.md"],
+    "mcp23017-switches": ["hardware/mcp23017.md"],
+    "mcp23017-encoders": ["hardware/mcp23017.md", "hardware/encoders.md"],
+    "gpio-switches": ["hardware/gpio-switches.md"],
+    "gpio-encoders": ["hardware/encoders.md"],
+    "sustain-pedal": ["hardware/sustain-pedal.md"],
+    "half-damper-pedal": ["hardware/half-damper-pedal.md"],
 }
 AFTER_V1 = {"cv-input", "gate-input"}
 
@@ -333,7 +335,7 @@ def files(problems):
 
 def supplied(guide, text, problems):
     """A guide says when to power the Pi on, and that it supplies the circuit."""
-    if "](README.md#power-on)" not in text:
+    if not re.search(r"\]\((\.\./hardware/)?README\.md#power-on\)", text):
         problems.add(guide, "it does not say how to supply the circuit: link README.md#power-on after the wiring")
 
 
@@ -437,24 +439,24 @@ def free_pins(text):
 def repeated(schematic, texts, problems):
     """The first and the last of the identical parts, on the pins of the guide."""
     if any(kind(ref) == "ENC" for ref in schematic.parts):
-        table = encoder_rows(schematic, texts["encoders.md"])
+        table = encoder_rows(schematic, texts["hardware/encoders.md"])
         for number in (1, max(table, default=1)):
             wanted = [pin for _, pin in table.get(number, [])]
             if not wanted or not all(
                 schematic.joined(f"ENC{number}.{leg}", pin) for leg, pin in zip(("A", "B", "S1"), wanted)
             ):
-                problems.add("encoders.md", f"encoder {number} is not wired like this in {schematic.name}")
+                problems.add("hardware/encoders.md", f"encoder {number} is not wired like this in {schematic.name}")
         others = {pin for number, cells in table.items() if f"ENC{number}" not in schematic.parts for _, pin in cells}
         if any(schematic.connected(pin) for pin in others):
-            problems.add("encoders.md", f"a pin of an encoder that is not drawn is used in {schematic.name}")
+            problems.add("hardware/encoders.md", f"a pin of an encoder that is not drawn is used in {schematic.name}")
     if schematic.name == "gpio-switches":
-        free = free_pins(texts["gpio-switches.md"])
+        free = free_pins(texts["hardware/gpio-switches.md"])
         switches = {ref for ref in schematic.parts if kind(ref) == "SW"}
         if switches != {"SW1", f"SW{len(free)}"}:
-            problems.add("gpio-switches.md", f"{len(free)} free pins, but the schematic has {sorted(switches)}")
+            problems.add("hardware/gpio-switches.md", f"{len(free)} free pins, but the schematic has {sorted(switches)}")
         for ref in sorted(switches):
             if not any(schematic.joined(f"{ref}.1", pin) for pin in free.values()):
-                problems.add("gpio-switches.md", f"{ref} is not on a free pin in {schematic.name}")
+                problems.add("hardware/gpio-switches.md", f"{ref} is not on a free pin in {schematic.name}")
 
 
 PIN = re.compile(r"\b([A-Z][A-Z0-9]*|3\.3 V|5 V)(?:\.\.([A-Z]+\d+))? \((?:pins? )?(\d+)(?:\.\.(\d+))?\)")
@@ -509,7 +511,7 @@ def parts_list(schematics, names, texts, problems):
 
 def packages(schematics, problems):
     """The table of the DIP references."""
-    text = (GUIDES / "README.md").read_text(encoding="utf-8")
+    text = (DOCS / "hardware" / "README.md").read_text(encoding="utf-8")
     known = dict(re.findall(r"^\| \w+ \| `([^`]+)`, (DIP-\d+) \|", text, re.M))
     for schematic in schematics:
         for ref in schematic.chips():
@@ -527,10 +529,10 @@ def five_bands(value):
 
 
 def colours(problems):
-    for file in [*GUIDES.glob("*.md"), ROOT / "docs" / "design.md"]:
+    for file in [*GUIDES, DOCS / "design.md"]:
         text = file.read_text(encoding="utf-8")
         where = file.relative_to(ROOT)
-        for value, names in re.findall(r"(\d+ k?Ω)(?:, [\d.]+ W)? \(\[([a-z, ]+)\]\(README.md#resistor-colours\)\)", text):
+        for value, names in re.findall(r"(\d+ k?Ω)(?:, [\d.]+ W)? \(\[([a-z, ]+)\]\((?:\.\./hardware/)?README\.md#resistor-colours\)\)", text):
             if names.split(", ") != bands(value):
                 problems.add(where, f"{value} is {', '.join(bands(value))}, not {names}")
         for heads, lines in rows(text):
@@ -542,7 +544,7 @@ def colours(problems):
 
 def design(schematics, problems):
     """The parts of the circuits for after v1."""
-    text = (ROOT / "docs" / "design.md").read_text(encoding="utf-8")
+    text = (DOCS / "design.md").read_text(encoding="utf-8")
     lines = next(lines for heads, lines in rows(text) if heads[:2] == ["Part", "Reference"])
     listed = {ref: line for line in lines for ref in line[0].split(", ")}
     for schematic in schematics:
@@ -582,7 +584,7 @@ def configurations():
     """The hardware of each example and of each guide."""
     for file in sorted((ROOT / "examples").glob("*/hardware.toml")):
         yield file.relative_to(ROOT), file.read_text(encoding="utf-8")
-    for file in sorted(GUIDES.glob("*.md")):
+    for file in GUIDES:
         for block in re.findall(r"^```toml\n(.*?)^```", file.read_text(encoding="utf-8"), re.M | re.S):
             yield file.relative_to(ROOT), block
 
@@ -634,7 +636,7 @@ def component(known, texts, direction, table):
     elif sort == "encoder" and "pins" in table:
         yield from pair(known["gpio-encoders"], texts, table["pins"])
     elif sort == "switch" and "pin" in table:
-        if table["pin"] not in free_pins(texts["gpio-switches.md"]):
+        if table["pin"] not in free_pins(texts["hardware/gpio-switches.md"]):
             yield f"{table['pin']} is not a free pin of the guide"
     elif chip or sort in ("adc", "encoder", "switch"):
         yield "check.py does not know this component"
@@ -655,7 +657,7 @@ def usable(schematic, pin):
 
 
 def pair(schematic, texts, pins):
-    if pins not in [[name for name, _ in cells[:2]] for cells in encoder_rows(schematic, texts["encoders.md"]).values()]:
+    if pins not in [[name for name, _ in cells[:2]] for cells in encoder_rows(schematic, texts["hardware/encoders.md"]).values()]:
         yield f"{pins} are not the pins of an encoder of the guide"
 
 
@@ -709,7 +711,7 @@ def main():
         parts(schematic, step("Parts", schematic))
         rules(schematic, step("Rules", schematic))
 
-    texts = {file.name: file.read_text(encoding="utf-8") for file in GUIDES.glob("*.md")}
+    texts = {file.relative_to(DOCS).as_posix(): file.read_text(encoding="utf-8") for file in GUIDES}
     for schematic in schematics:
         for guide in GUIDED.get(schematic.name, []):
             wiring(schematic, guide, texts[guide], step("Guide", schematic))

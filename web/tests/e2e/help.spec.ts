@@ -17,6 +17,8 @@ test("the question mark follows the page", async ({ page }) => {
 
 test("what is open has its help", async ({ page }) => {
   await new Studio(page).open([], "#devices");
+  await page.getByRole("button", { name: "Add a USB device" }).click();
+  await expect(link(page, "Help: Add a USB device")).toHaveAttribute("href", `${SITE}midi/index.html`);
   await page.getByRole("button", { name: "Add something wired" }).click();
   await page.getByRole("button", { name: /^Button or switch/ }).click();
   await expect(link(page, "Schematic and breadboard")).toHaveAttribute(

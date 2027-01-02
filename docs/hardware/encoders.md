@@ -30,7 +30,7 @@ There are two ways to wire them:
 Read [Before wiring](README.md#before-wiring) first.
 
 ## Directly on the Pi
-The pins are the same on the Pi 3, 3+, 4 and 5. These groups work with an [MCP3008](mcp3008.md) and a [DIN output](midi-din-out.md); numbers in parentheses are the physical pins.
+The pins are the same on the Pi 3, 3+, 4 and 5. These groups work with an [MCP3008](mcp3008.md) and a [DIN output](../midi/din-out.md); numbers in parentheses are the physical pins.
 
 | Encoder | A | B | Button |
 |---|---|---|---|

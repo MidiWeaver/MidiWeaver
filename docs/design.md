@@ -75,7 +75,7 @@ The goal of v1: a musician installs MidiWeaver and uses it on stage without writ
 - Patch sharing, for the files of `patches/`: folder, zip import/export, GitHub.
 - A printed circuit board in `hardware/`, once the wiring is validated on a Pi. KiCad schematics, one per component, are there from v0 on. Hardware sources are licensed under CERN-OHL-S-2.0.
 - Other nodes: see [Ideas for nodes](#ideas-for-nodes).
-- Node graph view, MIDI 2.0, pairing a [Bluetooth device](hardware/bluetooth-midi.md) from the web page.
+- Node graph view, MIDI 2.0, pairing a [Bluetooth device](midi/bluetooth.md) from the web page.
 
 ## Web UI
 Decided in December 2026.

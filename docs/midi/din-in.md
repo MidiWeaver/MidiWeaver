@@ -2,14 +2,14 @@
 
 **Not yet tried on a real Pi.**
 
-A round 5-pin MIDI IN socket wired to the Pi, for a keyboard, a drum machine or any device with a MIDI OUT. It shares the serial port of the [DIN output](midi-din-out.md): you can build either or both.
+A round 5-pin MIDI IN socket wired to the Pi, for a keyboard, a drum machine or any device with a MIDI OUT. It shares the serial port of the [DIN output](din-out.md): you can build either or both.
 
 ## Parts
 - 1 female DIN socket, 5 pins at 180° (sold for MIDI)
-- 1 H11L1M optocoupler, the [DIP version](README.md#choosing-the-parts) of the H11L1
+- 1 H11L1M optocoupler, the [DIP version](../hardware/README.md#choosing-the-parts) of the H11L1
 - 1 diode, 1N4148
-- 1 resistor, 220 Ω, 0.25 W ([red, red, brown, gold](README.md#resistor-colours))
-- 1 resistor, 470 Ω, 0.25 W ([yellow, violet, brown, gold](README.md#resistor-colours))
+- 1 resistor, 220 Ω, 0.25 W ([red, red, brown, gold](../hardware/README.md#resistor-colours))
+- 1 resistor, 470 Ω, 0.25 W ([yellow, violet, brown, gold](../hardware/README.md#resistor-colours))
 - 1 capacitor, 100 nF
 
 The optocoupler passes the signal as light: no current flows between the device and the Pi, which avoids hum and protects both. Many drawings on the web use a 6N138, which is made for 5 V. The H11L1 works at 3.3 V.
@@ -17,7 +17,7 @@ The optocoupler passes the signal as light: no current flows between the device 
 These values were calculated, not measured. **Check the pins and the limits of the H11L1 against its datasheet before wiring.**
 
 ## Wiring
-Read [Before wiring](README.md#before-wiring) first. Schematic: [PDF](../../hardware/midi-din-in/midi-din-in.pdf). On a [breadboard](README.md#breadboard-layouts):
+Read [Before wiring](../hardware/README.md#before-wiring) first. Schematic: [PDF](../../hardware/midi-din-in/midi-din-in.pdf). On a [breadboard](../hardware/README.md#breadboard-layouts):
 
 ![MIDI DIN input on a breadboard](../../hardware/midi-din-in/midi-din-in-breadboard.svg)
 
@@ -46,10 +46,10 @@ From the optocoupler to the Pi:
 - Leave pin 2 free, and do not connect the metal shell to the Pi: they would join the ground of the device to that of the Pi.
 - If pins 1 and 6 of the Pi are taken by another component, use 3.3 V (17) and GND (14): they are the same supply.
 
-When everything is wired, [check it and power the Pi on](README.md#power-on): it supplies the circuit.
+When everything is wired, [check it and power the Pi on](../hardware/README.md#power-on): it supplies the circuit.
 
 ## Enable the serial port
-Follow [the same steps](midi-din-out.md#enable-the-serial-port) as for the output. Once is enough for both.
+Follow [the same steps](din-out.md#enable-the-serial-port) as for the output. Once is enough for both.
 
 ## Configuration
 
@@ -62,7 +62,7 @@ type = "midi_din"
 |---|---|
 | `port` | another serial port, such as `"ttyAMA2"`; `"ttyAMA0"` by default |
 
-It is used like a [USB device](usb-midi.md): in routes, and as the `source` of the knobs, pads and buttons of the device. The example `15-midi-din` uses both sockets.
+It is used like a [USB device](usb.md): in routes, and as the `source` of the knobs, pads and buttons of the device. The example `15-midi-din` uses both sockets.
 
 ## Check
 1. Connect the socket to the MIDI OUT of a keyboard.

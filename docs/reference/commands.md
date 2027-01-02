@@ -20,7 +20,7 @@
 A folder holds [`hardware.toml`](hardware-toml.md), [`setup.toml`](setup-toml.md) and, if needed, a `patches` folder.
 
 ## ports
-*Inputs* are devices that send MIDI, *outputs* those that receive it. A device can be in both lists and have several ports. `Midi Through` is a virtual port of Linux. The DIN sockets wired to the Pi are not listed. The `usb_` lines are explained in [Devices with the same name](../hardware/usb-midi.md#devices-with-the-same-name).
+*Inputs* are devices that send MIDI, *outputs* those that receive it. A device can be in both lists and have several ports. `Midi Through` is a virtual port of Linux. The DIN sockets wired to the Pi are not listed. The `usb_` lines are explained in [Devices with the same name](../midi/usb.md#devices-with-the-same-name).
 
 ## check
 Prints each problem with its file, line and reason:
@@ -69,7 +69,7 @@ For `deadband`, do not touch the potentiometers during the last 5 seconds. For `
 For each encoder wired to the Pi, it counts the clicks each way: compare them with [those you made](../hardware/encoders.md#check).
 
 ## send
-Sends one message to a port of `midiweaver ports`, given by a part of its name, or to a serial port such as `ttyAMA0` to try a [DIN output](../hardware/midi-din-out.md).
+Sends one message to a port of `midiweaver ports`, given by a part of its name, or to a serial port such as `ttyAMA0` to try a [DIN output](../midi/din-out.md).
 
 ```sh
 midiweaver send "USB MIDI" note 1 60 100
@@ -154,7 +154,7 @@ See [See and set MidiWeaver in a browser](../guides/web.md).
 - After a wrong code, the answer waits for a second.
 
 ## latency
-Sends 1000 messages to one port and times their return on another. For [DIN sockets](../hardware/midi-din-in.md#check), give the serial port, such as `ttyAMA0`. [Build, install and test on a Pi](../pi-test.md#7-latency-and-computing-time) explains how to use it.
+Sends 1000 messages to one port and times their return on another. For [DIN sockets](../midi/din-in.md#check), give the serial port, such as `ttyAMA0`. [Build, install and test on a Pi](../pi-test.md#7-latency-and-computing-time) explains how to use it.
 
 ## bench
 Plays a configuration without any device, as fast as possible, and shows how long the engine takes to react to each event. Nothing is sent. With a folder, it plays what this configuration listens to: chords on the keyboards, then every control.

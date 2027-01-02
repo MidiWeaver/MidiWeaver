@@ -80,7 +80,7 @@
 <div>
   <div class="titled">
     <h2><Icon name={icon} />{name}</h2>
-    <Help page={isDin && desk.locked ? HELP.lock : helpOfDevice(device, side)} about={name} />
+    <Help page={isDin && desk.locked ? HELP.lock : helpOfDevice(device, side, port)} about={name} />
   </div>
   {#if about}<p>{about}</p>{/if}
 </div>

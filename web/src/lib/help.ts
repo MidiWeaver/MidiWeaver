@@ -1,8 +1,9 @@
 /** The pages of the documentation that explain what is on the screen. */
-import type { Input, Output } from "./config";
-import { type Side, isDevice, isWired, turns } from "./doc";
+import type { Input, Output, Port } from "./config";
+import { type Side, isWired, turns } from "./doc";
 import { CALCULATIONS } from "./nodes";
 import { NODES } from "./patch";
+import { wayOf } from "./ports";
 
 const SITE = "https://midiweaver.github.io/MidiWeaver/";
 const HARDWARE = "reference/hardware-toml";
@@ -31,7 +32,10 @@ export const HELP = {
   line: `${PATCH}#flows-flows`,
   nodes: "nodes/README",
   wiring: "hardware/README",
-  usb: "hardware/usb-midi",
+  midi: "midi/README",
+  usb: "midi/usb",
+  bluetooth: "midi/bluetooth",
+  fluidsynth: "midi/fluidsynth",
   lock: "guides/web#lock-a-finished-box",
   endless: "guides/encoders",
 } as const;
@@ -42,8 +46,8 @@ export const WIRING = {
   chip: "hardware/mcp23017",
   encoder: "hardware/encoders",
   adc: "hardware/mcp3008",
-  din_in: "hardware/midi-din-in",
-  din_out: "hardware/midi-din-out",
+  din_in: "midi/din-in",
+  din_out: "midi/din-out",
 } as const;
 
 /** What a controller sends. */
@@ -67,9 +71,14 @@ export function helpOfControl(input: Input): string {
   return WIRING[input.type as keyof typeof WIRING] ?? HELP.wiring;
 }
 
-export function helpOfDevice(device: Output, side: Side): string {
-  if (!isDevice(device) || device.type === "midi") return HELP.usb;
-  return side === "inputs" ? WIRING.din_in : WIRING.din_out;
+/** `port` is where it is now, if it is there. Only a USB device has a `usb`. */
+export function helpOfDevice(device: Output, side: Side, port?: Port): string {
+  if (device.type === "midi_din") return side === "inputs" ? WIRING.din_in : WIRING.din_out;
+  if (port?.usb || wayOf(device) !== "name") return HELP.usb;
+  const name = port?.name ?? device.device ?? "";
+  // The names that BlueZ and FluidSynth give.
+  if (/ bluetooth$/i.test(name)) return HELP.bluetooth;
+  return /^fluid ?synth/i.test(name) ? HELP.fluidsynth : HELP.midi;
 }
 
 export function helpOfFile(file: string): string {

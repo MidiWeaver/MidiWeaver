@@ -23,28 +23,28 @@ Two MidiWeavers are running, probably the service and a `midiweaver run` in a te
 - `lsusb` does not show it: try another cable (some USB cables only charge) and another port.
 - `midiweaver ports` cannot access MIDI: add your user to the `audio` group with `sudo usermod -aG audio $USER`, then log in again.
 - `run` says that it is waiting for it: compare `device` with the names printed by `midiweaver ports`. It is connected as soon as it appears.
-- `run` says that several ports match: write a longer part of the name, or [add a `usb_` key](../hardware/usb-midi.md#devices-with-the-same-name).
+- `run` says that several ports match: write a longer part of the name, or [add a `usb_` key](../midi/usb.md#devices-with-the-same-name).
 
-For another kind of connection, see [Bluetooth](../hardware/bluetooth-midi.md#it-does-not-appear), [FluidSynth](fluidsynth.md#it-stays-silent), and below for the DIN sockets.
+For another kind of connection, see [Bluetooth](../midi/bluetooth.md#it-does-not-appear), [FluidSynth](../midi/fluidsynth.md#it-stays-silent), and below for the DIN sockets.
 
 ## A DIN output is silent
 `run --log-events` prints `out` lines, but the device receives nothing:
 
 - Send it a single note: `midiweaver send ttyAMA0 note 1 60 100`, once `run` is stopped.
-- Check the wiring of the [socket](../hardware/midi-din-out.md#wiring), pins 4 and 5 first: they are easily swapped.
+- Check the wiring of the [socket](../midi/din-out.md#wiring), pins 4 and 5 first: they are easily swapped.
 - The cable must go to the MIDI **IN** of the device.
-- Run `cat /proc/cmdline`: it must not contain `console=ttyAMA0`. Otherwise, the Pi sends its own text to the socket: [turn the login shell off](../hardware/midi-din-out.md#enable-the-serial-port).
+- Run `cat /proc/cmdline`: it must not contain `console=ttyAMA0`. Otherwise, the Pi sends its own text to the socket: [turn the login shell off](../midi/din-out.md#enable-the-serial-port).
 - On Pi 3, 3+ and 4, run `ls -l /dev/serial0`: it must lead to `ttyAMA0`. Otherwise, `disable-bt` is missing.
 
-`run` says that `/dev/ttyAMA0` does not exist, or cannot be used: go through [the same steps](../hardware/midi-din-out.md#enable-the-serial-port) again.
+`run` says that `/dev/ttyAMA0` does not exist, or cannot be used: go through [the same steps](../midi/din-out.md#enable-the-serial-port) again.
 
 ## A DIN input receives nothing
 Stop `run`, then use `midiweaver monitor <folder>` and play:
 
 - The cable must come from the MIDI **OUT** of the device, not from its THRU.
-- Check the [wiring](../hardware/midi-din-in.md#wiring): pins 4 and 5 of the socket, the direction of the diode, and the 470 Ω resistor between pin 4 of the optocoupler and 3.3 V.
-- Go through [the settings of the serial port](../hardware/midi-din-out.md#enable-the-serial-port) again.
-- If you have both sockets, [connect one to the other](../hardware/midi-din-in.md#check) to know whether the device or the Pi is at fault.
+- Check the [wiring](../midi/din-in.md#wiring): pins 4 and 5 of the socket, the direction of the diode, and the 470 Ω resistor between pin 4 of the optocoupler and 3.3 V.
+- Go through [the settings of the serial port](../midi/din-out.md#enable-the-serial-port) again.
+- If you have both sockets, [connect one to the other](../midi/din-in.md#check) to know whether the device or the Pi is at fault.
 
 ## Which CC does my knob send?
 In the [web page](web.md#devices-add-a-knob-a-pedal-a-synthesizer), *Add a knob or a button* finds it when you move the knob, and writes it in the file.

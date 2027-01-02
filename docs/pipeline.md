@@ -29,7 +29,7 @@ Each source waits for its device on its own, and adds what it receives to the sa
 | Source | What it adds to the queue |
 |---|---|
 | USB MIDI | each complete message |
-| [DIN socket](hardware/midi-din-in.md) | the same, once its bytes are put back together |
+| [DIN socket](midi/din-in.md) | the same, once its bytes are put back together |
 | [Potentiometer](hardware/mcp3008.md) | its position, 0 to 1023, read every 2 ms, when it differs from the last one |
 | Switch | each time it closes or opens, bounces included |
 | [Encoder](hardware/encoders.md) wired to the Pi | each click, once its contacts have been followed through a whole step |

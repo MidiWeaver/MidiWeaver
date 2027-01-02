@@ -42,7 +42,7 @@
 <div>
   <div class="titled">
     <h2>{w.usbTitle}</h2>
-    <Help page={HELP.usb} about={w.usbTitle} />
+    <Help page={HELP.midi} about={w.usbTitle} />
   </div>
   {#if !port && !isAbsent}<p>{w.usbHelp}</p>{/if}
 </div>

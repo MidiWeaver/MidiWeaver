@@ -30,6 +30,7 @@ assets = [
     ["../../docs/guides/*.md", "usr/share/doc/midiweaver/docs/guides/", "644"],
     ["../../docs/guides/*.png", "usr/share/doc/midiweaver/docs/guides/", "644"],
     ["../../docs/hardware/*.md", "usr/share/doc/midiweaver/docs/hardware/", "644"],
+    ["../../docs/midi/*.md", "usr/share/doc/midiweaver/docs/midi/", "644"],
     ["../../docs/nodes/*.md", "usr/share/doc/midiweaver/docs/nodes/", "644"],
     ["../../docs/reference/*.md", "usr/share/doc/midiweaver/docs/reference/", "644"],
     ["../../hardware/README.md", "usr/share/doc/midiweaver/hardware/", "644"],
