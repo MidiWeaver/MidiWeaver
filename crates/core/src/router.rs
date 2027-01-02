@@ -23,10 +23,12 @@ use crate::switch::Switch;
 use crate::tempo::Tempo;
 use crate::value::{TypeSet, Value, ValueType};
 
+mod cause;
 mod gauges;
 mod readers;
 mod reload;
 
+pub use cause::{Cause, Causes};
 use gauges::Gauge;
 use readers::Readers;
 use reload::Positions;
@@ -138,6 +140,7 @@ struct Flows {
     served: Vec<PortId>,
     /// Since the last call of [`Router::take_waiting`].
     waiting: Vec<Waiting>,
+    causes: Causes,
 }
 
 /// A control with `pickup` that has just begun to wait.
@@ -799,6 +802,7 @@ impl Router {
                 play,
                 served: Vec::with_capacity(outputs.len() + variables.len()),
                 waiting: Vec::with_capacity(config.setup.flows.len() + config.setup.setters.len()),
+                causes: Causes::default(),
             },
             positions: Positions::new(config),
             gauges: Vec::new(),
@@ -849,6 +853,12 @@ impl Router {
         self.flows.scene
     }
 
+    /// Tells why each message goes out, while it is being sent.
+    #[must_use]
+    pub fn causes(&self) -> Causes {
+        self.flows.causes.clone()
+    }
+
     /// Selects a scene, a position in [`crate::config::Setup::scenes`], as a
     /// button that does nothing else would.
     pub fn select_scene(&mut self, scene: usize, mut send: impl FnMut(PortId, &Message)) {
@@ -857,8 +867,9 @@ impl Router {
         self.flows.changed.clear();
         self.flows.select(scene, send);
         self.flows.set_variables(0, None);
-        self.flows
-            .relayed(send, |flows, send| flows.run(0, None, send));
+        self.flows.because(Cause::Scene(scene), |flows| {
+            flows.relayed(send, |flows, send| flows.run(0, None, send));
+        });
         self.flows.resume(send);
     }
 
@@ -928,12 +939,14 @@ impl Router {
     pub fn connected(&mut self, output: PortId, mut send: impl FnMut(PortId, &Message)) {
         self.flows.tracker.forget_values(output);
         let scene = self.flows.scene;
-        self.flows.send_settings(
-            |settings| {
-                settings.to == output && (settings.scene.is_none() || settings.scene == scene)
-            },
-            &mut send,
-        );
+        self.flows.because(Cause::Connected, |flows| {
+            flows.send_settings(
+                |settings| {
+                    settings.to == output && (settings.scene.is_none() || settings.scene == scene)
+                },
+                &mut send,
+            );
+        });
     }
 
     /// The controls that have begun to wait during the last event, to report
@@ -1051,7 +1064,9 @@ impl Router {
                     && switch.deadline().is_some_and(|until| until <= deadline)
                     && let Some(closed) = switch.expire(now)
                 {
+                    self.flows.causes.set(Cause::Switch);
                     self.switched(PortId(index), closed, &mut send);
+                    self.flows.causes.set(Cause::Event);
                 }
             }
         }
@@ -1081,8 +1096,9 @@ impl Router {
                 .send_clock(&Message::RealTime(RealTime::Stop), &mut send);
             self.flows.move_steps(false);
         }
-        self.flows
-            .relayed(&mut send, |flows, send| flows.unplug(input, send));
+        self.flows.because(Cause::Unplugged, |flows| {
+            flows.relayed(&mut send, |flows, send| flows.unplug(input, send));
+        });
     }
 
     /// Releases every note, pitch bend and aftertouch, then resets sustain and
@@ -2316,14 +2332,15 @@ impl Flows {
     fn move_setters(&mut self, send: &mut dyn FnMut(PortId, &Message)) -> bool {
         let now = self.agenda.now;
         let mut motions = self.setter_motions.iter();
-        let due = motions.any(|motion| {
-            let node = self.setters[motion.flow].through.last();
-            node.is_some_and(|node| motion.is_due(node, now))
+        let due = motions.find_map(|motion| {
+            let node = self.setters[motion.flow].through.last()?;
+            motion.is_due(node, now).then(|| Cause::of(node))
         });
-        if due {
+        if let Some(cause) = due {
+            self.causes.set(cause);
             self.update_variables(None, send);
         }
-        due
+        due.is_some()
     }
 
     /// Moves to rest, together, those of these motions that have been halted.
@@ -2442,6 +2459,10 @@ impl Flows {
     }
 
     fn panic(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
+        self.because(Cause::Panic, |flows| flows.silence(send));
+    }
+
+    fn silence(&mut self, send: &mut dyn FnMut(PortId, &Message)) {
         self.relayed(send, Self::rest);
         self.agenda.clear();
         self.arpeggiators.iter_mut().for_each(Arpeggiator::clear);
@@ -2606,6 +2627,10 @@ impl Flows {
 
     /// Selecting the active scene again only sends its settings.
     fn select(&mut self, scene: usize, send: &mut dyn FnMut(PortId, &Message)) {
+        self.because(Cause::Scene(scene), |flows| flows.change_scene(scene, send));
+    }
+
+    fn change_scene(&mut self, scene: usize, send: &mut dyn FnMut(PortId, &Message)) {
         let selected = Some(scene);
         if selected != self.scene {
             let flows = &self.list;
@@ -2852,20 +2877,35 @@ impl Flows {
         loop {
             for index in 0..self.arpeggiators.len() {
                 if let Some(ended) = self.arpeggiators[index].end(self.agenda.now) {
-                    self.relayed(send, |flows, send| flows.end_step(index, ended, send));
+                    self.because(Cause::Arpeggiator, |flows| {
+                        flows.relayed(send, |flows, send| flows.end_step(index, ended, send));
+                    });
                 }
             }
-            let mut moved = false;
-            self.relayed(send, |flows, send| {
-                moved = flows.move_setters(send)
-                    || flows.leave_delay(send)
-                    || flows.play_step(send)
-                    || flows.move_motion(send);
-            });
+            // The motions say themselves which node moves them.
+            let moved = self.does(Cause::Event, send, Self::move_setters)
+                || self.does(Cause::Delay, send, Self::leave_delay)
+                || self.does(Cause::Arpeggiator, send, Self::play_step)
+                || self.does(Cause::Event, send, Self::move_motion);
             if !moved {
                 return;
             }
         }
+    }
+
+    /// Does one of the things that are due, with what the signals pass on.
+    /// `false` if there is none.
+    fn does(
+        &mut self,
+        cause: Cause,
+        send: &mut dyn FnMut(PortId, &Message),
+        action: impl FnOnce(&mut Self, &mut dyn FnMut(PortId, &Message)) -> bool,
+    ) -> bool {
+        let mut done = false;
+        self.because(cause, |flows| {
+            flows.relayed(send, |flows, send| done = action(flows, send));
+        });
+        done
     }
 
     /// Goes on with the first event that is due. `false` if there is none.
@@ -3033,6 +3073,7 @@ impl Flows {
             if !motion.is_due(node, now) {
                 continue;
             }
+            self.causes.set(Cause::of(node));
             if let Some(value) = motion.advance(node, &self.tempo, now) {
                 self.give_value(index, value, send);
             }
