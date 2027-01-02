@@ -25,6 +25,8 @@ Two MidiWeavers are running, probably the service and a `midiweaver run` in a te
 - `run` says that it is waiting for it: compare `device` with the names printed by `midiweaver ports`. It is connected as soon as it appears.
 - `run` says that several ports match: write a longer part of the name, or [add a `usb_` key](../hardware/usb-midi.md#devices-with-the-same-name).
 
+For another kind of connection, see [Bluetooth](../hardware/bluetooth-midi.md#it-does-not-appear), [FluidSynth](fluidsynth.md#it-stays-silent), and below for the DIN sockets.
+
 ## A DIN output is silent
 `run --log-events` prints `out` lines, but the device receives nothing:
 

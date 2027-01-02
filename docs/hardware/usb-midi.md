@@ -65,5 +65,5 @@ If the device is missing, see [Solve a problem](../guides/troubleshooting.md#a-d
 
 ## Good to know
 - A device can be plugged in or unplugged at any time. When it is unplugged, its notes, its sustain pedal, its pitch bend and its aftertouch are released.
-- **Bluetooth** is not supported yet: use the cable.
+- A device that also has [Bluetooth](bluetooth-midi.md) can be used without its cable, with more delay.
 - **MPE** (Roli Block and others) is not handled yet: each message is treated as ordinary MIDI.
