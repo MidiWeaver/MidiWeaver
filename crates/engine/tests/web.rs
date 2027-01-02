@@ -378,6 +378,7 @@ fn any_call_leaves_the_page_open() {
         json!({ "call": "play", "input": "keys", "note": 60, "velocity": 100 }),
         json!({ "call": "turn", "name": "knob", "value": 0.5 }),
         json!({ "call": "listen", "controls": true, "pins": true }),
+        json!({ "call": "log", "on": true }),
         json!({ "call": "devices", "inputs": { "keys": { "type": "midi", "device": "KeyStep", "usb_id": "1:1" } }, "outputs": { "synth": { "type": "midi_din", "port": "ttyAMA0" } } }),
         json!({ "call": "scene", "name": "verse" }),
     ];

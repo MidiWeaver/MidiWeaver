@@ -27,6 +27,8 @@ const SLOW: u32 = 20;
 
 /// How much of what comes from the devices is kept for a page that is slow.
 const HEARD: usize = 256;
+/// The same for what goes through the engine.
+const LOGGED: usize = 4096;
 
 /// What a page receives, each time that it changes. Each is a whole message.
 #[derive(Clone, Copy)]
@@ -71,9 +73,42 @@ struct Shared {
     plugged: Option<Arc<Plugged>>,
     /// How many of them listen.
     listening: Wanted,
-    /// What was heard last. The first one has this number.
-    heard: VecDeque<Value>,
+    heard: Queue,
+    /// What the engine received and sent.
+    logged: Queue,
+}
+
+/// What came last.
+#[derive(Default)]
+struct Queue {
+    items: VecDeque<Value>,
+    /// The number of the first one.
     first: u64,
+}
+
+impl Queue {
+    /// Keeps `room` of them.
+    fn push(&mut self, item: Value, room: usize) {
+        if self.items.len() == room {
+            self.items.pop_front();
+            self.first += 1;
+        }
+        self.items.push_back(item);
+    }
+
+    /// The number of the one that will come next.
+    fn end(&self) -> u64 {
+        self.first + self.items.len() as u64
+    }
+
+    /// Those that came from `next`, which goes to the end, and how many of them
+    /// are gone.
+    fn since(&self, next: &mut u64) -> (Vec<Value>, u64) {
+        let missed = self.first.saturating_sub(*next);
+        let old = usize::try_from(next.saturating_sub(self.first)).unwrap_or(usize::MAX);
+        *next = self.end();
+        (self.items.iter().skip(old).cloned().collect(), missed)
+    }
 }
 
 /// What a page wants to hear, or how many pages want it.
@@ -82,6 +117,8 @@ pub struct Wanted {
     pub controls: usize,
     /// The free pins of the Pi.
     pub pins: usize,
+    /// All that goes through the engine.
+    pub log: usize,
 }
 
 /// Cloning gives another handle on the same news.
@@ -95,6 +132,8 @@ pub struct Page {
     wanted: Wanted,
     /// The number of the next thing to hear.
     next: u64,
+    /// The same for the log.
+    line: u64,
     /// Those of its draft. `None` until it has sent them.
     devices: Option<Devices>,
     /// What was last compared with them. `None` if they have changed.
@@ -137,6 +176,7 @@ impl Watch {
             seen: [0; TOPICS],
             wanted: Wanted::default(),
             next: 0,
+            line: 0,
             devices: None,
             plugged: None,
             found: String::new(),
@@ -188,11 +228,14 @@ impl Watch {
     fn hear(&self, heard: Vec<Value>) {
         let mut shared = self.lock();
         for one in heard {
-            if shared.heard.len() == HEARD {
-                shared.heard.pop_front();
-                shared.first += 1;
-            }
-            shared.heard.push_back(one);
+            shared.heard.push(one, HEARD);
+        }
+    }
+
+    fn log(&self, lines: Vec<Value>) {
+        let mut shared = self.lock();
+        for line in lines {
+            shared.logged.push(line, LOGGED);
         }
     }
 
@@ -207,7 +250,21 @@ impl Stage {
     }
 }
 
+/// Says that this many lines are missing, if there are any.
+fn missed_line(missed: u64) -> Option<Value> {
+    (missed > 0).then(|| json!({ "type": "missed", "value": missed }))
+}
+
 impl Shared {
+    /// A page that wanted `last` now wants this.
+    const fn change(&mut self, last: &mut Wanted, wanted: Wanted) {
+        let all = &mut self.listening;
+        all.controls = all.controls + wanted.controls - last.controls;
+        all.pins = all.pins + wanted.pins - last.pins;
+        all.log = all.log + wanted.log - last.log;
+        *last = wanted;
+    }
+
     fn tell(&mut self, topic: Topic, name: &str, content: &str) {
         let text = format!("{{\"{name}\":{content}}}");
         let topic = &mut self.topics[topic as usize];
@@ -233,11 +290,14 @@ impl Page {
         let mut news: Vec<Utf8Bytes> = news.collect();
         let plugged = shared.plugged.clone();
         let mut heard = Vec::new();
-        if self.wanted != Wanted::default() {
-            let old = self.next.saturating_sub(shared.first);
-            let old = usize::try_from(old).unwrap_or(usize::MAX);
-            heard.extend(shared.heard.iter().skip(old).cloned());
-            self.next = shared.first + shared.heard.len() as u64;
+        if self.wanted.controls + self.wanted.pins > 0 {
+            (heard, _) = shared.heard.since(&mut self.next);
+        }
+        let mut log = Vec::new();
+        if self.wanted.log > 0 {
+            let (lines, missed) = shared.logged.since(&mut self.line);
+            log.extend(missed_line(missed));
+            log.extend(lines);
         }
         // The other pages do not wait for this one.
         drop(shared);
@@ -245,6 +305,9 @@ impl Page {
         if !heard.is_empty() {
             self.name(&mut heard, plugged.as_deref());
             news.push(json!({ "heard": heard }).to_string().into());
+        }
+        if !log.is_empty() {
+            news.push(json!({ "log": log }).to_string().into());
         }
         news
     }
@@ -299,18 +362,28 @@ impl Page {
         let wanted = Wanted {
             controls: controls.into(),
             pins: pins.into(),
+            ..self.wanted
         };
-        let all = &mut shared.listening;
-        all.controls = all.controls + wanted.controls - self.wanted.controls;
-        all.pins = all.pins + wanted.pins - self.wanted.pins;
-        self.wanted = wanted;
-        self.next = shared.first + shared.heard.len() as u64;
+        shared.change(&mut self.wanted, wanted);
+        self.next = shared.heard.end();
+    }
+
+    /// Begins or stops to receive what goes through the engine.
+    pub fn log(&mut self, on: bool) {
+        let mut shared = self.watch.lock();
+        let wanted = Wanted {
+            log: on.into(),
+            ..self.wanted
+        };
+        shared.change(&mut self.wanted, wanted);
+        self.line = shared.logged.end();
     }
 }
 
 impl Drop for Page {
     fn drop(&mut self) {
         self.listen(false, false);
+        self.log(false);
         self.watch.lock().pages -= 1;
     }
 }
@@ -335,6 +408,8 @@ struct Follower<'a> {
     listens: bool,
     /// The same for the free pins.
     searches: bool,
+    /// The same for the log.
+    logs: bool,
     /// Not to say it again and again.
     problem: Option<String>,
 }
@@ -353,6 +428,7 @@ impl<'a> Follower<'a> {
             outputs: Outputs::default(),
             listens: false,
             searches: false,
+            logs: false,
             problem: None,
         }
     }
@@ -367,6 +443,7 @@ impl<'a> Follower<'a> {
             self.read_files();
         }
         self.listen();
+        self.log();
         if tick.is_multiple_of(SLOW) {
             let engine = self.engine.as_ref().and_then(|engine| engine.process);
             let cpu = self.load.measure(engine);
@@ -472,6 +549,22 @@ impl<'a> Follower<'a> {
         self.watch.hear(heard);
     }
 
+    fn log(&mut self) {
+        let is_wanted = self.watch.lock().listening.log > 0;
+        // Without a configuration, nothing goes through.
+        let is_wanted = is_wanted && self.has_values;
+        let asked = is_wanted.then(|| self.ask_more("log")).flatten();
+        let mut answer = asked.and_then(Result::ok);
+        let was_logging = std::mem::replace(&mut self.logs, answer.is_some());
+        if let Some(answer) = answer.as_mut().filter(|_| was_logging)
+            && let Value::Array(mut lines) = answer["lines"].take()
+        {
+            // The last ones had no room.
+            lines.extend(missed_line(answer["missed"].as_u64().unwrap_or(0)));
+            self.watch.log(lines);
+        }
+    }
+
     /// What an engine may not know: it can be older than this program, until it is
     /// started again. It is only looked for again if it does not answer. `None`
     /// without an engine.
@@ -544,6 +637,7 @@ fn marks(dir: &Path) -> Marks {
 
 #[cfg(test)]
 mod tests {
+    use midiweaver_core::midi::Message;
     use midiweaver_core::router::Router;
     use midiweaver_io::midi::Port;
 
@@ -705,7 +799,11 @@ mod tests {
         assert_eq!(page.news(), ["{\"heard\":[2,3]}"]);
         assert!(page.news().is_empty());
         assert!(other.news().is_empty());
-        let one = |controls, pins| Wanted { controls, pins };
+        let one = |controls, pins| Wanted {
+            controls,
+            pins,
+            log: 0,
+        };
         assert_eq!(watch.lock().listening, one(1, 0));
         other.listen(false, true);
         page.listen(true, false);
@@ -718,6 +816,77 @@ mod tests {
         page.listen(false, false);
         drop(other);
         assert_eq!(watch.lock().listening, one(0, 0));
+    }
+
+    #[test]
+    fn a_page_that_wants_the_log_receives_it_all_or_how_much_is_missing() {
+        let watch = Watch::default();
+        let [mut page, mut other] = [watch.page(), watch.page()];
+        watch.log(vec![json!(1)]);
+        page.log(true);
+        other.listen(true, false);
+        assert!(page.news().is_empty());
+        watch.log(vec![json!(2), json!(3)]);
+        assert_eq!(page.news(), ["{\"log\":[2,3]}"]);
+        assert!(page.news().is_empty());
+        assert!(other.news().is_empty());
+        // One does not change the other.
+        page.listen(true, false);
+        watch.log((0..LOGGED + 5).map(Value::from).collect());
+        let news: Value = serde_json::from_str(&page.news()[0]).unwrap();
+        let lines = news["log"].as_array().unwrap();
+        assert_eq!(lines.len(), LOGGED + 1);
+        let first = [json!({ "type": "missed", "value": 5 }), json!(5)];
+        assert_eq!(lines[..2], first);
+        assert_eq!(watch.lock().listening.log, 1);
+        drop(page);
+        assert_eq!(watch.lock().listening.log, 0);
+    }
+
+    #[test]
+    fn the_log_of_the_engine_reaches_the_pages() {
+        let folder = folder("watch-log");
+        let config = crate::test_support::config("00-passthrough");
+        let (socket, _, _, play) = run_config(&folder, "00-passthrough", &config);
+        let folders = || vec![folder.clone()];
+        let watch = Watch::default();
+        let mut page = watch.page();
+        let mut follower = Follower::new(&watch, Path::new("/x/00-passthrough"), &folders);
+        let keyboard = Router::new(&config).input("keyboard").unwrap();
+        let note = |note| {
+            let message = Message::parse(&[0x90, note, 100]).unwrap();
+            play.send(Event::Midi(keyboard, message)).unwrap();
+        };
+        let notes = |page: &mut Page| -> Vec<u64> {
+            let news = page.news().into_iter();
+            let news = news.map(|text| serde_json::from_str::<Value>(&text).unwrap());
+            let lines = news.filter_map(|news| news["log"].as_array().cloned());
+            lines
+                .flatten()
+                .filter_map(|line| line["note"].as_u64())
+                .collect()
+        };
+        follower.follow(0);
+        note(1);
+        follower.follow(1);
+        assert!(notes(&mut page).is_empty());
+        // The first answer makes room.
+        page.log(true);
+        follower.follow(2);
+        note(2);
+        follower.follow(3);
+        assert_eq!(notes(&mut page), [2, 2]);
+        // What came while nobody wanted it is old.
+        page.log(false);
+        follower.follow(4);
+        note(3);
+        page.log(true);
+        follower.follow(5);
+        note(4);
+        follower.follow(6);
+        assert_eq!(notes(&mut page), [4, 4]);
+        drop(socket);
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
