@@ -17,7 +17,7 @@ Experiments do not go in this repository. A circuit enters it when MidiWeaver su
 | `hardware/<name>/<name>.pdf`, `<name>-breadboard.svg` | made by `check.py --write`: never change them by hand |
 | `hardware/breadboard.py` | the layouts: one function per circuit, listed in `LAYOUTS` |
 | `hardware/check.py` | the checks; `GUIDED` gives the guides of each circuit, `OPEN_PINS` the pins left open |
-| `docs/hardware/<guide>.md` | the connection guide |
+| `docs/hardware/<guide>.md` | the connection guide. Those of the DIN sockets are in `docs/midi/`, with the other MIDI connections |
 
 ## What differs from the conventions
 - **The Raspberry Pi is the centre.** `J1` is its 40-pin header, in every schematic. It supplies the circuit with 3.3 V; its 5 V pins are never used. The Pi 3, 3+, 4 and 5 are all covered.

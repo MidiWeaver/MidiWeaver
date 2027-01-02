@@ -85,7 +85,7 @@ MISTAKES = {
     ),
     # Guides
     "a wrong pin in a table": (
-        "midi-din-in", "docs/hardware/midi-din-in.md",
+        "midi-din-in", "docs/midi/din-in.md",
         "| 4 | GPIO15, RXD (10) |", "| 4 | GPIO14, TXD (8) |",
         "4 | GPIO14, TXD (8): not connected in midi-din-in",
     ),
@@ -100,7 +100,7 @@ MISTAKES = {
         "switch | – | 3.3 V (1): not connected in sustain-pedal",
     ),
     "a wrong part in a table": (
-        "midi-din-out", "docs/hardware/midi-din-out.md",
+        "midi-din-out", "docs/midi/din-out.md",
         "| 5 | 10 Ω | GPIO14, TXD (8) |", "| 5 | 33 Ω | GPIO14, TXD (8) |",
         "no such part between them in midi-din-out",
     ),
@@ -125,17 +125,17 @@ MISTAKES = {
         "encoder 5 is not wired like this in gpio-encoders",
     ),
     "a resistor of another value in the parts": (
-        "midi-din-in", "docs/hardware/midi-din-in.md",
+        "midi-din-in", "docs/midi/din-in.md",
         "- 1 resistor, 470 Ω, 0.25 W ([yellow, violet, brown, gold]", "- 1 resistor, 47 Ω, 0.25 W ([yellow, violet, black, gold]",
         "R4: no 470 Ω, 0.25 W in the parts",
     ),
     "a part that no schematic has": (
-        "midi-din-in", "docs/hardware/midi-din-in.md",
+        "midi-din-in", "docs/midi/din-in.md",
         "- 1 capacitor, 100 nF\n", "- 1 capacitor, 100 nF\n- 1 capacitor, 10 nF\n",
-        "midi-din-in.md: 7 parts in the list, 6 in the schematics",
+        "midi/din-in.md: 7 parts in the list, 6 in the schematics",
     ),
     "the colours of another resistor": (
-        "midi-din-out", "docs/hardware/midi-din-out.md",
+        "midi-din-out", "docs/midi/din-out.md",
         "[orange, orange, black, gold]", "[orange, orange, brown, gold]",
         "33 Ω is orange, orange, black, gold",
     ),

@@ -34,7 +34,17 @@ test("each thing has its page", () => {
   expect(helpOfControl({ type: "switch", chip: "mcp23017", pin: "GPA0" })).toBe(WIRING.chip);
   expect(helpOfControl({ type: "encoder", pins: ["GPIO5", "GPIO6"] })).toBe(WIRING.encoder);
   expect(helpOfControl({ type: "adc" })).toBe(WIRING.adc);
-  expect(helpOfDevice({ type: "midi" }, "inputs")).toBe(HELP.usb);
+  const keys = { type: "midi", device: "KeyStep" };
+  const usb = { id: "1c75:0288", serial: null, path: "1-1.3" };
+  const port = { name: "KeyStep:KeyStep MIDI 1", device: "KeyStep", usb, sends: true, receives: true };
+  expect(helpOfDevice(keys, "inputs", port)).toBe(HELP.usb);
+  expect(helpOfDevice({ ...keys, usb_id: usb.id }, "inputs")).toBe(HELP.usb);
+  // Nothing says yet how it is connected.
+  expect(helpOfDevice(keys, "inputs")).toBe(HELP.midi);
+  const seaboard = { ...port, name: "Seaboard:Seaboard Bluetooth", usb: null };
+  expect(helpOfDevice({ type: "midi", device: "Seaboard" }, "inputs", seaboard)).toBe(HELP.bluetooth);
+  expect(helpOfDevice({ type: "midi", device: "FluidSynth" }, "outputs")).toBe(HELP.fluidsynth);
+  expect(helpOfDevice({ type: "midi", device: "FLUID Synth (812)" }, "outputs")).toBe(HELP.fluidsynth);
   expect(helpOfDevice({ type: "midi_din" }, "outputs")).toBe(WIRING.din_out);
   expect(helpOfFile("patches/bass.toml")).toBe(HELP.patchFile);
 });

@@ -8,11 +8,11 @@ Every kind of connection is set up in the same way: make the device visible to t
 
 | Your device has | Use | Needs |
 |---|---|---|
-| a USB port | [USB](../hardware/usb-midi.md): the simplest, and the safest on stage | a cable |
-| round 5-pin sockets | a USB-to-MIDI interface, set up like any [USB device](../hardware/usb-midi.md) | the interface |
-| | or sockets wired to the Pi, to [send](../hardware/midi-din-out.md) and to [receive](../hardware/midi-din-in.md) | soldering, a serial port to turn on |
+| a USB port | [USB](usb.md): the simplest, and the safest on stage | a cable |
+| round 5-pin sockets | a USB-to-MIDI interface, set up like any [USB device](usb.md) | the interface |
+| | or sockets wired to the Pi, to [send](din-out.md) and to [receive](din-in.md) | soldering, a serial port to turn on |
 | 3.5 mm jack sockets marked MIDI | the same as round sockets, with the adapter of the device. There are two kinds, A and B: the wrong one stays silent | the adapter |
-| only Bluetooth | [Bluetooth](../hardware/bluetooth-midi.md) | pairing it once |
+| only Bluetooth | [Bluetooth](bluetooth.md) | pairing it once |
 | nothing: you have no synthesizer | [FluidSynth](fluidsynth.md), a synthesizer that runs on the Pi | a program to install, a sound output |
 
 If a device has several, take the first of this table.
@@ -20,15 +20,15 @@ If a device has several, take the first of this table.
 | | Sends and receives | Delay | When it goes away |
 |---|---|---|---|
 | USB | both | very little | its notes are released, and it is connected again when it is back |
-| DIN sockets | one socket each | about 1 ms per note or CC | only seen with [some devices](../hardware/midi-din-in.md#good-to-know) |
-| Bluetooth | both | varies, and is [often the longest](../hardware/bluetooth-midi.md#a-note-comes-late) | as with USB |
+| DIN sockets | one socket each | about 1 ms per note or CC | only seen with [some devices](din-in.md#good-to-know) |
+| Bluetooth | both | varies, and is [often the longest](bluetooth.md#a-note-comes-late) | as with USB |
 | FluidSynth | receives | that of [the sound output](fluidsynth.md#delay-and-crackling) | as with USB |
 
 ## What does not go together
 
 | | Pi 3, 3+ and 4 | Pi 5 |
 |---|---|---|
-| DIN sockets and the Bluetooth of the Pi | **one or the other**, unless you [do this](../hardware/bluetooth-midi.md#with-din-sockets) | both |
+| DIN sockets and the Bluetooth of the Pi | **one or the other**, unless you [do this](bluetooth.md#with-din-sockets) | both |
 | DIN sockets and a login shell on the serial port | no | no |
 | FluidSynth and the headphone socket of the Pi | yes | no such socket: use [another output](fluidsynth.md#1-choose-the-sound-output) |
 | a sound card on top of the Pi (I2S) and something wired to GPIO18, 19, 20 or 21 | no | no |
@@ -38,7 +38,7 @@ Everything else can be used at once: several USB devices, Bluetooth and FluidSyn
 
 ## Step by step
 1. **Check your user.** `groups` must print `audio`, and `dialout` for the DIN sockets. Add a missing one with `sudo usermod -aG audio $USER`, then log in again.
-2. **Connect the device**, as its page says: [USB](../hardware/usb-midi.md#connect), [DIN output](../hardware/midi-din-out.md#wiring), [DIN input](../hardware/midi-din-in.md#wiring), [Bluetooth](../hardware/bluetooth-midi.md#connect), [FluidSynth](fluidsynth.md).
+2. **Connect the device**, as its page says: [USB](usb.md#connect), [DIN output](din-out.md#wiring), [DIN input](din-in.md#wiring), [Bluetooth](bluetooth.md#connect), [FluidSynth](fluidsynth.md).
 3. **See it.** It must be in the list of:
 
    ```sh
@@ -53,7 +53,7 @@ Everything else can be used at once: several USB devices, Bluetooth and FluidSyn
    ```
 
    For a DIN input, give the folder of the configuration, once step 5 is done: `midiweaver monitor <folder>`.
-5. **Give it a name.** The page [*Devices*](web.md#devices-add-a-knob-a-pedal-a-synthesizer) does it for you. By hand, in `hardware.toml`:
+5. **Give it a name.** The page [*Devices*](../guides/web.md#devices-add-a-knob-a-pedal-a-synthesizer) does it for you. By hand, in `hardware.toml`:
 
    ```toml
    [inputs.keyboard]
@@ -72,12 +72,12 @@ Everything else can be used at once: several USB devices, Bluetooth and FluidSyn
    midiweaver run <folder> --log-events
    ```
 
-   Each message that comes in and goes out is printed. The [log of the web page](web.md#log-what-comes-in-and-what-goes-out) shows the same.
-7. **Once it works**, [start it with the Pi](start-with-the-pi.md). Restart the Pi once, to check that everything comes back without you.
+   Each message that comes in and goes out is printed. The [log of the web page](../guides/web.md#log-what-comes-in-and-what-goes-out) shows the same.
+7. **Once it works**, [start it with the Pi](../guides/start-with-the-pi.md). Restart the Pi once, to check that everything comes back without you.
 
-If something is missing, see [Solve a problem](troubleshooting.md#a-device-is-missing).
+If something is missing, see [Solve a problem](../guides/troubleshooting.md#a-device-is-missing).
 
 ## Not supported
-- **A USB cable between the Pi and a computer**: use DIN sockets or an interface, as in [Send to Ableton Live](ableton-live.md#1-connect-the-pi-to-the-computer).
+- **A USB cable between the Pi and a computer**: use DIN sockets or an interface, as in [Send to Ableton Live](../guides/ableton-live.md#1-connect-the-pi-to-the-computer).
 - **MIDI over the network.**
 - **MPE**, where each note has its own channel, as on a Seaboard: every message passes as ordinary MIDI. Unchanged, to a synthesizer that knows MPE, it should play normally. A patch that changes or merges the channels mixes the notes up.

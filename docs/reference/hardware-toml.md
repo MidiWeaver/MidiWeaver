@@ -36,7 +36,7 @@ device = "USB MIDI"
 ## Inputs: `[inputs.<name>]`
 
 ### type = "midi"
-A MIDI device on USB or [Bluetooth](../hardware/bluetooth-midi.md), or a program that receives MIDI, such as [FluidSynth](../guides/fluidsynth.md). Gives all its messages (type `midi`). See [Connect a MIDI device](../guides/midi-devices.md).
+A MIDI device on USB or [Bluetooth](../midi/bluetooth.md), or a program that receives MIDI, such as [FluidSynth](../midi/fluidsynth.md). Gives all its messages (type `midi`). See [Connect a MIDI device](../midi/README.md).
 
 | Key | Values | Default |
 |---|---|---|
@@ -48,7 +48,7 @@ A MIDI device on USB or [Bluetooth](../hardware/bluetooth-midi.md), or a program
 A port whose whole name equals `device` wins over partial matches. Every `usb_` key given must match.
 
 ### type = "midi_din"
-A MIDI IN socket wired to the Pi. Gives all its messages (type `midi`). See [MIDI DIN input](../hardware/midi-din-in.md).
+A MIDI IN socket wired to the Pi. Gives all its messages (type `midi`). See [MIDI DIN input](../midi/din-in.md).
 
 | Key | Values | Default |
 |---|---|---|
@@ -282,7 +282,7 @@ For the pins of an [MCP23017](../hardware/mcp23017.md), add these keys:
 A MIDI device, with the same keys as a [MIDI input](#type--midi).
 
 ### type = "midi_din"
-A MIDI OUT socket wired to the Pi. See [MIDI DIN output](../hardware/midi-din-out.md).
+A MIDI OUT socket wired to the Pi. See [MIDI DIN output](../midi/din-out.md).
 
 | Key | Values | Default |
 |---|---|---|

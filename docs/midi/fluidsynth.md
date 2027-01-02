@@ -97,7 +97,7 @@ channel = 1
 program = 48
 ```
 
-Programs count from 0, and many lists from 1: take 1 off. [Scenes](scenes.md#prepare-the-synthesizer) can each have their own. Without any choice, every channel plays a piano, except channel 10.
+Programs count from 0, and many lists from 1: take 1 off. [Scenes](../guides/scenes.md#prepare-the-synthesizer) can each have their own. Without any choice, every channel plays a piano, except channel 10.
 
 MidiWeaver and FluidSynth can start in any order: MidiWeaver connects it when it appears, and sends it these settings.
 
@@ -123,7 +123,7 @@ After each change, run `systemctl --user restart fluidsynth`. The sound output c
 
 ## Good to know
 - **CC 74 and 71 have no effect** with most SoundFonts: the examples that move a filter seem to do nothing. The volume (CC 7 and 11), the pan (10), the modulation (1), the sustain pedal (64), the reverb (91) and the chorus (93) work.
-- **It uses the processor** as much as it plays notes. On Pi 3 and 3+, look at *CPU* in the [web page](web.md#at-the-top), and [measure the latency](../reference/commands.md#latency) of MidiWeaver while it plays.
+- **It uses the processor** as much as it plays notes. On Pi 3 and 3+, look at *CPU* in the [web page](../guides/web.md#at-the-top), and [measure the latency](../reference/commands.md#latency) of MidiWeaver while it plays.
 - **Its service opens the network port 9800, without a password.** On a network that you share, somebody could change its sounds or stop it. MidiWeaver does not use this port.
 - **With the desktop version** of Raspberry Pi OS, another program already holds the sound output. Replace `-a alsa` by `-a pulseaudio` and remove `-o audio.alsa.device=…`: the sound goes where the desktop sends it, a little later.
 - **To remove it from startup:** `systemctl --user disable --now fluidsynth`. If it still starts, `systemctl --user mask fluidsynth`.

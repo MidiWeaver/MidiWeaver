@@ -9,8 +9,8 @@ The computer needs a MIDI IN: the DIN socket of an audio interface, or a USB-to-
 
 | On the Pi | Cable |
 |---|---|
-| a [DIN socket](../hardware/midi-din-out.md) wired to it | MIDI cable to the MIDI IN of the computer |
-| a [USB-to-MIDI interface](../hardware/usb-midi.md) | MIDI cable from its OUT to the MIDI IN of the computer |
+| a [DIN socket](../midi/din-out.md) wired to it | MIDI cable to the MIDI IN of the computer |
+| a [USB-to-MIDI interface](../midi/usb.md) | MIDI cable from its OUT to the MIDI IN of the computer |
 
 With a USB-to-MIDI cable on the computer, plug the end marked *IN* into the socket of the Pi. If nothing arrives, try the other end: brands do not agree on these names.
 

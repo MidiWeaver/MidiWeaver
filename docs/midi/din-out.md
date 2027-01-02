@@ -2,17 +2,17 @@
 
 **Not yet tried on a real Pi.**
 
-A round 5-pin MIDI OUT socket wired to the Pi. It sends to a synthesizer, a drum machine, or a [computer running Ableton Live](../guides/ableton-live.md). To receive, see [MIDI DIN input](midi-din-in.md).
+A round 5-pin MIDI OUT socket wired to the Pi. It sends to a synthesizer, a drum machine, or a [computer running Ableton Live](../guides/ableton-live.md). To receive, see [MIDI DIN input](din-in.md).
 
 ## Parts
 - 1 female DIN socket, 5 pins at 180° (sold for MIDI)
-- 1 resistor, 33 Ω, 0.5 W ([orange, orange, black, gold](README.md#resistor-colours))
-- 1 resistor, 10 Ω, 0.25 W ([brown, black, black, gold](README.md#resistor-colours))
+- 1 resistor, 33 Ω, 0.5 W ([orange, orange, black, gold](../hardware/README.md#resistor-colours))
+- 1 resistor, 10 Ω, 0.25 W ([brown, black, black, gold](../hardware/README.md#resistor-colours))
 
 These are the values of the MIDI specification for 3.3 V. Most drawings on the web are for 5 V, with two resistors of 220 Ω: they do not suit the Pi.
 
 ## Wiring
-Read [Before wiring](README.md#before-wiring) first. Schematic: [PDF](../../hardware/midi-din-out/midi-din-out.pdf). On a [breadboard](README.md#breadboard-layouts):
+Read [Before wiring](../hardware/README.md#before-wiring) first. Schematic: [PDF](../../hardware/midi-din-out/midi-din-out.pdf). On a [breadboard](../hardware/README.md#breadboard-layouts):
 
 ![MIDI DIN output on a breadboard](../../hardware/midi-din-out/midi-din-out-breadboard.svg)
 
@@ -27,7 +27,7 @@ Read [Before wiring](README.md#before-wiring) first. Schematic: [PDF](../../hard
 - If pins 1 and 6 of the Pi are taken by another component, use 3.3 V (17) and GND (14): they are the same supply.
 - Nothing protects GPIO14: a short circuit between pins 4 and 5 of the socket can damage it. Check with a multimeter before powering on.
 
-When everything is wired, [check it and power the Pi on](README.md#power-on): it supplies the circuit.
+When everything is wired, [check it and power the Pi on](../hardware/README.md#power-on): it supplies the circuit.
 
 ## Enable the serial port
 1. `sudo raspi-config`, *Interface Options*, *Serial Port*: answer **No** to the login shell and **Yes** to the serial port hardware. Do not reboot yet.
@@ -41,7 +41,7 @@ When everything is wired, [check it and power the Pi on](README.md#power-on): it
 3. Reboot.
 4. Check that `/dev/ttyAMA0` exists and that your user is in the `dialout` group (`groups`). If it is not, run `sudo usermod -aG dialout $USER` and log in again.
 
-On Pi 3, 3+ and 4, `disable-bt` turns Bluetooth off, because it uses the serial port that suits MIDI. To have both, see [With DIN sockets](bluetooth-midi.md#with-din-sockets). The Pi 5 keeps Bluetooth.
+On Pi 3, 3+ and 4, `disable-bt` turns Bluetooth off, because it uses the serial port that suits MIDI. To have both, see [With DIN sockets](bluetooth.md#with-din-sockets). The Pi 5 keeps Bluetooth.
 
 Do not add the `midi-uart0` overlay that some guides mention: MidiWeaver sets the speed of MIDI itself, and both together give a wrong speed.
 

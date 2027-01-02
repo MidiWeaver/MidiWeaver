@@ -22,12 +22,12 @@ You describe this in a few text files, without programming.
 4. [Build, install and test on a Pi](pi-test.md): the whole box, step by step.
 
 ## MIDI devices
-- [Connect a MIDI device](guides/midi-devices.md): which connection to choose, and what goes together
-- [USB](hardware/usb-midi.md)
-- [DIN output](hardware/midi-din-out.md), wired to the Pi
-- [DIN input](hardware/midi-din-in.md), wired to the Pi
-- [Bluetooth](hardware/bluetooth-midi.md)
-- [FluidSynth](guides/fluidsynth.md): a synthesizer on the Pi itself
+- [Connect a MIDI device](midi/README.md): which connection to choose, and what goes together
+- [USB](midi/usb.md)
+- [DIN output](midi/din-out.md), wired to the Pi
+- [DIN input](midi/din-in.md), wired to the Pi
+- [Bluetooth](midi/bluetooth.md)
+- [FluidSynth](midi/fluidsynth.md): a synthesizer on the Pi itself
 
 ## Guides
 - [Change a setting while playing](guides/live-control.md)

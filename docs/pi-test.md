@@ -31,8 +31,8 @@ For the circuits (parts C and D), take only the rows of the circuits that you bu
 | Circuit | Parts |
 |---|---|
 | All | breadboards (one of 400 holes per circuit, or larger ones), female-to-male and male-to-male jumper wires, a multimeter |
-| [DIN output](hardware/midi-din-out.md#parts) | 1 female DIN socket (5 pins, 180°), 33 Ω 0.5 W, 10 Ω 0.25 W |
-| [DIN input](hardware/midi-din-in.md#parts) | 1 female DIN socket (5 pins, 180°), 1 H11L1M, 1 diode 1N4148, 220 Ω, 470 Ω, 100 nF |
+| [DIN output](midi/din-out.md#parts) | 1 female DIN socket (5 pins, 180°), 33 Ω 0.5 W, 10 Ω 0.25 W |
+| [DIN input](midi/din-in.md#parts) | 1 female DIN socket (5 pins, 180°), 1 H11L1M, 1 diode 1N4148, 220 Ω, 470 Ω, 100 nF |
 | [Potentiometers](hardware/mcp3008.md#parts) | 1 MCP3008-I/P, 1 to 8 linear potentiometers of 10 kΩ, 100 nF |
 | [Switches on an MCP23017](hardware/mcp23017.md#parts) | 1 MCP23017-E/SP, switches or buttons, 100 nF |
 | [Switches on the Pi](hardware/gpio-switches.md#parts) | switches or buttons |
@@ -93,7 +93,7 @@ cp -r /usr/share/doc/midiweaver/examples ~/examples
 ```
 
 ### 2. Your devices
-In each `hardware.toml` that you use, set `device` to a part of the names that `midiweaver ports` printed ([USB MIDI devices](hardware/usb-midi.md#configuration)). To set all the examples at once, replace the names here by yours:
+In each `hardware.toml` that you use, set `device` to a part of the names that `midiweaver ports` printed ([USB MIDI devices](midi/usb.md#configuration)). To set all the examples at once, replace the names here by yours:
 
 ```sh
 sed -i 's/^device = "KeyStep"/device = "MyKeyboard"/; s/^device = "USB MIDI"/device = "MySynth"/; s/^device = "nanoKONTROL"/device = "MyController"/' ~/examples/*/hardware.toml
@@ -258,15 +258,15 @@ Both are optional. Do the Bluetooth part before you wire the DIN sockets: on Pi 
 
 **Bluetooth**, with a keyboard or a controller that has it:
 
-1. Connect it as in [its guide](hardware/bluetooth-midi.md#connect), and set `device` in `00-passthrough`. Report the model of the device, its name in `midiweaver ports`, and each step that did not go as written.
-2. Play fast, with the pedal and the pitch bend: no note must be wrong or missing. Report whether the delay can be heard, compared with the USB cable, before and after [the change](hardware/bluetooth-midi.md#a-note-comes-late) in `main.conf`.
+1. Connect it as in [its guide](midi/bluetooth.md#connect), and set `device` in `00-passthrough`. Report the model of the device, its name in `midiweaver ports`, and each step that did not go as written.
+2. Play fast, with the pedal and the pitch bend: no note must be wrong or missing. Report whether the delay can be heard, compared with the USB cable, before and after [the change](midi/bluetooth.md#a-note-comes-late) in `main.conf`.
 3. Hold a key and turn the device off: the note must stop. Turn it on: it must play again without a command. Report how long it takes.
 4. Hold a key and go away with the device until it is lost: the note must stop.
 5. With the service on, restart the Pi, then turn the device on: it must play.
 
 **FluidSynth**, with headphones or loudspeakers:
 
-1. Install it as in [its guide](guides/fluidsynth.md), and set `device = "FluidSynth"` as the output of `03-chord`. Report the sound output, and the first `-z` that does not crackle with full chords.
+1. Install it as in [its guide](midi/fluidsynth.md), and set `device = "FluidSynth"` as the output of `03-chord`. Report the sound output, and the first `-z` that does not crackle with full chords.
 2. Use the output of `10-settings` in the same way: each button must change the sound before the next note.
 3. Run `systemctl --user restart fluidsynth` while you play: MidiWeaver must connect it again, with the right sound.
 4. With the service on, restart the Pi: it must play without a login.
@@ -297,8 +297,8 @@ For each circuit:
 | 3 | Potentiometers | [MCP3008](hardware/mcp3008.md#check) (SPI) | `02-gpio`, potentiometer alone |
 | 4 | Switches on an MCP23017 | [MCP23017](hardware/mcp23017.md#check) (I2C) | `02-gpio` |
 | 5 | Encoders on the MCP23017 | [Encoders](hardware/encoders.md#on-an-mcp23017) (I2C) | `14-wired-encoder`, with the MCP23017 lines |
-| 6 | DIN output | [DIN output](hardware/midi-din-out.md#check) (serial port) | `00-passthrough` |
-| 7 | DIN input | [DIN input](hardware/midi-din-in.md#check) (serial port) | `15-midi-din` |
+| 6 | DIN output | [DIN output](midi/din-out.md#check) (serial port) | `00-passthrough` |
+| 7 | DIN input | [DIN input](midi/din-in.md#check) (serial port) | `15-midi-din` |
 | 8 | On/off pedals | [On/off pedals](hardware/sustain-pedal.md#check) | `29-pedals`, without `sustain` |
 | 9 | Half-damper pedal | [Half-damper pedals](hardware/half-damper-pedal.md#check) (SPI) | `29-pedals` |
 
@@ -324,7 +324,7 @@ With `midiweaver monitor` on `14-wired-encoder`, for each encoder and each way o
 - Leave it at rest for a minute: nothing must be printed.
 
 ### DIN output
-With the [socket](hardware/midi-din-out.md) wired, replace the output of `00-passthrough` and `03-chord` by `type = "midi_din"`, as in [Send to Ableton Live](guides/ableton-live.md).
+With the [socket](midi/din-out.md) wired, replace the output of `00-passthrough` and `03-chord` by `type = "midi_din"`, as in [Send to Ableton Live](guides/ableton-live.md).
 
 - Play: the notes must arrive, with none wrong or missing.
 - Move the pitch bend quickly for a few seconds while playing: nothing must keep sounding.
@@ -333,7 +333,7 @@ With the [socket](hardware/midi-din-out.md) wired, replace the output of `00-pas
 Report the model of the Pi and what the socket was connected to.
 
 ### DIN input
-With the [socket](hardware/midi-din-in.md) wired:
+With the [socket](midi/din-in.md) wired:
 
 - If you have both sockets, connect one to the other and run `midiweaver latency ttyAMA0 ttyAMA0`: all the messages must come back. Report the times. Then remove the cable.
 - With `midiweaver monitor` on `15-midi-din`, play fast, use the pedal and the pitch bend, and turn on the clock of the device if it has one: nothing must be wrong or missing.
