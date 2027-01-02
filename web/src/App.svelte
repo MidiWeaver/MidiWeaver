@@ -13,6 +13,7 @@
   import type { File } from "./lib/draft.svelte";
   import { Link } from "./lib/link.svelte";
   import { preferences } from "./lib/prefs.svelte";
+  import LogPanel from "./log/Panel.svelte";
   import PatchesPage from "./patches/Page.svelte";
   import SettingsPage from "./settings/Page.svelte";
   import Over from "./stage/Over.svelte";
@@ -51,6 +52,18 @@
     void link.session;
     // Before, the draft is not that of the files.
     if (link.config) link.find(JSON.parse(desk.sought));
+  });
+
+  /** On stage, nobody reads it. */
+  const isLogged = $derived(desk.log.isOpen && !!link.known && !link.stage?.on);
+  $effect(() => {
+    if (isLogged) return link.log((lines) => desk.log.hear(lines));
+  });
+  /** In the page of a patch, it is beside its trial. */
+  const hasDrawer = $derived(isLogged && !(page === "patches" && bench.file));
+  $effect(() => {
+    const height = hasDrawer ? `${desk.log.height}px` : "0px";
+    document.documentElement.style.setProperty("--drawer", `min(${height}, 100vh - 120px)`);
   });
 
   $effect(() => {
@@ -122,6 +135,10 @@
   {:else}
     <p class="wait">{link.known === null && !link.online ? w.noServer : w.waiting}</p>
   {/if}
+  {#if hasDrawer}
+    <div class="room"></div>
+    <div class="drawer"><LogPanel log={desk.log} /></div>
+  {/if}
 {/if}
 
 <style>
@@ -148,7 +165,7 @@
   @media (max-width: 1079px) {
     footer {
       position: sticky;
-      bottom: 0;
+      bottom: var(--drawer, 0px);
       z-index: 2;
       padding: 10px 16px;
       display: flex;
@@ -161,6 +178,20 @@
     footer > :global(.says) {
       margin-right: auto;
     }
+  }
+
+  .drawer {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 4;
+    box-shadow: 0 -2px 8px rgb(0 0 0 / 22%);
+  }
+
+  /* So that nothing of the page stays under it. */
+  .room {
+    height: var(--drawer);
   }
 
   .wait {

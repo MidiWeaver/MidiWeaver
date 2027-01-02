@@ -6,6 +6,7 @@
   import { isIcon } from "../lib/icons";
   import { designate } from "../lib/ports";
   import { preferences } from "../lib/prefs.svelte";
+  import LogOpen from "../log/Open.svelte";
   import ControlRow from "./ControlRow.svelte";
   import Learn from "./Learn.svelte";
 
@@ -48,6 +49,7 @@
       </span>
     {/if}
   </button>
+  <LogOpen log={desk.log} device={`${side === "inputs" ? "input" : "output"} ${name}`} {name} />
   {#if isBad}
     <div class="help">
       {help}

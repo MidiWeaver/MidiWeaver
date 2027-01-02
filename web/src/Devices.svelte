@@ -1,6 +1,8 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import Plug from "./Plug.svelte";
+  import LogOpen from "./log/Open.svelte";
+  import { PI } from "./lib/log";
   import type { Board } from "./lib/board.svelte";
   import type { Config } from "./lib/config";
   import { preferences } from "./lib/prefs.svelte";
@@ -51,6 +53,11 @@
       <b>{device.name ?? (locked ? w.builtIn : "Raspberry Pi")}</b>
       <span>{away ? w.away : device.port}</span>
     </button>
+    <LogOpen
+      log={board.desk.log}
+      device={device.name === null ? PI : `input ${device.name}`}
+      name={device.name ?? (locked ? w.builtIn : "Raspberry Pi")}
+    />
     {#each device.rows as row (row.id)}
       {const target = $derived(targets.get(row.id))}
       {const now = $derived(shown(row))}

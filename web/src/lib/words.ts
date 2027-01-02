@@ -55,11 +55,20 @@ function signs(language: string) {
     const format = new Intl.ListFormat(locale, { type });
     return (items: string[]) => format.format(items);
   };
+  const clock = new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    fractionalSecondDigits: 3,
+    hourCycle: "h23",
+  });
   return {
     /** With three digits. */
     number: (value: number) => write(value, { maximumSignificantDigits: 3 }),
     percent: (share: number, digits = 0) =>
       write(share / 100, { style: "percent", ...fixed(digits) }),
+    /** Of a day, to the millisecond. */
+    clock: (time: number) => clock.format(time),
     seconds: (time: number) => `${write(time, fixed(1))}\u00a0s`,
     and: list("conjunction"),
     or: list("disjunction"),

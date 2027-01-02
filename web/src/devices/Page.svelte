@@ -4,7 +4,9 @@
   import Icon from "../Icon.svelte";
   import type { Desk } from "../lib/desk.svelte";
   import { isDevice, isWired } from "../lib/doc";
+  import { PI } from "../lib/log";
   import { preferences } from "../lib/prefs.svelte";
+  import LogOpen from "../log/Open.svelte";
   import AddUsb from "./AddUsb.svelte";
   import AddWired from "./AddWired.svelte";
   import ControlPanel from "./ControlPanel.svelte";
@@ -90,6 +92,7 @@
                 <span class="lock"><Icon name="lock" size={18} />{w.devices.locked}</span>
               {/if}
             </button>
+            <LogOpen log={desk.log} device={PI} name={desk.locked ? w.builtIn : "Raspberry Pi"} />
             {#each wired as [name, input] (name)}<ControlRow {desk} {name} {input} />{/each}
             {#if !desk.locked}
               <button class="quiet" onclick={() => desk.add({ what: "wired" })}>
@@ -204,8 +207,8 @@
   aside {
     position: sticky;
     top: 0;
-    min-height: calc(100vh - 68px);
-    max-height: 100vh;
+    min-height: calc(100vh - 68px - var(--drawer, 0px));
+    max-height: calc(100vh - var(--drawer, 0px));
     padding: 20px 28px 28px;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -240,6 +243,7 @@
   /* What the cards and the panels share. */
   main :global {
     .card {
+      position: relative;
       padding-bottom: 4px;
       border-radius: 8px;
       background: var(--card);
@@ -247,7 +251,7 @@
     }
 
     /* An output has nothing under its name. */
-    .card:has(> .bar:only-child) {
+    .card:not(:has(> :not(.bar, .log))) {
       padding-bottom: 0;
 
       .bar {
@@ -271,6 +275,11 @@
       background: var(--bar);
       color: var(--on-bar);
       text-align: left;
+    }
+
+    /* For the button of its log. */
+    .bar:has(+ .log) {
+      padding-right: 50px;
     }
 
     .bar.bad {

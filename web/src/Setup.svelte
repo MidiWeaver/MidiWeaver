@@ -200,6 +200,14 @@
         </button>
       {/if}
       {#if !board.isBusy}
+        <button
+          class="plain log"
+          aria-pressed={board.desk.log.isOpen}
+          title={w.log.open}
+          onclick={() => (board.desk.log.isOpen ? board.desk.log.close() : board.desk.log.open())}
+        >
+          <Icon name="list" size={20} />{w.log.title}
+        </button>
         <button class="main live" disabled={!link.online} onclick={() => link.setStage(true)}>
           <Icon name="lock" size={20} />{w.stage.go}
         </button>
@@ -330,7 +338,8 @@
     font-weight: 600;
   }
 
-  .live {
+  .live,
+  .log {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -338,6 +347,11 @@
 
   .strong {
     font-weight: 600;
+  }
+
+  .log[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--on-ink);
   }
 
   .desk {
@@ -483,6 +497,11 @@
 
     .bar span {
       color: var(--bar-2);
+    }
+
+    /* For the button of its log. */
+    .bar:has(+ .log) {
+      padding-right: 50px;
     }
 
     .bar.away {

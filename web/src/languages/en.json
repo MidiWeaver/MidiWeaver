@@ -596,6 +596,7 @@
     "newInput": "A new input",
     "itself": ["A movement that runs by itself", "An LFO, which receives nothing"],
     "try": "Try it here",
+    "below": "Bottom of the page",
     "tryHelp": "Nothing is sent to the devices.",
     "play": "Play {note}",
     "playOn": "Play into",
@@ -935,6 +936,100 @@
     "wrong": "to correct",
     "gone": "There is no such file.",
     "help": "The other pages fill in these same files: what you write here appears there as soon as nothing is wrong, and your comments stay."
+  },
+  "log": {
+    "title": "Log",
+    "of": "Log of {name}",
+    "open": "Show what MidiWeaver receives and sends",
+    "close": "Close the log",
+    "height": "Height of the log",
+    "receivedFrom": "Received from",
+    "sentTo": "Sent to",
+    "unplugged": "{name}, unplugged",
+    "devices": "Devices",
+    "all": "Every device",
+    "allReceived": "Everything received",
+    "allSent": "Everything sent",
+    "some": "Some devices",
+    "filters": "Filters",
+    "filtersOn": "Filters ({count})",
+    "show": "Show",
+    "kinds": {
+      "note": "Notes",
+      "cc": "CC",
+      "bend": "Pitch bend, aftertouch",
+      "program": "Program",
+      "wired": "Wired controls",
+      "system": "System"
+    },
+    "channel": "Channel",
+    "everyChannel": "All",
+    "pause": "Pause",
+    "resume": "Resume ({count})",
+    "clear": "Clear",
+    "copy": "Copy",
+    "copied": "Copied",
+    "notCopied": "Not copied",
+    "held": {
+      "one": "{count} note held on {name}: {notes}.",
+      "other": "{count} notes held on {name}: {notes}."
+    },
+    "noneHeld": "No note is held.",
+    "columns": {
+      "time": "Time",
+      "gap": "Gap",
+      "device": "Device",
+      "channel": "Channel",
+      "message": "Message",
+      "value": "Value"
+    },
+    "from": "from",
+    "to": "to",
+    "by": "by {what}",
+    "causes": {
+      "scene": "the scene {scene}",
+      "switch": "a switch",
+      "connected": "the connection",
+      "unplugged": "an input that is unplugged"
+    },
+    "noteOn": "Note on",
+    "noteOff": "Note off",
+    "velocity": "velocity {value}",
+    "names": {
+      "pitchbend": "Pitch bend",
+      "aftertouch": "Aftertouch",
+      "pressure": "Aftertouch of a key",
+      "program": "Program",
+      "sysex": "SysEx",
+      "position": "Song position",
+      "song": "Song",
+      "start": "Start",
+      "continue": "Continue",
+      "stop": "Stop",
+      "reset": "Reset",
+      "tune": "Tune request",
+      "loaded": "Configuration reloaded",
+      "other": "Other message"
+    },
+    "bytes": {
+      "one": "{count} byte",
+      "other": "{count} bytes"
+    },
+    "messages": {
+      "one": "{count} message",
+      "other": "{count} messages"
+    },
+    "notSent": "not sent",
+    "details": "Details",
+    "fold": "Hide details",
+    "missed": {
+      "one": "{count} message not shown",
+      "other": "{count} messages not shown"
+    },
+    "missedHelp": "Too many at once for the page",
+    "nothing": "Nothing yet. Play a note.",
+    "noDevice": "Choose at least one device.",
+    "noMatch": "Nothing matches these devices and these filters."
   },
   "stage": {
     "title": "Live",

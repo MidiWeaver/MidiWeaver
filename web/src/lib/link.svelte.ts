@@ -12,6 +12,7 @@ import type {
   Trial,
 } from "./config";
 import type { Played } from "./ears.svelte";
+import type { Noted } from "./log";
 
 /** How long a value stays shown after a move, and a plug after a message. */
 const MOVED = 2000;
@@ -26,6 +27,7 @@ type News = {
   load?: Load;
   ports?: Ports | null;
   heard?: Heard[];
+  log?: Noted[];
   trial?: Trial;
   sound?: { id: number; played: Played[] };
   failed?: string;
@@ -82,6 +84,8 @@ export class Link {
   heard = new Recent(HEARD);
   /** Who wants to hear what comes from the devices. */
   #listeners = new Set<Listener>();
+  /** Who sees all that goes through the engine. */
+  #logger: ((lines: Noted[]) => void) | null = null;
   /** Who hears what the trial plays. */
   hear: (played: Played[]) => void = () => {};
   /** Changes when the Pi has forgotten what this page asked. */
@@ -170,6 +174,16 @@ export class Link {
     };
   }
 
+  /** Gives all that the engine receives and sends. Returns what ends it. */
+  log(see: (lines: Noted[]) => void): () => void {
+    this.#logger = see;
+    this.#send({ call: "log", on: true });
+    return () => {
+      this.#logger = null;
+      this.#send({ call: "log", on: false });
+    };
+  }
+
   #listen() {
     const all = [...this.#listeners];
     this.#send({ call: "listen", controls: all.length > 0, pins: all.some(({ pins }) => pins) });
@@ -217,6 +231,7 @@ export class Link {
       this.online = true;
       this.session++;
       if (this.#listeners.size) this.#listen();
+      if (this.#logger) this.#send({ call: "log", on: true });
     };
     socket.onmessage = ({ data }) => this.receive(JSON.parse(data));
     socket.onclose = () => {
@@ -246,6 +261,7 @@ export class Link {
     for (const heard of news.heard ?? []) {
       for (const { hear } of [...this.#listeners]) hear(heard);
     }
+    if (news.log) this.#logger?.(news.log);
     if (news.trial?.id === this.#tried) this.trial = news.trial;
     if (news.sound?.id === this.#tried) this.hear(news.sound.played);
     if (news.failed) this.failed = news.failed;

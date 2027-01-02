@@ -203,7 +203,7 @@ test("a wired switch is found by pressing it", async ({ page }) => {
 test("a locked box keeps its wiring", async ({ page }) => {
   const studio = new Studio(page);
   await studio.open([], "#devices");
-  await page.getByRole("button", { name: "Raspberry Pi" }).click();
+  await page.getByRole("button", { name: "Raspberry Pi", exact: true }).click();
   await page.getByRole("button", { name: "Lock the box" }).click();
   await expect(page.getByRole("button", { name: /^Built-in/ })).toContainText("locked");
   await expect(page.getByRole("button", { name: "Add something wired" })).toHaveCount(0);
