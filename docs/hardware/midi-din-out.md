@@ -41,7 +41,7 @@ When everything is wired, [check it and power the Pi on](README.md#power-on): it
 3. Reboot.
 4. Check that `/dev/ttyAMA0` exists and that your user is in the `dialout` group (`groups`). If it is not, run `sudo usermod -aG dialout $USER` and log in again.
 
-On Pi 3, 3+ and 4, `disable-bt` turns Bluetooth off, because it uses the serial port that suits MIDI. The Pi 5 keeps Bluetooth.
+On Pi 3, 3+ and 4, `disable-bt` turns Bluetooth off, because it uses the serial port that suits MIDI. To have both, see [With DIN sockets](bluetooth-midi.md#with-din-sockets). The Pi 5 keeps Bluetooth.
 
 Do not add the `midi-uart0` overlay that some guides mention: MidiWeaver sets the speed of MIDI itself, and both together give a wrong speed.
 

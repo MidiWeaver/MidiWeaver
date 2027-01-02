@@ -36,14 +36,14 @@ device = "USB MIDI"
 ## Inputs: `[inputs.<name>]`
 
 ### type = "midi"
-A MIDI device. Gives all its messages (type `midi`). See [USB MIDI devices](../hardware/usb-midi.md).
+A MIDI device on USB or [Bluetooth](../hardware/bluetooth-midi.md), or a program that receives MIDI, such as [FluidSynth](../guides/fluidsynth.md). Gives all its messages (type `midi`). See [Connect a MIDI device](../guides/midi-devices.md).
 
 | Key | Values | Default |
 |---|---|---|
 | `device` | a part of the port name, in any case | required |
-| `usb_id` | `"vendor:product"` | – |
-| `usb_serial` | text | – |
-| `usb_path` | such as `"1-1.3"` | – |
+| `usb_id`, only on USB | `"vendor:product"` | – |
+| `usb_serial`, only on USB | text | – |
+| `usb_path`, only on USB | such as `"1-1.3"` | – |
 
 A port whose whole name equals `device` wins over partial matches. Every `usb_` key given must match.
 

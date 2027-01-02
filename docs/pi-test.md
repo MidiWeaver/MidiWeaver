@@ -7,7 +7,7 @@ This page goes from an empty SD card to a complete box, in an order where each s
 | Part | Does | Needs |
 |---|---|---|
 | [A. Prepare](#a-prepare) | the parts and the SD card | a computer |
-| [B. Without wiring](#b-without-wiring) | installation, USB devices, examples, startup, web page, latency | the Pi and MIDI devices on USB |
+| [B. Without wiring](#b-without-wiring) | installation, USB devices, examples, startup, web page, latency, Bluetooth, FluidSynth | the Pi and MIDI devices on USB |
 | [C. The circuits, one by one](#c-the-circuits-one-by-one) | wire, configure and test each circuit | the parts of the circuit |
 | [D. All together](#d-all-together) | every circuit at once, with one configuration | all the parts |
 | [E. Report](#e-report) | what to send back | |
@@ -252,6 +252,31 @@ midiweaver bench
 ```
 
 Report all that it prints, then do the same with your own configuration: `midiweaver bench <folder>`.
+
+### 8. Bluetooth and FluidSynth
+Both are optional. Do the Bluetooth part before you wire the DIN sockets: on Pi 3, 3+ and 4, they turn it off.
+
+**Bluetooth**, with a keyboard or a controller that has it:
+
+1. Connect it as in [its guide](hardware/bluetooth-midi.md#connect), and set `device` in `00-passthrough`. Report the model of the device, its name in `midiweaver ports`, and each step that did not go as written.
+2. Play fast, with the pedal and the pitch bend: no note must be wrong or missing. Report whether the delay can be heard, compared with the USB cable, before and after [the change](hardware/bluetooth-midi.md#a-note-comes-late) in `main.conf`.
+3. Hold a key and turn the device off: the note must stop. Turn it on: it must play again without a command. Report how long it takes.
+4. Hold a key and go away with the device until it is lost: the note must stop.
+5. With the service on, restart the Pi, then turn the device on: it must play.
+
+**FluidSynth**, with headphones or loudspeakers:
+
+1. Install it as in [its guide](guides/fluidsynth.md), and set `device = "FluidSynth"` as the output of `03-chord`. Report the sound output, and the first `-z` that does not crackle with full chords.
+2. Use the output of `10-settings` in the same way: each button must change the sound before the next note.
+3. Run `systemctl --user restart fluidsynth` while you play: MidiWeaver must connect it again, with the right sound.
+4. With the service on, restart the Pi: it must play without a login.
+5. Measure the [latency](#7-latency-and-computing-time) again while FluidSynth plays chords from another terminal, until Ctrl-C:
+
+   ```sh
+   while sleep 0.1; do for note in 48 52 55 60 64 67; do midiweaver send FluidSynth note 1 $note 100 & done; wait; done
+   ```
+
+   Report it with what `top` shows for `fluidsynth`. The delay of the sound is not in this measurement.
 
 ## C. The circuits, one by one
 

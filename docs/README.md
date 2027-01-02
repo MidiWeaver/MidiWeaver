@@ -21,6 +21,14 @@ You describe this in a few text files, without programming.
 3. [Vocabulary](vocabulary.md): every word in a few lines, to come back to.
 4. [Build, install and test on a Pi](pi-test.md): the whole box, step by step.
 
+## MIDI devices
+- [Connect a MIDI device](guides/midi-devices.md): which connection to choose, and what goes together
+- [USB](hardware/usb-midi.md)
+- [DIN output](hardware/midi-din-out.md), wired to the Pi
+- [DIN input](hardware/midi-din-in.md), wired to the Pi
+- [Bluetooth](hardware/bluetooth-midi.md)
+- [FluidSynth](guides/fluidsynth.md): a synthesizer on the Pi itself
+
 ## Guides
 - [Change a setting while playing](guides/live-control.md)
 - [Avoid jumps with a knob](guides/pickup.md)
@@ -48,9 +56,6 @@ You describe this in a few text files, without programming.
 
 ## Hardware
 - [Overview](hardware/README.md): what is supported, on which Pi
-- [USB MIDI devices](hardware/usb-midi.md)
-- [MIDI DIN output](hardware/midi-din-out.md)
-- [MIDI DIN input](hardware/midi-din-in.md)
 - [Potentiometers, with an MCP3008](hardware/mcp3008.md)
 - [Switches, with an MCP23017](hardware/mcp23017.md)
 - [Switches, directly on the Pi](hardware/gpio-switches.md)

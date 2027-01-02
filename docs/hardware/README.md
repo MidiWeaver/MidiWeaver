@@ -5,6 +5,7 @@
 | Component | For | Connects by |
 |---|---|---|
 | [USB MIDI devices](usb-midi.md) | keyboards, controllers, synthesizers | USB |
+| [Bluetooth MIDI devices](bluetooth-midi.md) | keyboards, controllers | the Bluetooth of the Pi |
 | [MIDI DIN output](midi-din-out.md) | a synthesizer, a drum machine or a computer | serial port |
 | [MIDI DIN input](midi-din-in.md) | a keyboard, a drum machine | serial port |
 | [MCP3008](mcp3008.md) | up to 8 potentiometers | SPI |
@@ -15,6 +16,8 @@
 | [Encoders](encoders.md) | up to 5 on the Pi, 4 per MCP23017 | GPIO or I2C |
 
 MidiWeaver supports the Raspberry Pi 3, 3+, 4 and 5, with Raspberry Pi OS 64-bit (Bookworm or later). The 40-pin header and the pins used are the same on all of them.
+
+To choose between the first four, see [Connect a MIDI device](../guides/midi-devices.md).
 
 These circuits are independent, as long as they do not use the same pins: build those you need. Each has its own [KiCad schematic](../../hardware/README.md).
 
