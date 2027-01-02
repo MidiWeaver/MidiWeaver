@@ -68,7 +68,7 @@ test("a scene prepares the devices", async ({ page }) => {
   await button(page, "Add a bank").click();
   await page.getByLabel("Bank MSB").fill("63");
   await page.getByLabel("Bank MSB").press("Enter");
-  await page.getByLabel("drums").check();
+  await page.getByRole("checkbox", { name: "drums" }).check();
   await expect
     .poll(verse)
     .toEqual([

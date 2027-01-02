@@ -7,6 +7,7 @@
   import { addOutput, isPatchFree } from "../lib/patch-edit";
   import { plugKind } from "../lib/patch";
   import { preferences } from "../lib/prefs.svelte";
+  import LogPanel from "../log/Panel.svelte";
   import Lane from "./Lane.svelte";
   import Try from "./Try.svelte";
   import { paramText, plugText } from "./words";
@@ -14,7 +15,7 @@
   const { bench, file, name }: { bench: Bench; file: PatchFile; name: string } = $props();
   const w = $derived(preferences.words);
   const p = $derived(w.patch);
-  const { draft, link } = $derived(bench.desk);
+  const { draft, link, log } = $derived(bench.desk);
   const picked = $derived(bench.picked);
   const params = $derived(Object.entries(file.params ?? {}));
   const kinds = ["midi", "note", "unipolar", "bipolar", "on_off", "selector"] as const;
@@ -116,7 +117,17 @@
     <li><span class="line dotted" style:--color="var(--duration)"></span>{p.types.duration}</li>
   </ul>
 </div>
-<div class="try"><Try {bench} /></div>
+<div class="try">
+  {#if log.isOpen}<LogPanel {log} {tabs} />{:else}<Try {bench} {tabs} />{/if}
+</div>
+{#snippet tabs()}
+  <div class="tabs" role="group" aria-label={p.below}>
+    <button class="plain" aria-pressed={!log.isOpen} onclick={() => log.close()}>{p.try}</button>
+    <button class="plain" aria-pressed={log.isOpen} onclick={() => log.isOpen || log.open()}>
+      {w.log.title}
+    </button>
+  </div>
+{/snippet}
 
 <style>
   .editor {
@@ -225,6 +236,20 @@
 
   .line.dotted {
     border-top-style: dotted;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 6px;
+  }
+
+  .tabs button {
+    font-weight: 600;
+  }
+
+  .tabs button[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--on-ink);
   }
 
   .try {

@@ -596,6 +596,7 @@
     "newInput": "Une nouvelle entrée",
     "itself": ["Un mouvement qui tourne tout seul", "Un LFO, sans rien recevoir"],
     "try": "Essayer ici",
+    "below": "Bas de la page",
     "tryHelp": "Rien n’est envoyé aux appareils.",
     "play": "Jouer {note}",
     "playOn": "Jouer dans",
@@ -938,6 +939,100 @@
     "wrong": "à corriger",
     "gone": "Ce fichier n’existe pas.",
     "help": "Ces fichiers sont ceux que les autres pages remplissent : ce que vous écrivez ici y apparaît dès qu’il n’y a plus d’erreur, et vos commentaires restent."
+  },
+  "log": {
+    "title": "Journal",
+    "of": "Journal de {name}",
+    "open": "Montrer ce que MidiWeaver reçoit et envoie",
+    "close": "Fermer le journal",
+    "height": "Hauteur du journal",
+    "receivedFrom": "Reçu de",
+    "sentTo": "Envoyé à",
+    "unplugged": "{name}, débranché",
+    "devices": "Appareils",
+    "all": "Tous les appareils",
+    "allReceived": "Tout ce qui est reçu",
+    "allSent": "Tout ce qui est envoyé",
+    "some": "Certains appareils",
+    "filters": "Filtres",
+    "filtersOn": "Filtres ({count})",
+    "show": "Montrer",
+    "kinds": {
+      "note": "Notes",
+      "cc": "CC",
+      "bend": "Pitch bend, aftertouch",
+      "program": "Programme",
+      "wired": "Contrôles câblés",
+      "system": "Système"
+    },
+    "channel": "Canal",
+    "everyChannel": "Tous",
+    "pause": "Pause",
+    "resume": "Reprendre ({count})",
+    "clear": "Effacer",
+    "copy": "Copier",
+    "copied": "Copié",
+    "notCopied": "Copie refusée",
+    "held": {
+      "one": "{count} note tenue sur {name} : {notes}.",
+      "other": "{count} notes tenues sur {name} : {notes}."
+    },
+    "noneHeld": "Aucune note tenue.",
+    "columns": {
+      "time": "Heure",
+      "gap": "Écart",
+      "device": "Appareil",
+      "channel": "Canal",
+      "message": "Message",
+      "value": "Valeur"
+    },
+    "from": "de",
+    "to": "vers",
+    "by": "par {what}",
+    "causes": {
+      "scene": "la scène {scene}",
+      "switch": "un interrupteur",
+      "connected": "le branchement",
+      "unplugged": "une entrée débranchée"
+    },
+    "noteOn": "Note on",
+    "noteOff": "Note off",
+    "velocity": "vélocité {value}",
+    "names": {
+      "pitchbend": "Pitch bend",
+      "aftertouch": "Aftertouch",
+      "pressure": "Aftertouch d’une touche",
+      "program": "Programme",
+      "sysex": "SysEx",
+      "position": "Position dans le morceau",
+      "song": "Morceau",
+      "start": "Start",
+      "continue": "Continue",
+      "stop": "Stop",
+      "reset": "Reset",
+      "tune": "Accordage",
+      "loaded": "Configuration rechargée",
+      "other": "Autre message"
+    },
+    "bytes": {
+      "one": "{count} octet",
+      "other": "{count} octets"
+    },
+    "messages": {
+      "one": "{count} message",
+      "other": "{count} messages"
+    },
+    "notSent": "non envoyé",
+    "details": "Détail",
+    "fold": "Replier",
+    "missed": {
+      "one": "{count} message non affiché",
+      "other": "{count} messages non affichés"
+    },
+    "missedHelp": "Trop à la fois pour la page",
+    "nothing": "Rien pour l’instant. Jouez une note.",
+    "noDevice": "Choisissez au moins un appareil.",
+    "noMatch": "Rien ne correspond à ces appareils et à ces filtres."
   },
   "stage": {
     "title": "Concert",

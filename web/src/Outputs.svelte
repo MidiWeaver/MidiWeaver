@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import Plug from "./Plug.svelte";
+  import LogOpen from "./log/Open.svelte";
   import type { Board } from "./lib/board.svelte";
   import { busy } from "./lib/load";
   import { preferences } from "./lib/prefs.svelte";
@@ -30,6 +31,7 @@
       <b>{output.name}</b>
       <span>{target ? target.how : away ? w.away : output.port}</span>
     </button>
+    <LogOpen log={board.desk.log} device={`output ${output.name}`} name={output.name} />
     {#if now && !away}
       <p class="traffic">
         {#if now.share !== null}

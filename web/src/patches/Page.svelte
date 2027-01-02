@@ -159,8 +159,8 @@
   aside {
     position: sticky;
     top: 0;
-    min-height: calc(100vh - 68px);
-    max-height: 100vh;
+    min-height: calc(100vh - 68px - var(--drawer, 0px));
+    max-height: calc(100vh - var(--drawer, 0px));
     padding: 20px 28px 28px;
     display: grid;
     grid-template-columns: minmax(0, 1fr);

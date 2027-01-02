@@ -1,5 +1,6 @@
 <!-- Plays the patch alone. -->
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import Icon from "../Icon.svelte";
   import type { Bench } from "../lib/bench.svelte";
   import { messagesText, noteName, settingText } from "../lib/face";
@@ -9,7 +10,8 @@
   import { valueText } from "../lib/studio";
   import { SOUNDS } from "../lib/synth";
 
-  const { bench }: { bench: Bench } = $props();
+  /** `tabs` say its name. */
+  const { bench, tabs }: { bench: Bench; tabs: Snippet } = $props();
   const w = $derived(preferences.words);
   const p = $derived(w.patch);
   /** The white keys, from C3 to C4. */
@@ -36,7 +38,7 @@
 
 <section aria-label={p.try}>
   <div class="what">
-    <b>{p.try}</b>
+    {@render tabs()}
     <span class="small">{p.tryHelp}</span>
   </div>
   {#if bench.played === null}

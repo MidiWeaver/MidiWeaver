@@ -4,6 +4,7 @@ import { type Doc, type Side, brokenUses, hasBrokenStep, isDevice } from "./doc"
 import { Draft, type File } from "./draft.svelte";
 import { Sends, drafted, holes } from "./drafted";
 import type { Link } from "./link.svelte";
+import { Log } from "./log.svelte";
 import { unfinished } from "./patch";
 import { isFrom, isOf } from "./ports";
 
@@ -17,6 +18,7 @@ export class Desk {
   adding = $state.raw<Adding | null>(null);
   /** The last one that was read. */
   file = $state<File>("setup.toml");
+  log = new Log(this);
 
   hardware = $derived.by(() => this.draft.doc["hardware.toml"]);
   locked = $derived.by(() => this.hardware.locked ?? false);

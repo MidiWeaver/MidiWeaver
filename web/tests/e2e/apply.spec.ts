@@ -51,7 +51,7 @@ async function enter(page: Page) {
   await expect(() => page.goto(`http://localhost:${PORT}/#devices`)).toPass();
   await page.getByLabel("Code").fill(execFileSync(PROGRAM, ["web-code"], { env }).toString().trim());
   await page.getByRole("button", { name: "Enter" }).click();
-  await expect(page.getByRole("button", { name: "Raspberry Pi" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Raspberry Pi", exact: true })).toBeVisible();
 }
 
 test("the server accepts all that the page makes", async ({ page }) => {
@@ -564,5 +564,5 @@ test("files with errors are corrected, with the real server", async ({ page }) =
   await apply(page);
   expect(files.map((file) => readFileSync(file, "utf8"))).toEqual(before);
   await go(page, "#devices");
-  await expect(page.getByRole("button", { name: "Raspberry Pi" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Raspberry Pi", exact: true })).toBeVisible();
 });
